@@ -1,5 +1,130 @@
 # Changelog
 
+## 0.7.2 — 2026-11-29 (not tagged)
+
+Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.2" in its header; schema `schema/harness.v0.7.json`
+likewise): 0.7.x is one spec line. Four changes, the user's decision 16 of 2026-11-27 after Mouseion's second review
+round (Kimi Code 2.2.0, Qwen Code 0.25.2, Codex 0.162.1, OpenClaw 2026.11.1, Grok Build 1.0.77, fx 0.0.16, DeepSeek
+Harness 0.2.2-rc.1; the rows marked "accepted for 0.7.2" in Mouseion's `docs/gaps.md`), as the gaps table recommended
+them. Later rounds stay on 0.7.x (0.7.3, 0.7.4, …), each of which may still break the previous one's files. Not in
+0.7.2 (the same decision): draft-07 schemas, switching the schema check off, call-id rules, `end` on `pre_request`, a
+`request` member on `retry`, `keep_reply` as a string, DeepSeek Harness's in-place rewrite of kept tool results.
+
+### Moving a file from 0.7 to 0.7.2
+- **In the file:** change `spec: harness/0.7` to `spec: harness/0.7.2`. A 0.7.2 engine rejects `harness/0.7`.
+- **`${` in hooks' `with`:** the top-level strings of every hook's `with` are now filled with the host's values when
+  the hook fires (§2.1), and their names are checked with the harness: a name neither standard nor declared, or a
+  stray `${if …}` / `${end}`, makes the file invalid. A file whose `with` strings hold a literal `${NAME}` writes
+  `$${NAME}`. A host that filled them in its own binding (Mouseion's Codex, Grok Build and fx) lets the engine do it:
+  it gives its values through the new host method `hostValues()` / `host_values()`, which the engine calls when a
+  hook with such a string fires (without it the host has none, and a missing value is an infrastructure failure).
+  The load-time fill (`fillHostValues` / `fill_host_values`) now also needs a value for every name the `with` strings
+  use.
+- **`${if NAME}` on a line of its own:** a line that is exactly `${if NAME}`, up to the next line that is exactly
+  `${end}`, is now a line block (§2.1 step 2). 0.7.0 rejected such a block when it wasn't a paragraph; a paragraph
+  block is read as before.
+- **`pre_request` hook input:** it gains `system` and `tools` (§5.3). A handler whose `input` schema forbids other
+  members fails until its schema allows them.
+- **What may change in the tokens:** nothing, for a file that uses none of the new members: every 0.7.0 decision
+  renders as before, and a `replace_context` keeps the context messages only where there are some (none before
+  0.7.2). `harness_hash` changes for every file (the spec value).
+- **Hosts and log readers:** a request message may be a context message, role `system` or `developer` (or `user`,
+  before the conversation), with `parts` when a group made it: a host's wire that switched on `user` / `assistant`
+  / else-`tool` handles it (TypeScript narrows `Message` by role; Rust's `Message` has a new variant `Context`). A
+  hook entry may carry `message`, `messages` and `system`. The Chat Completions adapters send a context message as a
+  message of its role, `developer` as `system`.
+
+### Spec
+- **Context as a message of its own** (§5.4, §9, §9.1, §9.3, §12.3). `add_context` of `user_prompt`, `pre_request`
+  and `stop`, and `continue`, take `wrap: false`: the text itself as a user message of its own, never merged, logged
+  whole (Kimi K2, OpenClaw C1, DeepSeek Harness DS1, OpenCode O4). On `session_start`, `add_context` takes
+  `message: {role, group}` (`system`, `developer` or `user`; `group` optional): a context message after the system
+  prompt and before the conversation, the texts of one role and group the `parts` of one message in hook order, a
+  text without a group a message of its own (Codex X1, Grok G1, fx F1). Context messages are never merged; a
+  `replace_context` keeps them in front (it replaces only the conversation after them), so a group is kept as a
+  unit; a reload's `session_start` replaces them. `core_context` takes `wrap` and `message` in its `with`.
+- **`replace_context` with a `messages` list** (§5.4, §9.3). Instead of `text` (`keep`, `wrap`): items `{keep: i}`
+  (the message at index `i` of the hook input's `context`, a conversation message, each once) and
+  `{role: "user" | "assistant", text}` (a new message, unwrapped; a new user message is a message of its own, a new
+  assistant message has no calls), rendered in list order after the context messages. Either form takes `system`,
+  the system prompt of this and later requests (Kimi K4, Qwen Q4, Codex X6, Hermes D4). A `retry`'s
+  `replace_context` takes the same members. The `pre_request` hook input carries the request's `system` and `tools`
+  beside `context`, so a compaction handler has the whole request (OpenCode O6).
+- **Host values in hooks' `with`** (§2.1, §5.3, §6, §14). `${NAME}` in the top-level strings of a hook's `with` is
+  filled each time the hook fires, with the host's values at that moment (same names and forms; a declared name's
+  value may change during the run), so `core_context` adds a dated reminder without a handler (Kimi K3, Qwen Q8,
+  Codex X2, OpenClaw C2, Grok G2, fx F2, DeepSeek Harness DS4). A conformance fixture gives them in
+  `host_values.json`.
+- **A line form of `${if NAME}` … `${end}`** (§2.1 step 2): marker lines of their own; when the value is `""` the
+  block's lines go, leaving no blank line; otherwise only the marker lines go (OpenClaw C6, fx F2).
+- Appendix A.3 (compaction with the whole request and a `messages` list); Appendix B logs decision 16.
+
+### Engines
+- All three engines (TypeScript, Python, Rust) implement the four changes; `harness.v0.7.json` checks `core_context`'s
+  `wrap` and `message` (where each is allowed). New API: `Host.hostValues()` (TS), `host_values()` (Python, an
+  optional host method), `Host::host_values()` (Rust, default `None`); `fillText` / `fill_text`, `fillWith` /
+  `fill_with`, `withHasPlaceholders` / `with_has_placeholders`; `renderParts` / `render_parts` (the request and the
+  number of its context messages); Rust `Message::Context`; replay hosts read `host_values.json`; a launched run's
+  host passes on the host's values, else the launching values (§13.1).
+- Conformance: every file moved to `harness/0.7.2` (expected files changed only in hashes); five new fixtures
+  (`v072-add-context-unwrapped`, `v072-context-messages`, `v072-replace-context-messages`, `v072-with-host-values`,
+  `v072-with-host-values-missing`), 13 new `host-values.json` cases (two 0.7.0 cases change: a block not followed by
+  a blank line is now a line block, and a paragraph block may hold a line block), one valid and 12 invalid harness
+  files, the Chat Completions request vector with context messages, and a test per engine for values that change
+  between firings. TypeScript 427 tests, Python 459, Rust 30 test functions (the conformance suite among them):
+  all pass.
+
+### Choices for the user
+Where the decision left a detail open, 0.7.2 took the simplest form that covers every harness cited. Each can be
+overturned:
+1. **`wrap: false` is allowed only where an `add_context` makes or joins a user message** (`user_prompt`,
+   `pre_request`, `stop`) and on `continue`; on tool events and `interrupt` it fails the hook, and on
+   `session_start` `message` is the way (no `wrap` there). fx F4 (an unwrapped text appended to a tool result) and
+   OpenCode O4's `<system-update>` appended with a single `\n` stay outside.
+2. **On `user_prompt` an unwrapped context comes after the user's message,** in hook order with the wrapped ones,
+   which still merge into the message before them unless that is a message of its own (Kimi's and DeepSeek Harness's
+   reminders follow the task).
+3. **A context message's group is keyed by role and group;** a group's message sits where its first text is; a
+   group message always carries `parts` (even one), `text` being the parts joined with `"\n\n"`; groups don't span
+   two `session_start` chains.
+4. **`replace_context` keeps the context messages in front, always** (decision 16: "compaction keeps the group"):
+   `keep` counts and `{keep: i}` indexes reach only the conversation (an index of a context message fails). Codex's
+   re-emitted context needs nothing more. Grok Build, which after a compaction states its `<user_info>` again and its
+   workflows reminder "in another form", would need its old context messages dropped (not built in Mouseion; the
+   alternative was context messages the `messages` list keeps explicitly).
+5. **A reload's `session_start` replaces the context messages** (as it re-assembles the system prompt).
+6. **New list items are unwrapped** (no `wrap` member in `messages`); a new user message is a message of its own; a
+   kept message stays as it was (a kept message of its own stays one). Items in any order, an index at most once, the
+   list may be empty. No `keep` item with a replaced text (Hermes D4's one-line head summaries are new items).
+7. **`system` in either `replace_context` form** sets the system prompt until another `system` or a reload; it is
+   logged and rendered whole.
+8. **`system` and `tools` only in the `pre_request` input** (not `stop` or `post_response`, which carry `context`):
+   the brief's scope; OpenCode O6 named `stop` too.
+9. **Filled are the top-level strings of `with`;** a list's items and objects (a handed harness, §13.1) are taken as
+   written, so a sub-agent's own placeholders aren't the caller's. A string anywhere at the top level is filled,
+   `core_last_result`'s `eq` included.
+10. **Fire-time values come from the host when the hook fires** (one map per firing); the load-time map must already
+    hold every name, and a value missing at fire time is an infrastructure failure (not a failed hook). An empty
+    value skipping a hook (Codex X2) and a JSON-quoted `CWD_JSON` (DeepSeek Harness DS4) stay open.
+11. **Line blocks are read after paragraph blocks and before slots,** line by line (`\n` only), up to the next
+    `${end}` line; a block's lines aren't read again (no nesting); a paragraph block's body may hold line blocks.
+12. **The file version is bumped** (`harness/0.7.2`) although the spec document keeps its name (`spec-v0.7.md`).
+13. **The Chat Completions adapters send `developer` as `system`** (no option), and a context message as one text
+    (its parts joined).
+
+### Port check (Mouseion)
+Mouseion's twelve recording runs ported in a copy (`mouseion-0.7.2-port.diff` beside it, for the main session to
+apply): every file on `harness/0.7.2`; moved into the files where straightforward: Codex X1/X2, Grok Build G1/G2 and
+fx F1/F2 (context messages from `session_start`, `core_context` with values filled when the hooks fire, fx's
+`git_branch` line as a line block; the wires' `split_system` gone), Kimi Code K2/K3 (reminders as `core_context`,
+`wrap: false`, `${DATE}`), OpenClaw C1/C6 (the runtime context unwrapped; the brand-new workspace's texts back in the
+prompt as line blocks on `NEW_WORKSPACE`), DeepSeek Harness DS1 (`wrap: false`), Qwen Code Q8 (the context hook's
+`with` values), and O6 in OpenCode, Qwen Code and Kimi Code (the summary request's system prompt and tools from the
+hook input). Host-side still: the compaction shapes (Kimi K4, Qwen Q4, Codex X6: their replacement texts the wires
+split), values of the moment the bindings read from recordings (OpenClaw's stamps, Kimi's date change), DeepSeek
+Harness's JSON-quoted cwd. `python3 tools/verify.py` in the copy: **118 of 118 recordings as expected**, the table
+identical to 0.7.0's.
+
 ## 0.7.0 — 2026-11-26 (not tagged)
 
 Spec v0.7 (`docs/spec-v0.7.md`; v0.6 moves to `docs/archive/specs/` with its schema). Four changes, the user's
