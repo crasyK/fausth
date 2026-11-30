@@ -1,0 +1,5 @@
+spec: harness/0.7.2
+name: m
+prompt: p
+hooks:
+  - { id: h, on: user_prompt, run: core_deny, with: { text: x, wrap: false } }

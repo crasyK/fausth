@@ -36,7 +36,11 @@ fn s(text: &str) -> Value {
 /// The Chat Completions body for a neutral request. `replay` says which logged reasoning goes back as
 /// `reasoning_content` (§9): none, the current turn's (after the last user message), or all of it.
 pub fn to_chat(request: &Request, model: &str, extra: &Map, replay: ReasoningReplay) -> Value {
-    let last_user = request.messages.iter().rposition(|m| matches!(m, Message::User { .. }));
+    let last_user = request.messages.iter().rposition(|m| match m {
+        Message::User { .. } => true,
+        Message::Context { role, .. } => role == "user",
+        _ => false,
+    });
     let mut messages = Vec::new();
     if !request.system.is_empty() {
         let mut m = Map::new();
@@ -49,6 +53,11 @@ pub fn to_chat(request: &Request, model: &str, extra: &Map, replay: ReasoningRep
         match message {
             Message::User { text } => {
                 m.insert("role", s("user"));
+                m.insert("content", s(text));
+            }
+            // A context message (§9): `developer` as `system`, and its text (the parts joined).
+            Message::Context { role, text, .. } => {
+                m.insert("role", s(if role == "user" { "user" } else { "system" }));
                 m.insert("content", s(text));
             }
             Message::Assistant { text, tool_calls, reasoning, .. } => {

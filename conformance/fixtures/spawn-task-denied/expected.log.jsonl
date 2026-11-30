@@ -1,9 +1,9 @@
-{"depth":0,"harness_hash":"6ee82b953b357145d83fe257cf6d91e08312d245bff05d4898be0c87341003ff","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"e1dd7009def5b313be75477904274f211ab466b59f32aa457678fc32ac751402","seq":1,"type":"run_start"}
 {"seq":2,"text":"Delegate.","type":"system"}
 {"decision":"allow","event":"user_prompt","hook":"screen","seq":3,"type":"hook"}
 {"seq":4,"text":"Go.","type":"user"}
-{"seq":5,"step":1,"text":"","tool_calls":[{"args":{"harness":{"name":"worker","prompt":"You are worker.","spec":"harness/0.7","tools":{"echo":{"description":"Echo the input.","input":{"type":"object"}}}},"task":"Delete everything."},"args_text":"{\"harness\":{\"spec\":\"harness/0.7\",\"name\":\"worker\",\"prompt\":\"You are worker.\",\"tools\":{\"echo\":{\"description\":\"Echo the input.\",\"input\":{\"type\":\"object\"}}}},\"task\":\"Delete everything.\"}","call_id":"c5-0","tool":"core_spawn"}],"type":"assistant"}
-{"depth":1,"harness_hash":"e797f319ee7ce89a0cbfa2ee5ca84293b2d71abf66d0312d513c10b6290dfbb5","parent_call":"c5-0","seq":6,"type":"run_start"}
+{"seq":5,"step":1,"text":"","tool_calls":[{"args":{"harness":{"name":"worker","prompt":"You are worker.","spec":"harness/0.7.2","tools":{"echo":{"description":"Echo the input.","input":{"type":"object"}}}},"task":"Delete everything."},"args_text":"{\"harness\":{\"spec\":\"harness/0.7.2\",\"name\":\"worker\",\"prompt\":\"You are worker.\",\"tools\":{\"echo\":{\"description\":\"Echo the input.\",\"input\":{\"type\":\"object\"}}}},\"task\":\"Delete everything.\"}","call_id":"c5-0","tool":"core_spawn"}],"type":"assistant"}
+{"depth":1,"harness_hash":"17529172f19a7fcd7be59cde50500de7e8f88b2aaec33226e73f00216d2ffc2a","parent_call":"c5-0","seq":6,"type":"run_start"}
 {"depth":1,"parent_call":"c5-0","seq":7,"text":"You are worker.","type":"system"}
 {"decision":"deny","depth":1,"event":"user_prompt","hook":"screen","parent_call":"c5-0","seq":8,"text":"No destructive tasks.","type":"hook"}
 {"depth":1,"parent_call":"c5-0","reason":"stop","seq":9,"type":"run_end"}

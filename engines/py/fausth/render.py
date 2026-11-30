@@ -1,7 +1,7 @@
 """Rendering (spec §9): the provider-neutral request, a function of the harness and the log."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from .harness import fill, shown_tool, tool_ids
 from .log import Scope, in_scope
@@ -37,7 +37,8 @@ def _joined(parts: list[str]) -> str:
 def _messages(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The messages the items make (§9.3): tool messages built, user contributions in a row merged. An item marked
     `kept` (kept by a `replace_context`) stays as it was: it never merges into the message before it. One marked
-    `alone` (the unwrapped text of a `retry`) merges with neither neighbour."""
+    `alone` (a message of its own: the unwrapped text of a `retry`, an `add_context` or a `continue`, a new user
+    message of a `messages` list) merges with neither neighbour."""
     messages: list[dict[str, Any]] = []
     for item in items:
         if "slot" in item:
@@ -64,15 +65,48 @@ def _replaced(items: list[dict[str, Any]], text: str, keep: int) -> list[dict[st
     return [{"role": "user", "text": text}, *kept]
 
 
+def _listed(items: list[dict[str, Any]], listing: list[dict[str, Any]], head: int) -> list[dict[str, Any]]:
+    """The items after a `replace_context` with `messages` (§5.4): kept messages of the conversation by their index in
+    the context (whose first `head` messages are the context messages), new ones as their text."""
+    conversation = _messages(items)
+    out: list[dict[str, Any]] = []
+    for m in listing:
+        if "keep" in m:
+            out.append({**conversation[m["keep"] - head], "kept": True})
+        elif m["role"] == "assistant":
+            out.append({"role": "assistant", "text": m["text"], "tool_calls": []})
+        else:
+            out.append({"role": "user", "text": m["text"], "alone": True})
+    return out
+
+
 def render(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> dict[str, Any]:
+    return render_parts(harness, entries, scope)[0]
+
+
+def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> tuple[dict[str, Any], int]:
+    """The request (§9), and how many of its first messages are the context messages (§9.3)."""
     tool_error = harness.get("texts", {}).get("tool_error")
     system = ""
     items: list[dict[str, Any]] = []
+    # The context messages (§9.3): those of the latest `session_start` chain; `pending` collects the next chain's.
+    head: list[dict[str, Any]] = []
+    pending: list[dict[str, Any]] = []
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
     slots: dict[str, dict[str, Any]] = {}  # a call's tool message while its log entries are read (§9.3)
     calls: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}  # a call as the request shows it, and as logged
     reply: dict[str, Any] | None = None  # the last assistant item and its tool items, for `post_response` (§5.4)
-    user_contexts: list[str] = []
+    user_contexts: list[dict[str, Any]] = []
     interrupt_contexts: list[str] = []
+
+    def apply(rc: dict[str, Any], wrapper: Callable[[], str]) -> None:
+        nonlocal items, system
+        if "messages" in rc:
+            items = _listed(items, rc["messages"], len(head))
+        else:
+            items = _replaced(items, rc["text"] if rc.get("wrap") is False else wrapper(), rc.get("keep", 0))
+        if "system" in rc:
+            system = rc["system"]
 
     for e in entries:
         if not in_scope(e, scope):
@@ -80,8 +114,12 @@ def render(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope)
         t = e["type"]
         if t == "system":
             system = e["text"]
+            head, pending = pending, []
+            groups.clear()
         elif t == "user":
-            items.append({"role": "user", "text": e["text"] + _joined(user_contexts)})
+            # The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
+            items.append({"role": "user", "text": e["text"]})
+            items.extend(user_contexts)
             user_contexts = []
         elif t == "interrupt":
             items.append({"role": "user", "text": interrupt_wrapper(e["source"], e["text"]) + _joined(interrupt_contexts)})
@@ -111,6 +149,22 @@ def render(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope)
                 wrapper = ""
             else:
                 wrapper = text if e.get("wrap") is False else hook_wrapper(event, e["hook"], decision, text)
+            if event == "session_start":
+                # A context message (§5.4): the texts of one role and group are the parts of one message.
+                message = e.get("message")
+                if decision != "add_context" or message is None:
+                    continue
+                if "group" not in message:
+                    pending.append({"role": message["role"], "text": text})
+                else:
+                    key = (message["role"], message["group"])
+                    if key in groups:
+                        groups[key]["parts"].append(text)
+                        groups[key]["text"] = "\n\n".join(groups[key]["parts"])
+                    else:
+                        groups[key] = {"role": message["role"], "text": text, "parts": [text]}
+                        pending.append(groups[key])
+                continue
             if event == "pre_check":
                 if decision == "modify" and e["call_id"] in calls:
                     # `shown: modified` puts the modified arguments and their text in later requests; `model` keeps
@@ -146,9 +200,7 @@ def render(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope)
                     del items[start:start + 1 + len(tool_items)]
                     if "replace_context" in e:
                         rc = e["replace_context"]
-                        rtext = rc["text"] if rc.get("wrap") is False else hook_wrapper(
-                            event, e["hook"], "replace_context", rc["text"])
-                        items = _replaced(items, rtext, rc.get("keep", 0))
+                        apply(rc, lambda: hook_wrapper(event, e["hook"], "replace_context", rc["text"]))
                     if e.get("keep_reply") is True:
                         items.extend([item, *tool_items])
                     if "text" in e:
@@ -168,7 +220,7 @@ def render(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope)
             elif event == "user_prompt":
                 # A `replace` is in the `user` entry already.
                 if decision == "add_context":
-                    user_contexts.append(wrapper)
+                    user_contexts.append({"role": "user", "text": wrapper, **({"alone": True} if e.get("wrap") is False else {})})
                 if decision == "deny":
                     user_contexts = []
             elif event == "interrupt":
@@ -177,12 +229,13 @@ def render(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope)
                 if decision == "deny":
                     interrupt_contexts = []
             elif event == "pre_request" and decision == "replace_context":
-                # The newest `keep` messages stay as they were; the text replaces the ones before them.
-                items = _replaced(items, wrapper, e.get("keep", 0))
+                # The newest `keep` messages stay as they were and the text replaces the ones before them; or the list.
+                apply(e, lambda: wrapper)
             elif event in ("pre_request", "stop") and decision in ("add_context", "continue"):
-                items.append({"role": "user", "text": wrapper})
+                items.append({"role": "user", "text": wrapper, **({"alone": True} if e.get("wrap") is False else {})})
 
-    messages = [{k: v for k, v in m.items() if k not in ("kept", "alone")} for m in _messages(items)]
+    messages = [{**m, **({"parts": list(m["parts"])} if "parts" in m else {})} for m in head]
+    messages += [{k: v for k, v in m.items() if k not in ("kept", "alone")} for m in _messages(items)]
     declared = harness.get("tools", {})
     tools = [{"name": name, **shown_tool(name, declared[name])} for name in tool_ids(harness)]
-    return {"system": system, "tools": tools, "messages": messages}
+    return {"system": system, "tools": tools, "messages": messages}, len(head)

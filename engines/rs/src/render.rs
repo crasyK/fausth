@@ -50,9 +50,11 @@ impl ToolCall {
     }
 }
 
-/// A message of the request (§9).
+/// A message of the request (§9). `Context` is a context message (§9.3): `role` `system`, `developer` or `user`, and
+/// `parts` when a `group` made it (`text` is then the parts joined with "\n\n").
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
+    Context { role: String, text: String, parts: Option<Vec<String>> },
     User { text: String },
     Assistant { text: String, tool_calls: Vec<ToolCall>, reasoning: Option<String>, reasoning_opaque: Option<Value> },
     Tool { call_id: String, tool: String, text: String },
@@ -62,6 +64,13 @@ impl Message {
     pub fn to_value(&self) -> Value {
         let mut m = Map::new();
         match self {
+            Message::Context { role, text, parts } => {
+                m.insert("role", Value::from(role.as_str()));
+                m.insert("text", Value::from(text.as_str()));
+                if let Some(p) = parts {
+                    m.insert("parts", Value::Array(p.iter().map(|t| Value::from(t.as_str())).collect()));
+                }
+            }
             Message::User { text } => {
                 m.insert("role", Value::from("user"));
                 m.insert("text", Value::from(text.as_str()));
@@ -89,7 +98,12 @@ impl Message {
 
     pub fn from_value(v: &Value) -> Option<Message> {
         let text = || v.get_str("text").unwrap_or_default().to_owned();
+        let parts = v.get("parts").and_then(Value::as_array).map(|p| {
+            p.iter().map(|t| t.as_str().unwrap_or_default().to_owned()).collect::<Vec<String>>()
+        });
         Some(match v.get_str("role")? {
+            role @ ("system" | "developer") => Message::Context { role: role.to_owned(), text: text(), parts },
+            "user" if parts.is_some() => Message::Context { role: "user".into(), text: text(), parts },
             "user" => Message::User { text: text() },
             "assistant" => Message::Assistant {
                 text: text(),
@@ -203,7 +217,8 @@ struct Slot {
 }
 
 /// How a user message merges (§9.3): `Kept`, a message a `replace_context` kept, stays as it was (it never merges
-/// into the message before it); `Alone`, the unwrapped text of a `retry`, merges with neither neighbour.
+/// into the message before it); `Alone`, a message of its own (the unwrapped text of a `retry`, an `add_context` or a
+/// `continue`, a new user message of a `messages` list), merges with neither neighbour.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mark {
     Merges,
@@ -271,28 +286,85 @@ fn replaced(items: &[Item], slots: &[Slot], text: String, keep: usize) -> Vec<It
     next
 }
 
+/// The items after a `replace_context` with `messages` (§5.4): kept messages of the conversation by their index in
+/// the context (whose first `head` messages are the context messages), new ones as their text.
+fn listed(items: &[Item], slots: &[Slot], list: &[Value], head: usize) -> Vec<Item> {
+    let conversation = messages_of(items, slots);
+    list.iter()
+        .filter_map(|m| {
+            if let Some(i) = m.get("keep").and_then(Value::as_f64) {
+                let (message, mark) = conversation.get(i as usize - head)?.clone();
+                return Some(Item::Message(message, if mark == Mark::Alone { Mark::Alone } else { Mark::Kept }));
+            }
+            let text = m.get_str("text").unwrap_or_default().to_owned();
+            Some(if m.get_str("role") == Some("assistant") {
+                let message = Message::Assistant { text, tool_calls: Vec::new(), reasoning: None, reasoning_opaque: None };
+                Item::Message(message, Mark::Merges)
+            } else {
+                Item::Message(Message::User { text }, Mark::Alone)
+            })
+        })
+        .collect()
+}
+
+/// A `replace_context` (on `pre_request` or inside a `retry`) applied to the items (§5.4, §9.3): the list, or the
+/// text (`wrapper` when it is wrapped) and the newest `keep` messages; and `system`.
+fn apply(
+    rc: &Map, items: &[Item], slots: &[Slot], head: usize, system: &mut String, wrapper: impl FnOnce() -> String,
+) -> Vec<Item> {
+    if let Some(Value::String(new)) = rc.get("system") {
+        *system = new.clone();
+    }
+    if let Some(list) = rc.get("messages").and_then(Value::as_array) {
+        return listed(items, slots, list, head);
+    }
+    let text = if rc.get("wrap") == Some(&Value::Bool(false)) {
+        rc.get_str("text").unwrap_or_default().to_owned()
+    } else {
+        wrapper()
+    };
+    let keep = rc.get("keep").and_then(Value::as_f64).unwrap_or(0.0) as usize;
+    replaced(items, slots, text, keep)
+}
+
 /// The request for the run in `scope` (§9): its system prompt, the harness's tools, the messages of its log.
 pub fn render(harness: &Harness, entries: &[Entry], scope: &Scope) -> Request {
+    render_parts(harness, entries, scope).0
+}
+
+/// The request (§9), and how many of its first messages are the context messages (§9.3).
+pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Request, usize) {
     let tool_error = harness.text("tool_error");
     let mut system = String::new();
     let mut items: Vec<Item> = Vec::new();
+    // The context messages (§9.3): those of the latest `session_start` chain; `pending` collects the next chain's,
+    // `groups` where each role and group's message is in it.
+    let mut head: Vec<Message> = Vec::new();
+    let mut pending: Vec<Message> = Vec::new();
+    let mut groups: HashMap<(String, String), usize> = HashMap::new();
     let mut slots: Vec<Slot> = Vec::new();
     let mut slot_of: HashMap<String, usize> = HashMap::new();
     // The last assistant item (its index in `items`) and its slots, for `post_response` and `pre_check` (§5.4); the
     // model's own arguments and text of each of its calls, for `shown: model`.
     let mut reply: Option<(usize, Vec<usize>)> = None;
     let mut model_args: HashMap<String, (Value, Option<String>)> = HashMap::new();
-    let mut user_contexts: Vec<String> = Vec::new();
+    let mut user_contexts: Vec<(String, Mark)> = Vec::new();
     let mut interrupt_contexts: Vec<String> = Vec::new();
     let s = |e: &Entry, k: &str| e.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
 
     for e in entries.iter().filter(|e| in_scope(e, scope)) {
         match kind(e) {
-            "system" => system = s(e, "text"),
+            "system" => {
+                system = s(e, "text");
+                head = std::mem::take(&mut pending);
+                groups.clear();
+            }
             "user" => {
-                let text = format!("{}{}", s(e, "text"), joined(&user_contexts));
-                items.push(Item::Message(Message::User { text }, Mark::Merges));
-                user_contexts.clear();
+                // The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
+                items.push(Item::Message(Message::User { text: s(e, "text") }, Mark::Merges));
+                for (text, mark) in user_contexts.drain(..) {
+                    items.push(Item::Message(Message::User { text }, mark));
+                }
             }
             "interrupt" => {
                 let text =
@@ -346,6 +418,28 @@ pub fn render(harness: &Harness, entries: &[Entry], scope: &Scope) -> Request {
                     Some(t) if e.get("wrap") == Some(&Value::Bool(false)) => t,
                     Some(t) => hook_wrapper(&event, &s(e, "hook"), &decision, &t),
                 };
+                let mark = if e.get("wrap") == Some(&Value::Bool(false)) { Mark::Alone } else { Mark::Merges };
+                if event == "session_start" {
+                    // A context message (§5.4): the texts of one role and group are the parts of one message.
+                    let (Some(message), "add_context") = (e.get("message"), decision.as_str()) else { continue };
+                    let role = message.get_str("role").unwrap_or_default().to_owned();
+                    let text = s(e, "text");
+                    match message.get_str("group") {
+                        None => pending.push(Message::Context { role, text, parts: None }),
+                        Some(group) => {
+                            if let Some(&i) = groups.get(&(role.clone(), group.to_owned())) {
+                                if let Message::Context { text: joined, parts: Some(parts), .. } = &mut pending[i] {
+                                    parts.push(text);
+                                    *joined = parts.join("\n\n");
+                                }
+                            } else {
+                                groups.insert((role.clone(), group.to_owned()), pending.len());
+                                pending.push(Message::Context { role, text: text.clone(), parts: Some(vec![text]) });
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if event == "pre_check" {
                     // `shown: modified` puts the modified arguments and their text in later requests; `model` keeps
                     // (or puts back) the model's (§5.4).
@@ -388,15 +482,11 @@ pub fn render(harness: &Harness, entries: &[Entry], scope: &Scope) -> Request {
                         reply = Some((at, next_own));
                     } else if decision == "retry" {
                         let removed: Vec<Item> = items.drain(at..at + 1 + own.len()).collect();
-                        if let Some(rc) = e.get("replace_context") {
-                            let text = rc.get_str("text").unwrap_or_default();
-                            let text = if rc.get("wrap") == Some(&Value::Bool(false)) {
-                                text.to_owned()
-                            } else {
-                                hook_wrapper(&event, &s(e, "hook"), "replace_context", text)
+                        if let Some(rc) = e.get("replace_context").and_then(Value::as_object) {
+                            let wrapped = || {
+                                hook_wrapper(&event, &s(e, "hook"), "replace_context", rc.get_str("text").unwrap_or(""))
                             };
-                            let keep = rc.get("keep").and_then(Value::as_f64).unwrap_or(0.0) as usize;
-                            items = replaced(&items, &slots, text, keep);
+                            items = apply(rc, &items, &slots, head.len(), &mut system, wrapped);
                         }
                         if e.get("keep_reply") == Some(&Value::Bool(true)) {
                             items.extend(removed);
@@ -423,7 +513,7 @@ pub fn render(harness: &Harness, entries: &[Entry], scope: &Scope) -> Request {
                 } else if event == "user_prompt" {
                     // A `replace` is in the `user` entry already.
                     match decision.as_str() {
-                        "add_context" => user_contexts.push(wrapper),
+                        "add_context" => user_contexts.push((wrapper, mark)),
                         "deny" => user_contexts.clear(),
                         _ => {}
                     }
@@ -434,20 +524,21 @@ pub fn render(harness: &Harness, entries: &[Entry], scope: &Scope) -> Request {
                         _ => {}
                     }
                 } else if event == "pre_request" && decision == "replace_context" {
-                    // The newest `keep` messages stay as they were; the text replaces the ones before them.
-                    let keep = e.get("keep").and_then(Value::as_f64).unwrap_or(0.0) as usize;
-                    items = replaced(&items, &slots, wrapper, keep);
+                    // The newest `keep` messages stay as they were and the text replaces the ones before them; or the
+                    // list.
+                    items = apply(e, &items, &slots, head.len(), &mut system, || wrapper);
                 } else if (event == "pre_request" || event == "stop")
                     && (decision == "add_context" || decision == "continue")
                 {
-                    items.push(Item::Message(Message::User { text: wrapper }, Mark::Merges));
+                    items.push(Item::Message(Message::User { text: wrapper }, mark));
                 }
             }
             _ => {}
         }
     }
 
-    let messages = messages_of(&items, &slots).into_iter().map(|(m, _)| m).collect();
+    let count = head.len();
+    let messages = head.into_iter().chain(messages_of(&items, &slots).into_iter().map(|(m, _)| m)).collect();
     let tools = harness
         .tools()
         .map(|declared| {
@@ -460,5 +551,5 @@ pub fn render(harness: &Harness, entries: &[Entry], scope: &Scope) -> Request {
                 .collect()
         })
         .unwrap_or_default();
-    Request { system, tools, messages }
+    (Request { system, tools, messages }, count)
 }

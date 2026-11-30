@@ -1,0 +1,78 @@
+{
+ "spec": "harness/0.7.2",
+ "name": "unwrapped",
+ "prompt": "P",
+ "tools": {
+  "t": {
+   "description": "A tool.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "note": {},
+  "bad": {},
+  "go-on": {}
+ },
+ "limits": {
+  "max_hook_text": 10
+ },
+ "hooks": [
+  {
+   "id": "reminder-wrapped",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "wrapped reminder"
+   }
+  },
+  {
+   "id": "reminder-own",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "<system-reminder>\nA reminder longer than ten.\n</system-reminder>",
+    "wrap": false
+   }
+  },
+  {
+   "id": "reminder-after",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "after",
+    "wrap": true
+   }
+  },
+  {
+   "id": "note",
+   "on": "pre_request",
+   "run": "note"
+  },
+  {
+   "id": "bad-wrap-type",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-message",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-wrap-tool",
+   "on": "post_tool",
+   "match": "t",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "go-on",
+   "on": "stop",
+   "run": "go-on"
+  }
+ ]
+}

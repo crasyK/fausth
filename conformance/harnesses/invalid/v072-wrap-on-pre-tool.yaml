@@ -1,0 +1,6 @@
+spec: harness/0.7.2
+name: m
+prompt: p
+tools: { t: { description: d, input: { type: object } } }
+hooks:
+  - { id: h, on: pre_tool, match: t, run: core_context, with: { text: x, wrap: false } }

@@ -115,7 +115,7 @@ impl<H: Host, T: Fn(&Value) -> Value> HarnessBinding<H, T> {
         let Value::String(text) = (self.task)(input) else {
             return Err(HostError::Infra("the binding's task is not a string".into()));
         };
-        let mut launched = OneTask { host: &mut self.host, task: Some(text) };
+        let mut launched = OneTask { host: &mut self.host, task: Some(text), values: self.options.values.clone() };
         let log = run(&harness, &mut launched);
         if let Some(on_log) = &mut self.options.on_log {
             on_log(&log);
@@ -153,10 +153,12 @@ fn declared(harness: &Harness) -> Vec<String> {
     ids
 }
 
-/// The launched run's host: the task is its only user message; everything else is the given host's.
+/// The launched run's host: the task is its only user message; everything else is the given host's (its values when
+/// a hook fires, §2.1, else the launching host's values given at launch).
 struct OneTask<'a, H: Host> {
     host: &'a mut H,
     task: Option<String>,
+    values: Option<Map>,
 }
 
 impl<H: Host> Host for OneTask<'_, H> {
@@ -177,5 +179,8 @@ impl<H: Host> Host for OneTask<'_, H> {
     }
     fn reasons(&mut self, tool: &str, args: &Value) -> Option<Value> {
         self.host.reasons(tool, args)
+    }
+    fn host_values(&mut self) -> Option<Map> {
+        self.host.host_values().or_else(|| self.values.clone())
     }
 }

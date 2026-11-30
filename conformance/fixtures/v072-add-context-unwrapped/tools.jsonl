@@ -1,0 +1,17 @@
+{"id": "note", "ok": true, "result": {"decision": "add_context", "text": "Runtime context, longer than ten.", "wrap": false}}
+{"id": "bad", "ok": true, "result": {"decision": "add_context", "text": "x", "wrap": "no"}}
+{"id": "bad", "ok": true, "result": {"decision": "add_context", "text": "x", "message": {"role": "user"}}}
+{"id": "t", "ok": true, "result": "r1"}
+{"id": "bad", "ok": true, "result": {"decision": "add_context", "text": "x", "wrap": false}}
+{"id": "note", "ok": true, "result": {"decision": "add_context", "text": "between steps"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "go-on", "ok": true, "result": {"decision": "continue", "text": "Keep going on your own.", "wrap": false}}
+{"id": "note", "ok": true, "result": {"decision": "add_context", "text": "Again.", "wrap": false}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "go-on", "ok": true, "result": {"decision": "add_context", "text": "Noted for the next turn.", "wrap": false}}
+{"id": "note", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "go-on", "ok": true, "result": {"decision": "allow"}}

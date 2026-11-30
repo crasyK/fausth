@@ -1,0 +1,46 @@
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "compact", "ok": true, "result": {"decision": "allow"}}
+{"id": "check", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "r1"}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "compact", "ok": true, "result": {"decision": "allow"}}
+{"id": "check", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "r2"}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [{"keep": 0}]}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [{"keep": 1}, {"keep": 1}]}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [{"keep": 6}]}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "text": "x", "messages": []}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [{"role": "system", "text": "x"}]}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [{"keep": 1, "text": "x"}]}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "text": "x", "keep": 6}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [], "keep": 1}}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [], "system": 1}}
+{"id": "compact", "ok": true, "result": {"decision": "replace_context", "system": "New system prompt.", "messages": [{"keep": 1}, {"role": "user", "text": "Summary of the work so far."}, {"role": "assistant", "text": "Got it."}, {"keep": 4}, {"keep": 5}]}}
+{"id": "check", "ok": true, "result": {"decision": "retry", "text": "Try again.", "wrap": false, "replace_context": {"messages": [{"keep": 1}, {"role": "user", "text": "Shorter summary."}]}}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "compact", "ok": true, "result": {"decision": "allow"}}
+{"id": "check", "ok": true, "result": {"decision": "allow"}}

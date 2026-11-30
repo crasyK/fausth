@@ -1,5 +1,5 @@
 # 1e400 overflows to infinity
-spec: harness/0.7
+spec: harness/0.7.2
 name: base
 prompt: p
 handlers: { h: {} }

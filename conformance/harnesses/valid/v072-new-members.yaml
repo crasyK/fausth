@@ -1,0 +1,18 @@
+spec: harness/0.7.2
+name: m
+prompt: p
+host_values: [NOW, BRANCH]
+handlers:
+  compact: {}
+hooks:
+  - { id: dev, on: session_start, run: core_context, with: { text: "skills", message: { role: developer, group: g } } }
+  - { id: sys, on: session_start, run: core_context, with: { text: "rule", message: { role: system } } }
+  - { id: own, on: user_prompt, run: core_context, with: { text: "Today is ${DATE}, ${NOW}.", wrap: false } }
+  - { id: req, on: pre_request, run: core_context, with: { text: "x", wrap: true } }
+  - { id: stop, on: stop, run: core_context, with: { text: "y", wrap: false } }
+  - id: lines
+    on: pre_request
+    run: compact
+    with:
+      text: "root\n${if BRANCH}\ngit_branch: ${BRANCH}\n${end}\nend"
+      harness: { prompt: "${UNDECLARED} in a handed harness" }

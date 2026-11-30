@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 
 pub use crate::yaml::read_harness;
 
-/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7` files (spec, Versions).
-pub const SPEC: &str = "harness/0.7";
+/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.2` files (spec, Versions).
+pub const SPEC: &str = "harness/0.7.2";
 
 /// The engine's texts (§8.2): each one's name, placeholders and default (`tool_error` has none: §9.3).
 pub const TEXTS: [(&str, &[&str], Option<&str>); 4] = [
@@ -373,8 +373,38 @@ fn paragraph_ends(text: &str, i: usize) -> bool {
     i == text.len() || text[i..].starts_with("\n\n")
 }
 
-/// One text filled in the three steps of §2.1.
-fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
+/// Line blocks (§2.1 step 2): a line `${if NAME}`, the lines after it up to the next line `${end}`, and that line;
+/// the marker lines go when the value isn't "", all of the block's lines when it is.
+fn line_blocks(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let name = line.strip_prefix("${if ").and_then(|r| r.strip_suffix('}')).filter(|n| {
+            let b = n.as_bytes();
+            b.first().is_some_and(u8::is_ascii_uppercase)
+                && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_')
+        });
+        let end = name.and_then(|_| lines[i + 1..].iter().position(|l| *l == "${end}").map(|k| i + 1 + k));
+        match (name, end) {
+            (Some(name), Some(end)) => {
+                if !value(name)?.is_empty() {
+                    out.extend(&lines[i + 1..end]);
+                }
+                i = end + 1;
+            }
+            _ => {
+                out.push(line);
+                i += 1;
+            }
+        }
+    }
+    Ok(out.join("\n"))
+}
+
+/// One text filled in the four steps of §2.1. `value` gives a name's value or an error.
+pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
     // 1. Blocks: `\n\n${if NAME}\n` body `\n${end}` at the end of a paragraph, the shortest body.
     let mut out = String::new();
     let (mut copied, mut i) = (0, 0);
@@ -420,7 +450,9 @@ fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Resu
         i = copied;
     }
     out.push_str(&text[copied..]);
-    // 2. Slots: a paragraph that is only `${NAME}` disappears when its value is empty.
+    // 2. Line blocks.
+    let out = line_blocks(&out, value)?;
+    // 3. Slots: a paragraph that is only `${NAME}` disappears when its value is empty.
     let text = out;
     let mut out = String::new();
     let (mut copied, mut i) = (0, 0);
@@ -438,7 +470,7 @@ fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Resu
         }
     }
     out.push_str(&text[copied..]);
-    // 3. Placeholders, and `$${` as `${`, in one pass from left to right; values are not read again.
+    // 4. Placeholders, and `$${` as `${`, in one pass from left to right; values are not read again.
     let text = out;
     let mut out = String::new();
     let mut i = 0;
@@ -466,14 +498,16 @@ fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Resu
     Ok(out)
 }
 
-/// The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Fails for a load
-/// error: a name neither standard nor declared, a name without a value, a value that isn't a string, or `${if …}` /
-/// `${end}` outside a block. The harness itself is checked by `harness_errors`, not here.
-pub fn fill_host_values(harness: &Value, values: &Map) -> Result<Value, String> {
-    let declared: Vec<&str> =
-        harness.get("host_values").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-    let value = |name: &str| -> Result<String, String> {
-        if !STANDARD_VALUES.contains(&name) && !declared.contains(&name) {
+/// The names a harness may use (§2.1): the standard ones and those it declares.
+fn known_names(harness: &Value) -> Vec<String> {
+    let declared = harness.get("host_values").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    STANDARD_VALUES.iter().copied().chain(declared).map(String::from).collect()
+}
+
+/// A name's value from a host's map (§2.1), or a load error.
+fn value_of<'a>(known: &'a [String], values: &'a Map) -> impl Fn(&str) -> Result<String, String> + 'a {
+    move |name: &str| {
+        if !known.iter().any(|k| k == name) {
             return Err(format!("${{{name}}} is neither a standard host value nor declared in host_values"));
         }
         match values.get(name) {
@@ -481,7 +515,57 @@ pub fn fill_host_values(harness: &Value, values: &Map) -> Result<Value, String> 
             Some(Value::String(v)) => Ok(v.clone()),
             Some(_) => Err(format!("the value of ${{{name}}} is not a string")),
         }
-    };
+    }
+}
+
+/// Whether a hook's `with` has a string the host's values fill (§2.1).
+pub fn with_has_placeholders(with: Option<&Value>) -> bool {
+    with.and_then(Value::as_object).is_some_and(|w| w.iter().any(|(_, v)| v.as_str().is_some_and(|s| s.contains("${"))))
+}
+
+/// The strings of a hook's `with` filled with the host's values when the hook fires (§2.1): its members whose values
+/// are strings; deeper strings stay as written. Fails when a value is missing or isn't a string.
+pub fn fill_with(harness: &Value, with: &Value, values: &Map) -> Result<Value, String> {
+    let known = known_names(harness);
+    let value = value_of(&known, values);
+    let Some(w) = with.as_object() else { return Ok(with.clone()) };
+    let mut out = Map::new();
+    for (k, v) in w.iter() {
+        let filled = match v {
+            Value::String(s) => Value::String(fill_text(s, &value)?),
+            other => other.clone(),
+        };
+        out.insert(k.clone(), filled);
+    }
+    Ok(Value::Object(out))
+}
+
+/// The strings of every hook's `with` (§2.1), as `(hook id, member, text)`.
+fn with_strings(harness: &Value) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for hook in harness.get("hooks").and_then(Value::as_array).into_iter().flatten() {
+        let id = hook.get_str("id").unwrap_or("").to_string();
+        if let Some(w) = hook.get("with").and_then(Value::as_object) {
+            for (member, v) in w.iter() {
+                if let Some(text) = v.as_str() {
+                    out.push((id.clone(), member.clone(), text.to_string()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Fails for a load
+/// error: a name neither standard nor declared, a name without a value, a value that isn't a string, or `${if …}` /
+/// `${end}` outside a block, in those texts or in hooks' `with` strings, which are checked here and filled when the
+/// hook fires (`fill_with`). The harness itself is checked by `harness_errors`, not here.
+pub fn fill_host_values(harness: &Value, values: &Map) -> Result<Value, String> {
+    let known = known_names(harness);
+    let value = value_of(&known, values);
+    for (_, _, text) in with_strings(harness) {
+        fill_text(&text, &value)?;
+    }
     let mut out = harness.clone();
     let Some(m) = out.as_object_mut() else { return Ok(out) };
     if let Some(Value::String(prompt)) = m.get("prompt") {
@@ -503,6 +587,20 @@ pub fn fill_host_values(harness: &Value, values: &Map) -> Result<Value, String> 
 }
 
 fn errors_with_texts(h: &Harness, mut errors: Vec<String>) -> Vec<String> {
+    // The placeholders of hooks' `with` strings (§2.1): names standard or declared, blocks well formed.
+    let known = known_names(&h.0);
+    let checked = |name: &str| -> Result<String, String> {
+        if known.iter().any(|k| k == name) {
+            Ok("x".into())
+        } else {
+            Err(format!("${{{name}}} is neither a standard host value nor declared in host_values"))
+        }
+    };
+    for (id, member, text) in with_strings(&h.0) {
+        if let Err(e) = fill_text(&text, &checked) {
+            errors.push(format!("hook {id}: with.{member}: {e}"));
+        }
+    }
     if let Some(Value::Object(texts)) = h.0.get("texts") {
         for (name, template) in texts.iter() {
             let allowed = TEXTS.iter().find(|(n, _, _)| n == name).map_or(&[][..], |(_, p, _)| p);

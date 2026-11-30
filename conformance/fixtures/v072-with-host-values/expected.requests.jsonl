@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","text":"task"},{"role":"user","text":"<system-reminder>\nToday's date is 2026-11-29, 12:00.\nThat's all.\n</system-reminder>"},{"role":"user","text":"<hook event=\"pre_request\" id=\"literal\" decision=\"add_context\">Costs ${HOME} and $5.</hook>"}],"system":"P (${DATE} stays as filled at load)","tools":[]}

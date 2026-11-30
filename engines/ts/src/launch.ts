@@ -65,7 +65,7 @@ export function harnessBinding(host: Host, task: (input: Json) => unknown, optio
     }
     const text = task(input);
     if (typeof text !== "string") throw new InfraFailure("the binding's task is not a string");
-    const log = await run(handed as Harness, oneTask(host, text));
+    const log = await run(handed as Harness, oneTask(host, text, options.values));
     options.onLog?.(log);
     const reason = log.entries.at(-1)!.reason;
     if (reason === "infra_failure" || reason === "host_end") throw new InfraFailure(`the launched run ended with ${reason}`);
@@ -78,8 +78,9 @@ function declared(harness: Harness): string[] {
   return [...Object.keys(harness.tools ?? {}), ...Object.keys(harness.handlers ?? {})].filter((id) => id !== "core_spawn");
 }
 
-/** The launched run's host: the task is its only user message; everything else is the given host's. */
-function oneTask(host: Host, task: string): Host {
+/** The launched run's host: the task is its only user message; everything else is the given host's (its values when
+ * a hook fires, §2.1, else the launching host's values given at launch). */
+function oneTask(host: Host, task: string, values?: Record<string, string>): Host {
   let pending = true;
   return {
     async user() {
@@ -92,5 +93,6 @@ function oneTask(host: Host, task: string): Host {
     interrupts: (step) => host.interrupts(step),
     ...(host.harness && { harness: (step: number) => host.harness!(step) }),
     ...(host.reasons && { reasons: (tool: string, args: Json) => host.reasons!(tool, args) }),
+    ...(host.hostValues ? { hostValues: () => host.hostValues!() } : values && { hostValues: () => values }),
   };
 }

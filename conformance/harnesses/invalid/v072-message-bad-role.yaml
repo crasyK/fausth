@@ -1,0 +1,5 @@
+spec: harness/0.7.2
+name: m
+prompt: p
+hooks:
+  - { id: h, on: session_start, run: core_context, with: { text: x, message: { role: assistant } } }

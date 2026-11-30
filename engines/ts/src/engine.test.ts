@@ -7,7 +7,7 @@ import type { Request } from "./render.js";
 import type { Json } from "./values.js";
 
 const harness: Harness = {
-  spec: "harness/0.7", name: "n", prompt: "p",
+  spec: "harness/0.7.2", name: "n", prompt: "p",
   tools: { edit: { description: "Edit.", input: { type: "object", required: ["path"], properties: { path: { type: "string" } } } } },
   texts: { invalid_arguments: "Validation failed for tool \"{tool}\":\n{reasons}" },
 };

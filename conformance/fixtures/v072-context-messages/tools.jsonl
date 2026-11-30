@@ -1,0 +1,5 @@
+{"id": "perms", "ok": true, "result": {"decision": "add_context", "text": "<permissions/>", "message": {"role": "developer", "group": "dev"}}}
+{"id": "compact", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "r1"}
+{"id": "compact", "ok": true, "result": {"decision": "replace_context", "text": "Summary.", "keep": 2, "wrap": false}}
+{"id": "t", "ok": true, "result": "r2"}

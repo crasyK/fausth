@@ -1,0 +1,6 @@
+spec: harness/0.7.2
+name: m
+prompt: p
+host_values: [X]
+hooks:
+  - { id: h, on: stop, run: core_context, with: { text: "a\n${if X}\nb" } }

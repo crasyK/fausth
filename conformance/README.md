@@ -1,20 +1,21 @@
-# Conformance (spec v0.7 §14)
+# Conformance (spec v0.7 §14, release 0.7.2)
 
 Both engines must reproduce every expected file here byte for byte.
 
 | Path | What |
 |---|---|
 | `values.json` | §1 vectors: canonical form, hash, excerpt; §9.4 vectors: the argument text in its two re-serialising forms, `model_order` (`argument_text`) and `sorted_ascii`, compact and indented (`as_sent` is the model's text itself; its fixture shows it) |
-| `host-values.json` | §2.1 vectors: a harness filled with the host's values (placeholders, slots, blocks, `$${`), or a load error |
+| `host-values.json` | §2.1 vectors: a harness filled with the host's values (placeholders, slots, paragraph and line blocks, `$${`, hooks' `with` strings checked but not filled), or a load error |
 | `harnesses/valid/`, `harnesses/invalid/` | §2–§3, §5.1, §6, §8.2: harnesses both engines accept (with the expected canonical JSON in `*.expected`) or reject |
 | `log.json` | §7 log lines and the §5.3 view |
 | `chess-tools.json` | not the engines: the chess tools both hosts bind (`fausth.chess_tools`, `hosts/web/src/chess-tools.ts`), as python-chess results that chess.js must reproduce; written by `engines/py/tests/test_chess_tools.py` with `FAUSTH_WRITE_VECTORS=1` |
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
-| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
+| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 
-Every harness here declares `spec: harness/0.7`: a 0.7 engine runs no other version (spec, Versions).
-When 0.7 dropped 0.6's files, every fixture was moved to `harness/0.7`; their expected files changed only in
-`harness_hash` (and the spec value inside child harnesses). The fixtures written for 0.5 were converted when 0.6
+Every harness here declares `spec: harness/0.7.2`: a 0.7.2 engine runs no other version (spec, Versions;
+`harnesses/invalid/v072-spec-0.7.yaml` is a 0.7.0 file it rejects). When 0.7.2 dropped 0.7.0's files, every fixture
+was moved to `harness/0.7.2`; their expected files changed only in `harness_hash` (and the spec value inside child
+harnesses), as when 0.7 dropped 0.6's. The fixtures written for 0.5 were converted when 0.6
 dropped 0.5's files; their expected files changed
 only where 0.6 differs (the hash, tool order, `args_text`), and `hook-context-rejects-reasoning`
 (formerly `hook-context-without-reasoning`) now shows a `pre_request` handler written for 0.5, whose
@@ -48,6 +49,23 @@ decisions, and the view and the next hook's `call` with the repaired arguments; 
 repaired text in Hermes's form. `v07-argument-text-as-sent`: the model's text kept byte for byte, a call without
 `raw`, `{args}` and `{args_indented}`. `v07-user-prompt-replace`: mini-swe-agent's template as the admitted
 message (whole, past `max_hook_text`), seen by the next hook, then a denied message and a plain one.
+
+The `v072-*` fixtures cover what 0.7.2 added. `v072-add-context-unwrapped`: `wrap: false` on `add_context` of
+`user_prompt` (after the user's message, between wrapped contexts that merge into it and the next one, which
+can't), `pre_request` and `stop`, and on `continue`, each a user message of its own and logged whole past
+`max_hook_text` while a wrapped text is excerpted; `wrap` of the wrong type, `message` on `pre_request` and `wrap` on
+`post_tool` fail. `v072-context-messages`: `session_start` context messages (`system` ones without a group, a
+`developer` group of two texts from a built-in and a handler, `user` ones with and without a group) before the task,
+never merged with it, a plain `session_start` text still in the system prompt; a `pre_request` handler whose `input`
+schema needs `system` and `tools`; a `replace_context` (`text`, `keep`) that leaves them in front; a reload whose
+`session_start` replaces them. `v072-replace-context-messages`: a `messages` list (a kept user message, a new user and
+a new assistant message, the in-flight call and its result kept) with `system`; nine malformed lists and members that
+fail; a `retry` whose `replace_context` is a list. `v072-with-host-values`: `${NAME}` in hooks' `with` strings filled
+when the hooks fire from `host_values.json` (a line block left out, `$${`, a handler's `input` schema that sees the
+filled top-level string and the unfilled list and object), the prompt left as filled at load;
+`v072-with-host-values-missing`: a value the host doesn't have ends the run with `infra_failure`. The engines' own
+tests (`fire-values.test.ts`, `test_fire_values.py`, `tests/fire_values.rs`) show values that change between
+firings, which one `host_values.json` can't.
 
 Replay a fixture and compare (`--write` rewrites the expected files):
 

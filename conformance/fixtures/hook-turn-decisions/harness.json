@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7",
+  "spec": "harness/0.7.2",
   "name": "hook-turn-decisions",
   "prompt": "You are a chess coach.",
   "handlers": {

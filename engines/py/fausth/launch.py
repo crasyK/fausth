@@ -58,7 +58,7 @@ def harness_binding(host: Host, task: Callable[[Any], Any], *, harness: Callable
         text = task(input)
         if not isinstance(text, str):
             raise InfraFailure("the binding's task is not a string")
-        log = run(handed, _OneTask(host, text))
+        log = run(handed, _OneTask(host, text, values))
         if on_log is not None:
             on_log(log)
         reason = log.entries[-1]["reason"]
@@ -74,10 +74,13 @@ def _declared(harness: dict[str, Any]) -> list[str]:
 
 
 class _OneTask:
-    """The launched run's host: the task is its only user message; everything else is the given host's."""
+    """The launched run's host: the task is its only user message; everything else is the given host's (its values
+    when a hook fires, §2.1, else the launching host's values given at launch)."""
 
-    def __init__(self, host: Host, task: str) -> None:
+    def __init__(self, host: Host, task: str, values: dict[str, str] | None = None) -> None:
         self._host, self._task = host, [task]
+        if not hasattr(host, "host_values") and values is not None:
+            self.host_values = lambda: values
 
     def user(self) -> str | None:
         return self._task.pop() if self._task else None

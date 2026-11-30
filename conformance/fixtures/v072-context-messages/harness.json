@@ -1,0 +1,121 @@
+{
+ "spec": "harness/0.7.2",
+ "name": "context-messages",
+ "prompt": "P",
+ "tools": {
+  "t": {
+   "description": "A tool.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "perms": {},
+  "compact": {
+   "input": {
+    "type": "object",
+    "required": [
+     "system",
+     "tools",
+     "context"
+    ],
+    "properties": {
+     "system": {
+      "type": "string",
+      "minLength": 1
+     },
+     "tools": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "required": [
+        "name",
+        "description",
+        "input"
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "web",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "Web search guidance.",
+    "message": {
+     "role": "system"
+    }
+   }
+  },
+  {
+   "id": "plain",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "In the system prompt."
+   }
+  },
+  {
+   "id": "skills",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "<skills/>",
+    "message": {
+     "role": "developer",
+     "group": "dev"
+    }
+   }
+  },
+  {
+   "id": "env",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "<environment_context/>",
+    "message": {
+     "role": "user",
+     "group": "ctx"
+    }
+   }
+  },
+  {
+   "id": "perms",
+   "on": "session_start",
+   "run": "perms"
+  },
+  {
+   "id": "language",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "Language rule.",
+    "message": {
+     "role": "system"
+    }
+   }
+  },
+  {
+   "id": "user-info",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "<user_info/>",
+    "message": {
+     "role": "user"
+    }
+   }
+  },
+  {
+   "id": "compact",
+   "on": "pre_request",
+   "run": "compact"
+  }
+ ]
+}

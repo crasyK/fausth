@@ -8,7 +8,8 @@ export type ToolCall = { call_id: string; tool: string; args: Json; args_text?: 
 /** A tool call as the log holds it (§7): also `malformed`, the model's text when it wasn't JSON. */
 export type LoggedCall = ToolCall & { malformed?: string };
 export type Message =
-  | { role: "user"; text: string }
+  | { role: "user"; text: string; parts?: string[] }
+  | { role: "system" | "developer"; text: string; parts?: string[] }
   | { role: "assistant"; text: string; tool_calls: ToolCall[]; reasoning?: string; reasoning_opaque?: Json }
   | { role: "tool"; call_id: string; tool: string; text: string };
 export interface Request {
@@ -51,8 +52,9 @@ interface Slot {
 type AssistantItem = { role: "assistant"; text: string; tool_calls: ToolCall[]; reasoning?: string; reasoning_opaque?: Json };
 type ToolItem = { role: "tool"; slot: Slot };
 /** A message so far, or a tool message still being read. `kept`: a message a `replace_context` kept, which
- * stays as it was (it never merges into the message before it, §9.3). `alone`: the unwrapped text of a `retry`,
- * which merges with neither neighbour. */
+ * stays as it was (it never merges into the message before it, §9.3). `alone`: a message of its own (the unwrapped
+ * text of a `retry`, an `add_context` or a `continue`, a new user message of a `messages` list), which merges with
+ * neither neighbour. */
 type Item = ({ role: "user"; text: string }
   | AssistantItem
   | ToolItem
@@ -85,23 +87,62 @@ function replaced(items: Item[], text: string, keep: number): Item[] {
   return [{ role: "user", text }, ...kept];
 }
 
+/** A context message (§9): from a `session_start` `add_context` with `message`. */
+type ContextMessage = { role: "system" | "developer" | "user"; text: string; parts?: string[] };
+
+/** An item of a `replace_context` `messages` list (§5.4). */
+export type ListItem = { keep: number } | { role: "user" | "assistant"; text: string };
+
+/** The items after a `replace_context` with `messages` (§5.4): kept messages of the conversation by their index in
+ * the context (whose first `head` messages are the context messages), new ones as their text. */
+function listed(items: Item[], list: ListItem[], head: number): Item[] {
+  const conversation = messagesOf(items);
+  return list.map((m): Item => {
+    if ("keep" in m) return { ...conversation[m.keep - head]!, kept: true } as Item;
+    if (m.role === "assistant") return { role: "assistant", text: m.text, tool_calls: [] };
+    return { role: "user", text: m.text, alone: true };
+  });
+}
+
+/** A `replace_context` (also one inside a `retry`) applied to the items (§5.4, §9.3). */
+type Replacement = { text?: string; keep?: number; wrap?: boolean; messages?: ListItem[]; system?: string };
+
 export function render(harness: Harness, entries: readonly Entry[], scope: Scope): Request {
+  return renderParts(harness, entries, scope).request;
+}
+
+/** The request (§9), and how many of its first messages are the context messages (§9.3). */
+export function renderParts(harness: Harness, entries: readonly Entry[], scope: Scope): { request: Request; head: number } {
   const toolError = harness.texts?.tool_error;
   let system = "";
   let items: Item[] = [];
+  /** The context messages (§9.3): those of the latest `session_start` chain; `pending` collects the next chain's. */
+  let head: ContextMessage[] = [];
+  let pending: ContextMessage[] = [];
+  const groups = new Map<string, ContextMessage>();
   const slots = new Map<string, Slot>();
   /** A call as the request shows it, and the model's arguments and text (for `shown: model`, §5.4). */
   const calls = new Map<string, { call: ToolCall; model: { args: Json; args_text?: string } }>();
   /** The last assistant item and its tool items, for `post_response` (§5.4). */
   let reply: { item: AssistantItem; tools: ToolItem[] } | undefined;
-  let userContexts: string[] = [];
+  let userContexts: Item[] = [];
+  const apply = (rc: Replacement, wrapper: () => string) => {
+    if (rc.messages) items = listed(items, rc.messages, head.length);
+    else items = replaced(items, rc.wrap === false ? rc.text! : wrapper(), rc.keep ?? 0);
+    if (rc.system !== undefined) system = rc.system;
+  };
   let interruptContexts: string[] = [];
 
   for (const e of entries) {
     if (!inScope(e, scope)) continue;
-    if (e.type === "system") system = e.text as string;
-    else if (e.type === "user") {
-      items.push({ role: "user", text: (e.text as string) + joined(userContexts) });
+    if (e.type === "system") {
+      system = e.text as string;
+      head = pending;
+      pending = [];
+      groups.clear();
+    } else if (e.type === "user") {
+      // The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
+      items.push({ role: "user", text: e.text as string }, ...userContexts);
       userContexts = [];
     } else if (e.type === "interrupt") {
       items.push({ role: "user", text: interruptWrapper(e.source as string, e.text as string) + joined(interruptContexts) });
@@ -131,6 +172,25 @@ export function render(harness: Harness, entries: readonly Entry[], scope: Scope
       const decision = e.decision as string;
       const text = decision === "modify" ? ((e.text as string | undefined) ?? "args changed") : (e.text as string);
       const wrapper = text === undefined ? "" : e.wrap === false ? text : hookWrapper(event, e.hook as string, decision, text);
+      if (event === "session_start") {
+        // A context message (§5.4): the texts of one role and group are the parts of one message.
+        const message = e.message as { role: "system" | "developer" | "user"; group?: string } | undefined;
+        if (decision !== "add_context" || !message) continue;
+        if (message.group === undefined) pending.push({ role: message.role, text: text! });
+        else {
+          const key = `${message.role}\u0000${message.group}`;
+          const known = groups.get(key);
+          if (known) {
+            known.parts!.push(text!);
+            known.text = known.parts!.join("\n\n");
+          } else {
+            const m: ContextMessage = { role: message.role, text: text!, parts: [text!] };
+            groups.set(key, m);
+            pending.push(m);
+          }
+        }
+        continue;
+      }
       if (event === "pre_check") {
         const known = calls.get(e.call_id as string);
         if (decision === "modify" && known) {
@@ -166,8 +226,8 @@ export function render(harness: Harness, entries: readonly Entry[], scope: Scope
         } else if (reply && decision === "retry") {
           const { item, tools } = reply;
           items.splice(items.indexOf(item), 1 + tools.length);
-          const rc = e.replace_context as { text: string; keep?: number; wrap?: boolean } | undefined;
-          if (rc) items = replaced(items, rc.wrap === false ? rc.text : hookWrapper(event, e.hook as string, "replace_context", rc.text), rc.keep ?? 0);
+          const rc = e.replace_context as Replacement | undefined;
+          if (rc) apply(rc, () => hookWrapper(event, e.hook as string, "replace_context", rc.text!));
           if (e.keep_reply === true) items.push(item, ...tools);
           if (e.text !== undefined) items.push({ role: "user", text: wrapper, ...(e.wrap === false && { alone: true }) });
           reply = undefined;
@@ -182,22 +242,25 @@ export function render(harness: Harness, entries: readonly Entry[], scope: Scope
         else if (decision === "add_context") slot.contexts.push(wrapper);
       } else if (event === "user_prompt") {
         // A `replace` is in the `user` entry already.
-        if (decision === "add_context") userContexts.push(wrapper);
+        if (decision === "add_context") userContexts.push({ role: "user", text: wrapper, ...(e.wrap === false && { alone: true }) });
         if (decision === "deny") userContexts = [];
       } else if (event === "interrupt") {
         if (decision === "add_context") interruptContexts.push(wrapper);
         if (decision === "deny") interruptContexts = [];
       } else if (event === "pre_request" && decision === "replace_context") {
-        // The newest `keep` messages stay as they were; the text replaces the ones before them.
-        items = replaced(items, wrapper, (e.keep as number | undefined) ?? 0);
+        // The newest `keep` messages stay as they were and the text replaces the ones before them; or the list.
+        apply(e as unknown as Replacement, () => wrapper);
       } else if ((event === "pre_request" || event === "stop") && (decision === "add_context" || decision === "continue")) {
-        items.push({ role: "user", text: wrapper });
+        items.push({ role: "user", text: wrapper, ...(e.wrap === false && { alone: true }) });
       }
     }
   }
 
-  const messages = messagesOf(items).map(({ kept: _, alone: __, ...m }) => m as Message);
+  const messages: Message[] = [
+    ...head.map((m) => ({ ...m, ...(m.parts && { parts: [...m.parts] }) })),
+    ...messagesOf(items).map(({ kept: _, alone: __, ...m }) => m as Message),
+  ];
   const declared = harness.tools ?? {};
   const tools = toolIds(harness).map((name) => ({ name, ...shownTool(name, declared[name]!) }));
-  return { system, tools, messages };
+  return { request: { system, tools, messages }, head: head.length };
 }

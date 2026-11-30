@@ -5,7 +5,7 @@ import json
 import math
 import re
 from importlib.resources import files
-from typing import Any
+from typing import Any, Callable
 
 from yaml.composer import Composer
 from yaml.constructor import ConstructorError, SafeConstructor
@@ -19,7 +19,7 @@ from yaml.scanner import Scanner
 from .schema import compile_schema, structure_validator
 from .values import canonical, hash, member_names, number
 
-SPEC = "harness/0.7"  # the only spec value this engine runs (spec, Versions)
+SPEC = "harness/0.7.2"  # the only spec value this engine runs (spec, Versions)
 
 # The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3).
 TEXTS = {
@@ -53,13 +53,50 @@ _SLOT = re.compile(r"\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|\Z)")
 _TOKEN = re.compile(r"\$\$\{|\$\{([A-Z][A-Z0-9_]*)\}|\$\{(?:if |end\})")
 
 
-def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
-    """The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Raises ValueError
-    for a load error: a name neither standard nor declared, a name without a value, a value that isn't a string, or
-    `${if …}` / `${end}` outside a block. The harness itself is checked by `harness_errors`, not here."""
-    declared = harness.get("host_values", [])
-    known = set(STANDARD_VALUES) | {n for n in (declared if isinstance(declared, list) else []) if isinstance(n, str)}
+_LINE_IF = re.compile(r"\$\{if ([A-Z][A-Z0-9_]*)\}\Z")
 
+
+def _line_blocks(text: str, value: Callable[[str], str]) -> str:
+    """Line blocks (§2.1 step 2): a line `${if NAME}`, the lines after it up to the next line `${end}`, and that line;
+    the marker lines go when the value isn't "", all of the block's lines when it is."""
+    lines = text.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        m = _LINE_IF.match(lines[i])
+        end = lines.index("${end}", i + 1) if m and "${end}" in lines[i + 1:] else -1
+        if not m or end < 0:
+            out.append(lines[i])
+            i += 1
+            continue
+        if value(m.group(1)) != "":
+            out.extend(lines[i + 1:end])
+        i = end + 1
+    return "\n".join(out)
+
+
+def fill_text(text: str, value: Callable[[str], str]) -> str:
+    """One text filled by the four steps of §2.1. `value` gives a name's value or raises ValueError."""
+    def token(m: re.Match[str]) -> str:
+        if m.group(0) == "$${":
+            return "${"
+        if m.group(1) is None:
+            raise ValueError("${if …} or ${end} outside a block")
+        return value(m.group(1))
+
+    text = _BLOCK.sub(lambda m: "\n\n" + m.group(2) if value(m.group(1)) != "" else "", text)
+    text = _line_blocks(text, value)
+    text = _SLOT.sub(lambda m: m.group(0) if value(m.group(1)) != "" else "", text)
+    return _TOKEN.sub(token, text)
+
+
+def _known_names(harness: dict[str, Any]) -> set[str]:
+    """The names a harness may use (§2.1): the standard ones and those it declares."""
+    declared = harness.get("host_values", [])
+    return set(STANDARD_VALUES) | {n for n in (declared if isinstance(declared, list) else []) if isinstance(n, str)}
+
+
+def _value_of(known: set[str], values: dict[str, Any]) -> Callable[[str], str]:
     def value(name: str) -> str:
         if name not in known:
             raise ValueError(f"${{{name}}} is neither a standard host value nor declared in host_values")
@@ -69,24 +106,39 @@ def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[st
         if not isinstance(v, str):
             raise ValueError(f"the value of ${{{name}}} is not a string")
         return v
+    return value
 
-    def token(m: re.Match[str]) -> str:
-        if m.group(0) == "$${":
-            return "${"
-        if m.group(1) is None:
-            raise ValueError("${if …} or ${end} outside a block")
-        return value(m.group(1))
 
-    def fill(text: str) -> str:
-        text = _BLOCK.sub(lambda m: "\n\n" + m.group(2) if value(m.group(1)) != "" else "", text)
-        text = _SLOT.sub(lambda m: m.group(0) if value(m.group(1)) != "" else "", text)
-        return _TOKEN.sub(token, text)
+def with_has_placeholders(w: dict[str, Any] | None) -> bool:
+    """Whether a hook's `with` has a string the host's values fill (§2.1)."""
+    return bool(w) and any(isinstance(v, str) and "${" in v for v in w.values())
+
+
+def fill_with(harness: dict[str, Any], w: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """The strings of a hook's `with` filled with the host's values when the hook fires (§2.1): its members whose
+    values are strings; deeper strings stay as written. Raises ValueError when a value is missing or isn't a string."""
+    value = _value_of(_known_names(harness), values)
+    return {k: fill_text(v, value) if isinstance(v, str) else v for k, v in w.items()}
+
+
+def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Raises ValueError
+    for a load error: a name neither standard nor declared, a name without a value, a value that isn't a string, or
+    `${if …}` / `${end}` outside a block, in those texts or in hooks' `with` strings, which are checked here and filled
+    when the hook fires (`fill_with`). The harness itself is checked by `harness_errors`, not here."""
+    value = _value_of(_known_names(harness), values)
+    for hook in harness.get("hooks", []) if isinstance(harness.get("hooks"), list) else []:
+        w = hook.get("with") if isinstance(hook, dict) else None
+        if isinstance(w, dict):
+            for v in w.values():
+                if isinstance(v, str):
+                    fill_text(v, value)
 
     out = dict(harness)
     if isinstance(out.get("prompt"), str):
-        out["prompt"] = fill(out["prompt"])
+        out["prompt"] = fill_text(out["prompt"], value)
     if isinstance(out.get("tools"), dict):
-        out["tools"] = {tid: ({**t, "description": fill(t["description"])}
+        out["tools"] = {tid: ({**t, "description": fill_text(t["description"], value)}
                               if isinstance(t, dict) and isinstance(t.get("description"), str) else t)
                         for tid, t in out["tools"].items()}
     return out
@@ -301,6 +353,20 @@ def harness_errors(value: Any) -> list[str]:
         for tid in tool_refs:
             if isinstance(tid, str) and tid not in tools:
                 errors.append(f"hook {hook_id}: {tid} is not a declared tool")
+    # The placeholders of hooks' `with` strings (§2.1): names standard or declared, blocks well formed.
+    known = _known_names(value)
+
+    def checked(name: str) -> str:
+        if name not in known:
+            raise ValueError(f"${{{name}}} is neither a standard host value nor declared in host_values")
+        return "x"
+    for hook in value.get("hooks", []):
+        for member, v in hook.get("with", {}).items():
+            if isinstance(v, str):
+                try:
+                    fill_text(v, checked)
+                except ValueError as e:
+                    errors.append(f"hook {hook['id']}: with.{member}: {e}")
     for name, template in value.get("texts", {}).items():
         for placeholder in _PLACEHOLDER.findall(template):
             if placeholder not in TEXTS[name][0]:

@@ -4,9 +4,9 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Protocol
 
-from .harness import SPAWN_INPUT, TEXTS, TURN, fill, harness_errors, harness_hash
+from .harness import SPAWN_INPUT, TEXTS, TURN, fill, fill_with, harness_errors, harness_hash, with_has_placeholders
 from .log import TOP, Log, Scope, call_id, in_scope, view
-from .render import args_text, hook_wrapper, render
+from .render import args_text, hook_wrapper, render, render_parts
 from .schema import argument_reasons, compile_schema
 from .values import argument_text, canonical, excerpt, parse_json, sorted_ascii_text
 
@@ -37,6 +37,8 @@ class Host(Protocol):
     # Optional: harness(step) -> a replacement harness to take at this step boundary, or None (§12.3).
     # Optional: reasons(tool, args) -> the reasons text for arguments that failed a tool's input schema, from the
     # host's own validator, or None for the engine's (§8.1). After a pre_check `modify`, `args` are the modified ones.
+    # Optional: host_values() -> the host's values at this moment, for the strings of a hook's `with` when the hook
+    # fires (§2.1). A host without it has none.
 
 
 LIMITS = ("max_steps", "max_tool_calls", "max_depth", "max_continues", "max_hook_text")
@@ -57,7 +59,10 @@ ALLOWED = {
 PUSH_BACK = {"pre_tool": "deny", "user_prompt": "deny", "interrupt": "deny", "stop": "continue", "post_tool": "add_context"}
 ENDS_CHAIN = ("deny", "continue", "replace_context", "retry", "end")
 # The members a `hook` entry logs when its decision has them (§7).
-LOGGED = ("text", "args", "shown", "args_text", "calls", "keep", "wrap", "keep_reply", "replace_context")
+LOGGED = ("text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply",
+          "replace_context")
+# The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too.
+WRAPS = ("user_prompt", "pre_request", "stop")
 # What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14).
 RESPONSE_EXTRAS = ("reasoning", "reasoning_opaque", "usage", "finish", "failure")
 _INDEX = re.compile(r"(?:0|[1-9][0-9]*)\Z")
@@ -178,8 +183,10 @@ class _Run:
     def _start(self) -> None:
         """Run the `session_start` hooks and log the assembled system prompt (§9.1)."""
         contexts = self._chain("session_start", {})
+        # Contexts with `message` are context messages, not part of the system prompt (§9.1).
         system = self.harness["prompt"] + "".join(
-            "\n\n" + hook_wrapper("session_start", d["hook"]["id"], d["decision"], d["text"]) for d in contexts)
+            "\n\n" + hook_wrapper("session_start", d["hook"]["id"], d["decision"], d["text"])
+            for d in contexts if "message" not in d)
         self.append("system", {"text": system})
 
     def _boundary(self) -> None:
@@ -214,7 +221,7 @@ class _Run:
             if self.parent is None:
                 self._boundary()
             self._chain("pre_request", {})
-            request = render(self.harness, self.log.entries, self.scope)
+            request, head = render_parts(self.harness, self.log.entries, self.scope)
             response = _check_response(self.host.model(request))
             self.counter["step"] += 1
             for r in self._ancestry():
@@ -229,7 +236,7 @@ class _Run:
             reply = {"text": self.last_text,
                      "tool_calls": [{**call, **({"raw": c["raw"]} if "raw" in c else {})} for call, c in zip(calls, given)]}
             reply.update((k, response[k]) for k in RESPONSE_EXTRAS if k in response and k != "usage")
-            decisions = self._chain("post_response", {"reply": reply, "context": request["messages"]})
+            decisions = self._chain("post_response", {"reply": reply, "context": request["messages"], "head": head})
             if any(d["decision"] == "end" for d in decisions):
                 raise _Ended("harness_end")
             if any(d["decision"] == "retry" for d in decisions):
@@ -394,7 +401,15 @@ class _Run:
         for hook, owner in self.hooks:
             if hook["on"] != event or not _matches(hook.get("match", "*"), key):
                 continue
-            inp: dict[str, Any] = {"event": event, "hook": hook["id"], "with": hook.get("with", {}), "step": self.step,
+            # The strings of `with`, filled with the host's values now (§2.1).
+            w = hook.get("with", {})
+            if with_has_placeholders(w):
+                values = getattr(self.host, "host_values", None)
+                try:
+                    w = fill_with(owner.harness, w, values() if values is not None else {})
+                except ValueError as e:
+                    raise InfraFailure(f"hook {hook['id']}: {e}") from None
+            inp: dict[str, Any] = {"event": event, "hook": hook["id"], "with": w, "step": self.step,
                                    "turn": self.turn, "view": view(self.log.entries, self.scope)}
             if current is not None:
                 inp["call"] = current
@@ -410,9 +425,15 @@ class _Run:
                 inp["interrupt"] = dict(members["interrupt"])
             if reply is not None:
                 inp["reply"] = reply
+            head = members.get("head", 0)
             if event in ("pre_request", "stop"):
-                # The request's messages as they would be rendered now (§5.3).
-                inp["context"] = render(self.harness, self.log.entries, self.scope)["messages"]
+                # The request's messages as they would be rendered now (§5.3), on pre_request with its system prompt and
+                # tools.
+                request, head = render_parts(self.harness, self.log.entries, self.scope)
+                inp["context"] = request["messages"]
+                if event == "pre_request":
+                    inp["system"] = request["system"]
+                    inp["tools"] = request["tools"]
             if event == "post_response":
                 inp["context"] = members["context"]  # the request this response answers
             if event in ("pre_request", "stop", "post_response"):
@@ -423,7 +444,7 @@ class _Run:
                     inp["usage"] = last["usage"]
 
             ids = [c["call_id"] for c in members["reply"]["tool_calls"]] if event == "post_response" else None
-            d = self._decide(hook, owner, event, inp, current["tool"] if current else None, ids)
+            d = self._decide(hook, owner, event, inp, w, head, current["tool"] if current else None, ids)
             where = {"call_id": call["call_id"]} if call else {}
             if d is None:
                 self.append("hook", {"hook": hook["id"], "event": event, "decision": "failed", **where})
@@ -451,16 +472,19 @@ class _Run:
                 break
         return acting
 
-    def _decide(self, hook: dict[str, Any], owner: _Run, event: str, inp: dict[str, Any],
-                tool: str | None, ids: list[str] | None = None) -> dict[str, Any] | None:
+    def _decide(self, hook: dict[str, Any], owner: _Run, event: str, inp: dict[str, Any], w: dict[str, Any],
+                head: int, tool: str | None, ids: list[str] | None = None) -> dict[str, Any] | None:
         """One hook's decision (§5.4), or None if the hook failed."""
         def cap(text: str) -> str:
             return excerpt(text, self.limits["max_hook_text"])
 
         if hook["run"].startswith("core_"):
-            w = hook.get("with", {})
             if hook["run"] == "core_context":
-                return {"hook": hook, "decision": "add_context", "text": cap(w["text"])}
+                # An unwrapped text or a context message is whole (§5.4).
+                whole = w.get("wrap") is False or "message" in w
+                d = {"hook": hook, "decision": "add_context", "text": w["text"] if whole else cap(w["text"])}
+                d.update((k, w[k]) for k in ("wrap", "message") if k in w)
+                return d
             failure = _check(hook["run"], w, self.step, self.turn, inp["view"])
             if failure is None:
                 return {"hook": hook, "decision": "allow"}
@@ -487,7 +511,7 @@ class _Run:
         if decision == "modify" and event == "post_response":
             return _calls(hook, out, members, ids or [])
         if decision == "retry":
-            return _retry(hook, out, members, len(inp["context"]), cap)
+            return _retry(hook, out, members, len(inp["context"]), head, cap)
         if decision == "end":
             if members not in ([], ["text"]) or ("text" in out and not (isinstance(out["text"], str) and _is_json(out["text"]))):
                 return None
@@ -508,24 +532,22 @@ class _Run:
             if "text" in out:
                 d["text"] = cap(out["text"])
             return d
-        if decision == "replace_context" and members != ["text"]:
-            # Optional `keep` (at most the context's messages) and `wrap` (§5.4); unwrapped text is not excerpted.
-            if "text" not in members or not set(members) <= {"text", "keep", "wrap"}:
+        if decision == "replace_context":
+            rc = _replacement(out, len(inp["context"]), head, cap)
+            return None if rc is None else {"hook": hook, "decision": decision, **rc}
+        if decision in ("add_context", "continue"):
+            # Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole.
+            if "text" not in members or not set(members) <= {"text", "wrap", "message"}:
                 return None
             if not isinstance(out["text"], str) or not _is_json(out["text"]):
                 return None
-            keep = out.get("keep")
-            if keep is not None and not (_is_count(keep) and keep <= len(inp["context"])):
+            if "wrap" in out and (not isinstance(out["wrap"], bool) or not (decision == "continue" or event in WRAPS)):
                 return None
-            if "keep" in out and keep is None:
+            if "message" in out and (event != "session_start" or not _is_context_message(out["message"])):
                 return None
-            if "wrap" in out and not isinstance(out["wrap"], bool):
-                return None
-            d = {"hook": hook, "decision": decision, "text": out["text"] if out.get("wrap") is False else cap(out["text"])}
-            if "keep" in out:
-                d["keep"] = int(keep)
-            if "wrap" in out:
-                d["wrap"] = out["wrap"]
+            whole = out.get("wrap") is False or "message" in out
+            d = {"hook": hook, "decision": decision, "text": out["text"] if whole else cap(out["text"])}
+            d.update((k, out[k]) for k in ("wrap", "message") if k in out)
             return d
         if members != ["text"] or not isinstance(out["text"], str) or not _is_json(out["text"]):
             return None
@@ -564,7 +586,7 @@ def _calls(hook: dict[str, Any], out: dict[str, Any], members: list[str], ids: l
     return {"hook": hook, "decision": "modify", "calls": [{"call_id": c["call_id"], "tool": c["tool"]} for c in calls]}
 
 
-def _retry(hook: dict[str, Any], out: dict[str, Any], members: list[str], context: int,
+def _retry(hook: dict[str, Any], out: dict[str, Any], members: list[str], context: int, head: int,
            cap: Callable[[str], str]) -> dict[str, Any] | None:
     """A `retry` (§5.4): optional `text`, `wrap`, `keep_reply` and a `replace_context` in that decision's shape."""
     if not set(members) <= {"text", "wrap", "keep_reply", "replace_context"}:
@@ -578,19 +600,63 @@ def _retry(hook: dict[str, Any], out: dict[str, Any], members: list[str], contex
         d["text"] = out["text"] if out.get("wrap") is False else cap(out["text"])
     d.update((k, out[k]) for k in ("wrap", "keep_reply") if k in out)
     if "replace_context" in out:
-        rc = out["replace_context"]
-        if not (isinstance(rc, dict) and "text" in rc and set(rc) <= {"text", "keep", "wrap"}):
+        if not isinstance(out["replace_context"], dict):
             return None
-        if not (isinstance(rc["text"], str) and _is_json(rc["text"])):
+        rc = _replacement(out["replace_context"], context, head, cap)
+        if rc is None:
             return None
-        if "keep" in rc and not (_is_count(rc["keep"]) and rc["keep"] <= context):
-            return None
-        if "wrap" in rc and not isinstance(rc["wrap"], bool):
-            return None
-        d["replace_context"] = {"text": rc["text"] if rc.get("wrap") is False else cap(rc["text"]),
-                                **({"keep": int(rc["keep"])} if "keep" in rc else {}),
-                                **({"wrap": rc["wrap"]} if "wrap" in rc else {})}
+        d["replace_context"] = rc
     return d
+
+
+def _replacement(out: dict[str, Any], context: int, head: int, cap: Callable[[str], str]) -> dict[str, Any] | None:
+    """A `replace_context`'s members (§5.4), on `pre_request` or inside a `retry`: `text` with optional `keep` (at most
+    the conversation's messages) and `wrap`, or a `messages` list; either with an optional `system`. `context` is the
+    number of the hook input's context messages, `head` how many of them are context messages. Unwrapped texts, the
+    list's and `system` are whole."""
+    names = {k for k in out if k != "decision"}
+    if not names <= {"text", "keep", "wrap", "messages", "system"}:
+        return None
+    if "system" in out and not (isinstance(out["system"], str) and _is_json(out["system"])):
+        return None
+    system = {"system": out["system"]} if "system" in out else {}
+    if "messages" in out:
+        if names & {"text", "keep", "wrap"} or not isinstance(out["messages"], list):
+            return None
+        seen: set[int] = set()
+        listing: list[dict[str, Any]] = []
+        for m in out["messages"]:
+            if not isinstance(m, dict):
+                return None
+            if set(m) == {"keep"}:
+                i = m["keep"]
+                if not _is_count(i) or i < head or i >= context or int(i) in seen:
+                    return None
+                seen.add(int(i))
+                listing.append({"keep": int(i)})
+            elif set(m) == {"role", "text"}:
+                if m["role"] not in ("user", "assistant") or not isinstance(m["text"], str) or not _is_json(m["text"]):
+                    return None
+                listing.append({"role": m["role"], "text": m["text"]})
+            else:
+                return None
+        return {"messages": listing, **system}
+    if not isinstance(out.get("text"), str) or not _is_json(out["text"]):
+        return None
+    if "keep" in out and not (_is_count(out["keep"]) and out["keep"] <= context - head):
+        return None
+    if "wrap" in out and not isinstance(out["wrap"], bool):
+        return None
+    return {"text": out["text"] if out.get("wrap") is False else cap(out["text"]),
+            **({"keep": int(out["keep"])} if "keep" in out else {}),
+            **({"wrap": out["wrap"]} if "wrap" in out else {}), **system}
+
+
+def _is_context_message(m: Any) -> bool:
+    """A context message's `message` (§5.4): `role` system, developer or user, and an optional string `group`."""
+    if not isinstance(m, dict) or m.get("role") not in ("system", "developer", "user"):
+        return False
+    return all(k == "role" or (k == "group" and isinstance(m["group"], str) and _is_json(m["group"])) for k in m)
 
 
 def _matches(match: Any, key: str | None) -> bool:

@@ -1,11 +1,11 @@
-{"depth":0,"harness_hash":"a4538896393800e6c716436b494ba4568d4781dfb8791fdbe3cf13ac3ed886b3","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"29d08880d8c890ecb74192732908f6fe93c5204ea73df5c69fee89519a904503","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use echo.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"n":1},"call_id":"c4-0","tool":"echo"}],"type":"assistant"}
 {"call_id":"c4-0","ok":true,"result":{"n":1},"seq":5,"tool":"echo","type":"tool_result"}
 {"seq":6,"step":2,"text":"","tool_calls":[{"args":{"n":1},"call_id":"c6-0","tool":"echo"}],"type":"assistant"}
 {"call_id":"c6-0","ok":true,"result":{"n":1},"seq":7,"tool":"echo","type":"tool_result"}
-{"harness_hash":"5c2b4d169b31ef2f61e6b250b12eb9ff8e0d3ecd4b10df3ae4a86c2fcfb09edb","seq":8,"type":"harness_changed"}
+{"harness_hash":"8a21f000279e6f1c4fbde024011dd6d1e8093ffafdb7e0ff845ef304381cf240","seq":8,"type":"harness_changed"}
 {"seq":9,"text":"Use echo.","type":"system"}
 {"seq":10,"step":3,"text":"","tool_calls":[{"args":{"n":1},"call_id":"c10-0","tool":"echo"}],"type":"assistant"}
 {"reason":"limit","seq":11,"type":"run_end"}

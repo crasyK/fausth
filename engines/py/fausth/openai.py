@@ -31,6 +31,9 @@ def to_chat(request: dict[str, Any], model: str, extra: dict[str, Any] | None = 
     for i, m in enumerate(request["messages"]):
         if m["role"] == "user":
             messages.append({"role": "user", "content": m["text"]})
+        elif m["role"] in ("system", "developer"):
+            # A context message (§9): `developer` as `system`, and its text (the parts joined).
+            messages.append({"role": "system", "content": m["text"]})
         elif m["role"] == "assistant":
             message: dict[str, Any] = {"role": "assistant", "content": m["text"] if m["text"] or not m["tool_calls"] else None}
             if m["tool_calls"]:

@@ -1,6 +1,7 @@
 """The replay host (spec §14): answers a run from a fixture's recorded files."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ def replay(directory: str | Path) -> tuple[str, str]:
     model, tools, user, pending, reloads = (
         _lines(d / n) for n in ("model.jsonl", "tools.jsonl", "user.jsonl", "interrupts.jsonl", "reloads.jsonl"))
     requests: list[str] = []
+    values_file = d / "host_values.json"  # the host's values when a hook fires (§2.1, §14)
+    values = json.loads(values_file.read_text("utf-8")) if values_file.exists() else {}
 
     class _Host:
         def user(self) -> str | None:
@@ -58,6 +61,9 @@ def replay(directory: str | Path) -> tuple[str, str]:
             due = [line for line in pending if line["step"] <= step]
             pending[:] = [line for line in pending if line["step"] > step]
             return [{"source": line.get("source"), "text": line.get("text")} for line in due]
+
+        def host_values(self) -> dict[str, Any]:
+            return values
 
         def harness(self, step: int) -> Any:
             if not reloads or reloads[0]["step"] > step:

@@ -12,6 +12,8 @@ export interface FixtureFiles {
   user?: string;
   interrupts?: string;
   reloads?: string;
+  /** `host_values.json`: the host's values when a hook fires (§2.1, §14). */
+  host_values?: string;
 }
 
 type Line = { [member: string]: unknown };
@@ -28,6 +30,7 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
   const user = lines(files.user);
   const pending = lines(files.interrupts);
   const reloads = lines(files.reloads);
+  const hostValues = files.host_values === undefined ? {} : (JSON.parse(files.host_values) as Record<string, unknown>);
   const requests: string[] = [];
 
   const host: Host = {
@@ -64,6 +67,9 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
         } else i += 1;
       }
       return due;
+    },
+    hostValues() {
+      return hostValues;
     },
     harness(step) {
       const line = reloads[0];

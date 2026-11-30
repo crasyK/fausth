@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"acf4931af30db8863691097c3c912552c411deaab613c18edbf0f2c8c8d82c6b","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"fcf01dd49cb3ee68b55d0771a83ca78e8cbc5d5b5e3a67595befd4762210594c","seq":1,"type":"run_start"}
 {"seq":2,"text":"You are a helpful assistant that can interact with a computer.","type":"system"}
 {"decision":"replace","event":"user_prompt","hook":"instance","seq":3,"text":"Please solve this issue: fix the bug\n\n<system_information>\nLinux 6.8.0 x86_64\n</system_information>","type":"hook"}
 {"decision":"allow","event":"user_prompt","hook":"check","seq":4,"type":"hook"}

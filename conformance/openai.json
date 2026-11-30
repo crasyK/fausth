@@ -1,5 +1,5 @@
 {
- "about": "Host adapters for OpenAI-compatible Chat Completions (spec 9, 13). `request` (neutral) with model `m` and extra {temperature: 0} maps to `chat`; each `answer` maps to `response` with provider `kit`, or fails as an infrastructure failure when `error` is true. `replay` (0.5.3): `replay.request` with model `m` and no extra, mapped with each `reasoning_replay`: `none` sends no logged reasoning back, `turn` that of the assistant messages after the last user message, `all` all of it, as `reasoning_content`; `reasoning_opaque` is never sent back by this adapter, and any other value is an error. With no value given, an adapter maps it as `turn` (`replay.default`, 0.5.5). 0.6: a tool call goes back with its `args_text` when it has one, else the canonical form of its `args` (spec 9.4); an answer's tool-call `id` (a non-empty string) becomes the call's `call_id`, `arguments` that are JSON text give `args` and, as `raw`, the text itself (for a harness whose argument text is `sorted_ascii`, 9.4), `arguments` that are not JSON become `malformed`, and the body's `usage` object becomes `usage`.",
+ "about": "Host adapters for OpenAI-compatible Chat Completions (spec 9, 13). `request` (neutral) with model `m` and extra {temperature: 0} maps to `chat`; each `answer` maps to `response` with provider `kit`, or fails as an infrastructure failure when `error` is true. `replay` (0.5.3): `replay.request` with model `m` and no extra, mapped with each `reasoning_replay`: `none` sends no logged reasoning back, `turn` that of the assistant messages after the last user message, `all` all of it, as `reasoning_content`; `reasoning_opaque` is never sent back by this adapter, and any other value is an error. With no value given, an adapter maps it as `turn` (`replay.default`, 0.5.5). 0.6: a tool call goes back with its `args_text` when it has one, else the canonical form of its `args` (spec 9.4); an answer's tool-call `id` (a non-empty string) becomes the call's `call_id`, `arguments` that are JSON text give `args` and, as `raw`, the text itself (for a harness whose argument text is `sorted_ascii`, 9.4), `arguments` that are not JSON become `malformed`, and the body's `usage` object becomes `usage`. 0.7.2: the request opens with context messages (a `system` one, a `developer` one of two parts, a `user` one); each goes as a message of its role with `text` as its content, `developer` as `system`.",
  "request": {
   "system": "You are playing chess.",
   "tools": [
@@ -22,6 +22,22 @@
    }
   ],
   "messages": [
+   {
+    "role": "system",
+    "text": "Web search guidance."
+   },
+   {
+    "role": "developer",
+    "text": "<skills/>\n\n<permissions/>",
+    "parts": [
+     "<skills/>",
+     "<permissions/>"
+    ]
+   },
+   {
+    "role": "user",
+    "text": "<user_info/>"
+   },
    {
     "role": "user",
     "text": "Play."
@@ -75,6 +91,18 @@
    {
     "role": "system",
     "content": "You are playing chess."
+   },
+   {
+    "role": "system",
+    "content": "Web search guidance."
+   },
+   {
+    "role": "system",
+    "content": "<skills/>\n\n<permissions/>"
+   },
+   {
+    "role": "user",
+    "content": "<user_info/>"
    },
    {
     "role": "user",

@@ -1,8 +1,10 @@
 //! The run loop (spec §8), hooks (§5, §6) and child runs (§10).
 
-use crate::harness::{fill, harness_errors, spawn_input, Event, Harness, Hook, TEXTS, TURN};
+use crate::harness::{
+    fill, fill_with, harness_errors, spawn_input, with_has_placeholders, Event, Harness, Hook, TEXTS, TURN,
+};
 use crate::log::{call_id, in_scope, kind, view, Log, Scope};
-use crate::render::{render, ToolCall};
+use crate::render::{render_parts, ToolCall};
 use crate::schema::{argument_reasons, compile_schema, Check};
 use crate::value::{
     argument_text, canon, canonical, excerpt, is_json, parse_json, sorted_ascii_text, ArgumentForm, Map, Value,
@@ -54,6 +56,11 @@ pub trait Host {
     fn reasons(&mut self, _tool: &str, _args: &Value) -> Option<Value> {
         None
     }
+    /// The host's values at this moment, for the strings of a hook's `with` when the hook fires (§2.1); `None` for a
+    /// host without any.
+    fn host_values(&mut self) -> Option<Map> {
+        None
+    }
 }
 
 impl<H: Host + ?Sized> Host for &mut H {
@@ -71,6 +78,9 @@ impl<H: Host + ?Sized> Host for &mut H {
     }
     fn harness(&mut self, step: u64) -> Option<Value> {
         (**self).harness(step)
+    }
+    fn host_values(&mut self) -> Option<Map> {
+        (**self).host_values()
     }
     fn reasons(&mut self, tool: &str, args: &Value) -> Option<Value> {
         (**self).reasons(tool, args)
@@ -92,6 +102,9 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn harness(&mut self, step: u64) -> Option<Value> {
         (**self).harness(step)
+    }
+    fn host_values(&mut self) -> Option<Map> {
+        (**self).host_values()
     }
     fn reasons(&mut self, tool: &str, args: &Value) -> Option<Value> {
         (**self).reasons(tool, args)
@@ -212,6 +225,10 @@ struct Decision {
     /// `retry`.
     keep_reply: Option<bool>,
     replace_context: Option<Value>,
+    /// `session_start` `add_context`: the context message (§5.4); `replace_context`: the list and the system prompt.
+    message: Option<Value>,
+    messages: Option<Value>,
+    system: Option<String>,
 }
 
 impl Decision {
@@ -229,9 +246,25 @@ impl Decision {
             calls: None,
             keep_reply: None,
             replace_context: None,
+            message: None,
+            messages: None,
+            system: None,
         }
     }
+
+    /// A `replace_context` decision from its members (`replacement`).
+    fn replacing(hook: &Hook, rc: Map) -> Self {
+        let mut d = Decision::new(hook, "replace_context", rc.get_str("text").map(str::to_owned));
+        d.keep = rc.get("keep").and_then(Value::as_f64);
+        d.wrap = rc.get("wrap").and_then(Value::as_bool);
+        d.messages = rc.get("messages").cloned();
+        d.system = rc.get_str("system").map(str::to_owned);
+        d
+    }
 }
+
+/// The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too.
+const WRAPS: [Event; 3] = [Event::UserPrompt, Event::PreRequest, Event::Stop];
 
 /// The event's members of a hook input (§5.3).
 #[derive(Default)]
@@ -247,6 +280,8 @@ struct Members {
     /// `post_response`: the reply and the messages of the request it answers.
     reply: Option<Value>,
     context: Option<Value>,
+    /// How many of `context`'s first messages are context messages (§9.3).
+    head: usize,
 }
 
 /// One run: the top level or a child (§10). Runs are kept on a stack; a child's ancestors are below it.
@@ -457,7 +492,8 @@ impl Engine<'_> {
     fn start(&mut self) -> Step<()> {
         let contexts = self.chain(Event::SessionStart, Members::default(), None)?;
         let mut system = self.cur().harness.prompt().to_owned();
-        for d in contexts {
+        // Contexts with `message` are context messages, not part of the system prompt (§9.1).
+        for d in contexts.into_iter().filter(|d| d.message.is_none()) {
             system.push_str("\n\n");
             system.push_str(&crate::render::hook_wrapper(
                 "session_start",
@@ -519,7 +555,7 @@ impl Engine<'_> {
                 self.boundary()?;
             }
             self.chain(Event::PreRequest, Members::default(), None)?;
-            let request = render(&self.cur().harness, &self.log.entries, &self.cur().scope);
+            let (request, head) = render_parts(&self.cur().harness, &self.log.entries, &self.cur().scope);
             let response = check_response(self.host.model(&request)?)?;
             self.step += 1;
             for run in &mut self.runs {
@@ -557,7 +593,8 @@ impl Engine<'_> {
                 }
             }
             let context = Value::Array(request.messages.iter().map(|m| m.to_value()).collect());
-            let members = Members { reply: Some(Value::Object(reply)), context: Some(context), ..Members::default() };
+            let members =
+                Members { reply: Some(Value::Object(reply)), context: Some(context), head, ..Members::default() };
             let decisions = self.chain(Event::PostResponse, members, None)?;
             if decisions.iter().any(|d| d.decision == "end") {
                 return Err(Halt::Ended(Reason::HarnessEnd));
@@ -893,11 +930,21 @@ impl Engine<'_> {
             if hook.on != event || !hook.matches.matches(key.as_deref()) {
                 continue;
             }
+            // The strings of `with`, filled with the host's values now (§2.1).
+            let with = if with_has_placeholders(Some(&hook.with)) {
+                let values = self.host.host_values().unwrap_or_default();
+                match fill_with(&self.runs[owner].harness.0, &hook.with, &values) {
+                    Ok(w) => w,
+                    Err(_) => return Err(Halt::Infra),
+                }
+            } else {
+                hook.with.clone()
+            };
             let run = self.cur();
             let mut input = obj(vec![
                 ("event", event.name().into()),
                 ("hook", hook.id.clone().into()),
-                ("with", hook.with.clone()),
+                ("with", with.clone()),
                 ("step", self.step.into()),
                 ("turn", run.turn.into()),
                 ("view", Value::Array(view(&self.log.entries, &run.scope))),
@@ -933,10 +980,17 @@ impl Engine<'_> {
             if let Some(c) = members.continued {
                 input.insert("continued", c.into());
             }
-            // The request's messages as they would be rendered now (§5.3); on post_response, the request the
-            // response answers.
+            // The request's messages as they would be rendered now (§5.3), on pre_request with its system prompt and
+            // tools; on post_response, the request the response answers.
+            let mut head = members.head;
             if matches!(event, Event::PreRequest | Event::Stop) {
-                let request = render(&run.harness, &self.log.entries, &run.scope);
+                let (request, count) = render_parts(&run.harness, &self.log.entries, &run.scope);
+                head = count;
+                if event == Event::PreRequest {
+                    let whole = request.to_value();
+                    input.insert("system", whole.get("system").cloned().unwrap_or(Value::Null));
+                    input.insert("tools", whole.get("tools").cloned().unwrap_or(Value::Null));
+                }
                 input.insert("context", Value::Array(request.messages.iter().map(|m| m.to_value()).collect()));
             }
             if let Some(c) = &members.context {
@@ -951,7 +1005,7 @@ impl Engine<'_> {
             }
             let input = Value::Object(input);
             let tool = current.as_ref().map(|(t, _)| t.clone());
-            let decision = self.decide(&hook, owner, event, &input, tool.as_deref(), &ids)?;
+            let decision = self.decide(&hook, owner, event, &input, &with, head, tool.as_deref(), &ids)?;
             let mut entry = obj(vec![("hook", hook.id.clone().into()), ("event", event.name().into())]);
             let Some(d) = decision else {
                 entry.insert("decision", "failed".into());
@@ -985,6 +1039,15 @@ impl Engine<'_> {
             }
             if let Some(w) = d.wrap {
                 entry.insert("wrap", w.into());
+            }
+            if let Some(m) = &d.message {
+                entry.insert("message", m.clone());
+            }
+            if let Some(m) = &d.messages {
+                entry.insert("messages", m.clone());
+            }
+            if let Some(s) = &d.system {
+                entry.insert("system", s.clone().into());
             }
             if let Some(k) = d.keep_reply {
                 entry.insert("keep_reply", k.into());
@@ -1033,21 +1096,31 @@ impl Engine<'_> {
     }
 
     /// One hook's decision (§5.4), or `None` if the hook failed. Only the host's end escapes as an error.
+    #[allow(clippy::too_many_arguments)]
     fn decide(
         &mut self,
         hook: &Hook,
         owner: usize,
         event: Event,
         input: &Value,
+        w: &Value,
+        head: usize,
         tool: Option<&str>,
         ids: &[String],
     ) -> Step<Option<Decision>> {
         let max = self.cur().limits.hook_text();
         let cap = |t: &str| excerpt(t, max);
-        let w = &hook.with;
         if hook.run.starts_with("core_") {
             if hook.run == "core_context" {
-                return Ok(Some(Decision::new(hook, "add_context", Some(cap(w.get_str("text").unwrap_or_default())))));
+                // An unwrapped text or a context message is whole (§5.4).
+                let text = w.get_str("text").unwrap_or_default();
+                let wrap = w.get("wrap").and_then(Value::as_bool);
+                let message = w.get("message").cloned();
+                let whole = wrap == Some(false) || message.is_some();
+                let mut d = Decision::new(hook, "add_context", Some(if whole { text.to_owned() } else { cap(text) }));
+                d.wrap = wrap;
+                d.message = message;
+                return Ok(Some(d));
             }
             let run = self.cur();
             let entries = input.get("view").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1090,7 +1163,7 @@ impl Engine<'_> {
         }
         if decision == "retry" {
             let context = input.get("context").and_then(Value::as_array).map_or(0, Vec::len);
-            return Ok(retry(hook, out, context, &cap));
+            return Ok(retry(hook, out, context, head, &cap));
         }
         if decision == "end" {
             if !members.is_empty() && members != "text" {
@@ -1125,31 +1198,30 @@ impl Engine<'_> {
             d.args = Some(args.clone());
             return Ok(Some(d));
         }
-        if decision == "replace_context" && members != "text" {
-            // Optional `keep` (at most the context's messages) and `wrap` (§5.4); unwrapped text is not excerpted.
-            if !names.iter().any(|n| *n == "text")
-                || names.iter().any(|n| !matches!(n.as_str(), "text" | "keep" | "wrap"))
+        if decision == "replace_context" {
+            let context = input.get("context").and_then(Value::as_array).map_or(0, Vec::len);
+            return Ok(replacement(out, context, head, &cap).map(|rc| Decision::replacing(hook, rc)));
+        }
+        if decision == "add_context" || decision == "continue" {
+            // Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole.
+            if !names.iter().any(|n| *n == "text") || names.iter().any(|n| !matches!(n.as_str(), "text" | "wrap" | "message"))
             {
                 return Ok(None);
             }
             let Some(text) = text.and_then(Value::as_str) else { return Ok(None) };
-            let context = input.get("context").and_then(Value::as_array).map_or(0, Vec::len);
-            let keep = out.get("keep");
-            if let Some(k) = keep {
-                let ok = k.as_f64().is_some_and(|k| k.fract() == 0.0 && k >= 0.0 && k <= context as f64);
-                if !ok {
-                    return Ok(None);
-                }
-            }
-            let wrap = out.get("wrap");
-            if wrap.is_some_and(|w| w.as_bool().is_none()) {
+            let wrap = match out.get("wrap") {
+                None => None,
+                Some(Value::Bool(b)) if decision == "continue" || WRAPS.contains(&event) => Some(*b),
+                Some(_) => return Ok(None),
+            };
+            let message = out.get("message");
+            if message.is_some_and(|m| event != Event::SessionStart || !is_context_message(m)) {
                 return Ok(None);
             }
-            let wrap = wrap.and_then(Value::as_bool);
-            let text = if wrap == Some(false) { text.to_owned() } else { cap(text) };
-            let mut d = Decision::new(hook, "replace_context", Some(text));
-            d.keep = keep.and_then(Value::as_f64);
+            let whole = wrap == Some(false) || message.is_some();
+            let mut d = Decision::new(hook, decision, Some(if whole { text.to_owned() } else { cap(text) }));
             d.wrap = wrap;
+            d.message = message.cloned();
             return Ok(Some(d));
         }
         match text {
@@ -1214,7 +1286,7 @@ fn changed_calls(hook: &Hook, out: &Map, members: &str, ids: &[String]) -> Optio
 }
 
 /// A `retry` (§5.4): optional `text`, `wrap`, `keep_reply` and a `replace_context` in that decision's shape.
-fn retry(hook: &Hook, out: &Map, context: usize, cap: &dyn Fn(&str) -> String) -> Option<Decision> {
+fn retry(hook: &Hook, out: &Map, context: usize, head: usize, cap: &dyn Fn(&str) -> String) -> Option<Decision> {
     if out.keys().any(|k| !matches!(k.as_str(), "decision" | "text" | "wrap" | "keep_reply" | "replace_context")) {
         return None;
     }
@@ -1233,28 +1305,76 @@ fn retry(hook: &Hook, out: &Map, context: usize, cap: &dyn Fn(&str) -> String) -
     d.wrap = wrap;
     d.keep_reply = keep_reply;
     if let Some(rc) = out.get("replace_context") {
-        let rc = rc.as_object()?;
-        if rc.keys().any(|k| !matches!(k.as_str(), "text" | "keep" | "wrap")) {
+        d.replace_context = Some(Value::Object(replacement(rc.as_object()?, context, head, cap)?));
+    }
+    Some(d)
+}
+
+/// A `replace_context`'s members (§5.4), on `pre_request` or inside a `retry`: `text` with optional `keep` (at most
+/// the conversation's messages) and `wrap`, or a `messages` list; either with an optional `system`. `context` is the
+/// number of the hook input's context messages, `head` how many of them are context messages. Unwrapped texts, the
+/// list's and `system` are whole.
+fn replacement(out: &Map, context: usize, head: usize, cap: &dyn Fn(&str) -> String) -> Option<Map> {
+    let names: Vec<&str> = out.keys().map(String::as_str).filter(|k| *k != "decision").collect();
+    if names.iter().any(|k| !matches!(*k, "text" | "keep" | "wrap" | "messages" | "system")) {
+        return None;
+    }
+    let mut next = Map::new();
+    if let Some(list) = out.get("messages") {
+        if names.iter().any(|k| matches!(*k, "text" | "keep" | "wrap")) {
             return None;
         }
-        let text = rc.get_str("text")?;
-        let mut next = Map::new();
-        if let Some(k) = rc.get("keep") {
-            let k = k.as_f64().filter(|k| k.fract() == 0.0 && *k >= 0.0 && *k <= context as f64)?;
+        let mut seen: Vec<usize> = Vec::new();
+        let mut items = Vec::new();
+        for m in list.as_array()? {
+            let m = m.as_object()?;
+            let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();
+            keys.sort();
+            if keys == ["keep"] {
+                let i = m.get("keep")?.as_f64().filter(|i| i.fract() == 0.0 && *i >= head as f64 && *i < context as f64)?;
+                if seen.contains(&(i as usize)) {
+                    return None;
+                }
+                seen.push(i as usize);
+                items.push(Value::Object(obj(vec![("keep", i.into())])));
+            } else if keys == ["role", "text"] {
+                let role = m.get_str("role").filter(|r| *r == "user" || *r == "assistant")?;
+                let text = m.get_str("text")?;
+                items.push(Value::Object(obj(vec![("role", role.into()), ("text", text.into())])));
+            } else {
+                return None;
+            }
+        }
+        next.insert("messages", Value::Array(items));
+    } else {
+        let text = out.get_str("text")?;
+        if let Some(k) = out.get("keep") {
+            let k = k.as_f64().filter(|k| k.fract() == 0.0 && *k >= 0.0 && *k <= (context - head) as f64)?;
             next.insert("keep", k.into());
         }
-        let rc_wrap = match rc.get("wrap") {
+        let wrap = match out.get("wrap") {
             None => None,
             Some(Value::Bool(b)) => Some(*b),
             Some(_) => return None,
         };
-        next.insert("text", Value::from(if rc_wrap == Some(false) { text.to_owned() } else { cap(text) }));
-        if let Some(w) = rc_wrap {
+        next.insert("text", Value::from(if wrap == Some(false) { text.to_owned() } else { cap(text) }));
+        if let Some(w) = wrap {
             next.insert("wrap", w.into());
         }
-        d.replace_context = Some(Value::Object(next));
     }
-    Some(d)
+    match out.get("system") {
+        None => {}
+        Some(Value::String(s)) => next.insert("system", s.clone().into()),
+        Some(_) => return None,
+    }
+    Some(next)
+}
+
+/// A context message's `message` (§5.4): `role` system, developer or user, and an optional string `group`.
+fn is_context_message(m: &Value) -> bool {
+    let Some(m) = m.as_object() else { return false };
+    matches!(m.get_str("role"), Some("system" | "developer" | "user"))
+        && m.iter().all(|(k, v)| k == "role" || (k == "group" && v.as_str().is_some()))
 }
 
 /// A built-in check (§6): `None` if it passes, else the failure text.

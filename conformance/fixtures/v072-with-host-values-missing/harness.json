@@ -1,0 +1,67 @@
+{
+ "spec": "harness/0.7.2",
+ "name": "with-values",
+ "prompt": "P (${DATE} stays as filled at load)",
+ "host_values": [
+  "NOW",
+  "GIT"
+ ],
+ "handlers": {
+  "stamp": {
+   "input": {
+    "type": "object",
+    "required": [
+     "with"
+    ],
+    "properties": {
+     "with": {
+      "const": {
+       "text": "[12:00] ",
+       "list": [
+        "${NOT_FILLED}"
+       ],
+       "nested": {
+        "text": "${NOT_FILLED}"
+       },
+       "n": 3
+      }
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "date",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "<system-reminder>\nToday's date is ${DATE}, ${NOW}.\n${if GIT}\nIn a repository.\n${end}\nThat's all.\n</system-reminder>",
+    "wrap": false
+   }
+  },
+  {
+   "id": "stamp",
+   "on": "user_prompt",
+   "run": "stamp",
+   "with": {
+    "text": "[${NOW}] ",
+    "list": [
+     "${NOT_FILLED}"
+    ],
+    "nested": {
+     "text": "${NOT_FILLED}"
+    },
+    "n": 3
+   }
+  },
+  {
+   "id": "literal",
+   "on": "pre_request",
+   "run": "core_context",
+   "with": {
+    "text": "Costs $${HOME} and $5."
+   }
+  }
+ ]
+}

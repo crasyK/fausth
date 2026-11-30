@@ -191,7 +191,7 @@ fn harness_tool_order_hash_and_fill() {
         ))
         .unwrap()
     };
-    let h = Harness::new(ordered("harness/0.7"));
+    let h = Harness::new(ordered("harness/0.7.2"));
     assert_eq!(h.tool_ids(), ["2", "10", "zeta", "Alpha", "007"]);
     assert!(fausth::harness_errors(h.value()).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.6")).is_empty());

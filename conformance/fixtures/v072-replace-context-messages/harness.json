@@ -1,0 +1,122 @@
+{
+ "spec": "harness/0.7.2",
+ "name": "messages",
+ "prompt": "P",
+ "tools": {
+  "t": {
+   "description": "A tool.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "bad": {},
+  "compact": {
+   "input": {
+    "type": "object",
+    "required": [
+     "system",
+     "tools",
+     "context"
+    ],
+    "properties": {
+     "system": {
+      "type": "string",
+      "minLength": 1
+     },
+     "tools": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "required": [
+        "name",
+        "description",
+        "input"
+       ]
+      }
+     }
+    }
+   }
+  },
+  "check": {}
+ },
+ "hooks": [
+  {
+   "id": "dev",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "Developer context.",
+    "message": {
+     "role": "developer"
+    }
+   }
+  },
+  {
+   "id": "bad-keep-context-message",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-keep-twice",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-keep-out-of-range",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-text-and-messages",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-system-role",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-keep-with-text",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-keep-beyond-conversation",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-keep-with-messages",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "bad-system-number",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "compact",
+   "on": "pre_request",
+   "run": "compact"
+  },
+  {
+   "id": "check",
+   "on": "post_response",
+   "run": "check"
+  }
+ ]
+}

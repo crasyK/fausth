@@ -22,6 +22,8 @@ export function toChat(request: Request, model: string, extra: Obj = {}, reasoni
   const messages: Obj[] = request.system ? [{ role: "system", content: request.system }] : [];
   for (const [i, m] of request.messages.entries()) {
     if (m.role === "user") messages.push({ role: "user", content: m.text });
+    // A context message (§9): its role, `developer` as `system`, and its text (the parts joined).
+    else if (m.role === "system" || m.role === "developer") messages.push({ role: "system", content: m.text });
     else if (m.role === "assistant") {
       const message: Obj = { role: "assistant", content: m.text || m.tool_calls.length === 0 ? m.text : null };
       if (m.tool_calls.length > 0) {
@@ -31,7 +33,7 @@ export function toChat(request: Request, model: string, extra: Obj = {}, reasoni
       }
       if (m.reasoning && (reasoningReplay === "all" || (reasoningReplay === "turn" && i > lastUser))) message.reasoning_content = m.reasoning;
       messages.push(message);
-    } else messages.push({ role: "tool", tool_call_id: m.call_id, content: m.text });
+    } else if (m.role === "tool") messages.push({ role: "tool", tool_call_id: m.call_id, content: m.text });
   }
   const body: Obj = { model, messages };
   if (request.tools.length > 0) {

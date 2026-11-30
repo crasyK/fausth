@@ -15,6 +15,8 @@ pub struct FixtureFiles {
     pub user: Option<String>,
     pub interrupts: Option<String>,
     pub reloads: Option<String>,
+    /// `host_values.json`: the host's values when a hook fires (§2.1, §14).
+    pub host_values: Option<String>,
 }
 
 /// A recorded line: its value, or why it isn't JSON with a canonical form (a lone surrogate, §1), which the run meets
@@ -44,6 +46,7 @@ pub struct ReplayHost {
     user: VecDeque<Value>,
     pending: Vec<Value>,
     reloads: VecDeque<Value>,
+    values: Option<crate::value::Map>,
     /// Every rendered request, one canonical line each.
     pub requests: String,
 }
@@ -56,6 +59,15 @@ impl ReplayHost {
             user: values(files.user.as_deref())?,
             pending: values(files.interrupts.as_deref())?.into(),
             reloads: values(files.reloads.as_deref())?,
+            values: match files.host_values.as_deref() {
+                None => None,
+                Some(text) => Some(
+                    parse_json(text)
+                        .ok()
+                        .and_then(|v| v.as_object().cloned())
+                        .ok_or("host_values.json is not a JSON object")?,
+                ),
+            },
             requests: String::new(),
         })
     }
@@ -120,6 +132,10 @@ impl Host for ReplayHost {
             .collect()
     }
 
+    fn host_values(&mut self) -> Option<crate::value::Map> {
+        self.values.clone()
+    }
+
     fn harness(&mut self, step: u64) -> Option<Value> {
         let line = self.reloads.front()?;
         if line.get("step").and_then(Value::as_f64).is_some_and(|s| s > step as f64) {
@@ -155,6 +171,7 @@ pub fn read_fixture(dir: &Path) -> Result<FixtureFiles, String> {
         user: read("user.jsonl"),
         interrupts: read("interrupts.jsonl"),
         reloads: read("reloads.jsonl"),
+        host_values: read("host_values.json"),
     })
 }
 

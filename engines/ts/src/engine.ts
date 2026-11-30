@@ -1,9 +1,10 @@
 // The run loop (spec §8), hooks (§5, §6) and child runs (§10).
 import {
-  SPAWN_INPUT, TEXTS, TURN, fill, harnessErrors, harnessHash, type Event, type Harness, type Hook, type TextName,
+  SPAWN_INPUT, TEXTS, TURN, fill, fillWith, harnessErrors, harnessHash, withHasPlaceholders, type Event, type Harness,
+  type Hook, type TextName,
 } from "./harness.js";
 import { Log, TOP, callId, inScope, view, type Scope, type ViewEntry } from "./log.js";
-import { argsText, hookWrapper, render, type LoggedCall, type Request } from "./render.js";
+import { argsText, hookWrapper, render, renderParts, type ListItem, type LoggedCall, type Request } from "./render.js";
 import { argumentReasons, compileSchema, type Check } from "./schema.js";
 import { argumentText, canonical, excerpt, sortedAsciiText, type Json } from "./values.js";
 
@@ -41,6 +42,9 @@ export interface Host {
   /** Optional: the reasons text for arguments that failed a tool's input schema, from the host's own validator,
    * or null for the engine's (§8.1). After a pre_check `modify`, `args` are the modified ones. */
   reasons?(tool: string, args: Json): string | null | undefined;
+  /** Optional: the host's values at this moment, for the strings of a hook's `with` when the hook fires (§2.1). A
+   * host without it has none. */
+  hostValues?(): Record<string, unknown>;
 }
 
 export class InfraFailure extends Error {}
@@ -69,15 +73,22 @@ const PUSH_BACK: Partial<Record<Event, string>> = {
 };
 const ENDS_CHAIN = new Set(["deny", "continue", "replace_context", "retry", "end"]);
 /** The members a `hook` entry logs when its decision has them (§7). */
-const LOGGED = ["text", "args", "shown", "args_text", "calls", "keep", "wrap", "keep_reply", "replace_context"] as const;
+const LOGGED = [
+  "text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply", "replace_context",
+] as const;
+/** The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too. */
+const WRAPS = new Set<Event>(["user_prompt", "pre_request", "stop"]);
 /** What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14). */
 const RESPONSE_EXTRAS = ["reasoning", "reasoning_opaque", "usage", "finish", "failure"] as const;
 
 type CallChange = { call_id: string; tool: string };
-interface Decision {
-  hook: Hook; decision: string; text?: string; args?: Json; keep?: number; wrap?: boolean;
+type ContextMessage = { role: "system" | "developer" | "user"; group?: string };
+/** A `replace_context`'s members (§5.4): `text` (with `keep`, `wrap`) or `messages`, and `system`. */
+interface Replacement { text?: string; keep?: number; wrap?: boolean; messages?: ListItem[]; system?: string }
+interface Decision extends Replacement {
+  hook: Hook; decision: string; args?: Json; message?: ContextMessage;
   shown?: "model" | "modified"; args_text?: string; calls?: CallChange[]; keep_reply?: boolean;
-  replace_context?: { text: string; keep?: number; wrap?: boolean };
+  replace_context?: Replacement;
   /** A pre_check hook's own `args_text`, as it gave it (not logged as such). */
   given?: string;
 }
@@ -86,6 +97,8 @@ interface Reply { text: string; tool_calls: ReplyCall[]; [k: string]: Json | und
 interface Members {
   call?: { tool: string; args: Json; raw?: string; malformed?: string }; result?: Answer; message?: string;
   interrupt?: Interrupt; continued?: number; reply?: Reply; context?: Json[];
+  /** How many of `context`'s first messages are context messages (§9.3). */
+  head?: number;
 }
 /** A hook with the run whose harness declared it (inherited hooks keep their harness, §10). */
 interface Owned { hook: Hook; owner: Run }
@@ -211,8 +224,9 @@ class Run {
   /** Run the `session_start` hooks and log the assembled system prompt (§9.1). */
   private async start(): Promise<void> {
     const contexts = await this.chain("session_start", {});
-    const system = this.harness.prompt
-      + contexts.map((d) => `\n\n${hookWrapper("session_start", d.hook.id, d.decision, d.text!)}`).join("");
+    // Contexts with `message` are context messages, not part of the system prompt (§9.1).
+    const system = this.harness.prompt + contexts.filter((d) => d.message === undefined)
+      .map((d) => `\n\n${hookWrapper("session_start", d.hook.id, d.decision, d.text!)}`).join("");
     this.append("system", { text: system });
   }
 
@@ -246,7 +260,7 @@ class Run {
       if (this.stepsUsed >= this.limits.max_steps) throw new Ended("limit");
       if (!this.parent) await this.boundary();
       await this.chain("pre_request", {});
-      const request = render(this.harness, this.log.entries, this.scope);
+      const { request, head } = renderParts(this.harness, this.log.entries, this.scope);
       const response = checkResponse(await this.host.model(request));
       this.counter.step += 1;
       for (let r: Run | undefined = this; r; r = r.parent) r.stepsUsed += 1;
@@ -263,7 +277,7 @@ class Run {
         tool_calls: calls.map((c, i) => { const raw = (given[i] as { raw?: string }).raw; return raw === undefined ? c : { ...c, raw }; }),
         ...replyExtras,
       };
-      const decisions = await this.chain("post_response", { reply, context: request.messages as Json[] });
+      const decisions = await this.chain("post_response", { reply, context: request.messages as Json[], head });
       if (decisions.some((d) => d.decision === "end")) throw new Ended("harness_end");
       if (decisions.some((d) => d.decision === "retry")) continue;
       if (response.failure !== undefined) throw new InfraFailure("the model response failed and no post_response hook answered it");
@@ -421,8 +435,17 @@ class Run {
     const key = call?.tool ?? members.interrupt?.source;
     for (const { hook, owner } of this.hooks) {
       if (hook.on !== event || !matches(hook.match, key)) continue;
+      // The strings of `with`, filled with the host's values now (§2.1).
+      let w = hook.with ?? {};
+      if (withHasPlaceholders(hook.with)) {
+        try {
+          w = fillWith(owner.harness, w, this.host.hostValues?.() ?? {});
+        } catch (e) {
+          throw new InfraFailure(`hook ${hook.id}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
       const input: { [k: string]: Json } = {
-        event, hook: hook.id, with: hook.with ?? {}, step: this.step, turn: this.turn, view: view(this.log.entries, this.scope) as Json,
+        event, hook: hook.id, with: w, step: this.step, turn: this.turn, view: view(this.log.entries, this.scope) as Json,
       };
       if (current) input.call = current;
       if (members.result) input.result = members.result;
@@ -431,8 +454,18 @@ class Run {
       if (members.interrupt) input.interrupt = { ...members.interrupt };
       if (members.continued !== undefined) input.continued = members.continued;
       if (reply) input.reply = reply as unknown as Json;
-      // The request's messages as they would be rendered now (§5.3); on post_response, the request the response answers.
-      if (event === "pre_request" || event === "stop") input.context = render(this.harness, this.log.entries, this.scope).messages as Json;
+      // The request's messages as they would be rendered now (§5.3), on pre_request with its system prompt and tools;
+      // on post_response, the request the response answers.
+      let head = members.head ?? 0;
+      if (event === "pre_request" || event === "stop") {
+        const parts = renderParts(this.harness, this.log.entries, this.scope);
+        input.context = parts.request.messages as Json;
+        head = parts.head;
+        if (event === "pre_request") {
+          input.system = parts.request.system;
+          input.tools = parts.request.tools as unknown as Json;
+        }
+      }
       if (event === "post_response") input.context = members.context!;
       // The usage the run's last response reported (§5.3).
       if (event === "pre_request" || event === "stop" || event === "post_response") {
@@ -441,7 +474,7 @@ class Run {
       }
 
       const ids = event === "post_response" ? members.reply!.tool_calls.map((c) => c.call_id) : undefined;
-      const d = await this.decide(hook, owner, event, input, current?.tool, ids);
+      const d = await this.decide(hook, owner, event, input, w, head, current?.tool, ids);
       const where: { [k: string]: Json } = call ? { call_id: call.call_id } : {};
       if (d === null) {
         this.append("hook", { hook: hook.id, event, decision: "failed", ...where });
@@ -467,11 +500,21 @@ class Run {
   }
 
   /** One hook's decision (§5.4), or null if the hook failed. */
-  private async decide(hook: Hook, owner: Run, event: Event, input: { [k: string]: Json }, tool?: string, ids?: string[]): Promise<Decision | null> {
+  private async decide(
+    hook: Hook, owner: Run, event: Event, input: { [k: string]: Json }, w: { [k: string]: Json }, head: number, tool?: string,
+    ids?: string[],
+  ): Promise<Decision | null> {
     const cap = (text: string) => excerpt(text, this.limits.max_hook_text);
     if (hook.run.startsWith("core_")) {
-      const w = hook.with ?? {};
-      if (hook.run === "core_context") return { hook, decision: "add_context", text: cap(w.text as string) };
+      if (hook.run === "core_context") {
+        // An unwrapped text or a context message is whole (§5.4).
+        const whole = w.wrap === false || w.message !== undefined;
+        return {
+          hook, decision: "add_context", text: whole ? (w.text as string) : cap(w.text as string),
+          ...(w.wrap !== undefined && { wrap: w.wrap as boolean }),
+          ...(w.message !== undefined && { message: w.message as unknown as ContextMessage }),
+        };
+      }
       const failure = check(hook.run, w, this.step, this.turn, input.view as ViewEntry[]);
       return failure === null ? { hook, decision: "allow" } : { hook, decision: PUSH_BACK[event]!, text: cap(failure) };
     }
@@ -492,7 +535,7 @@ class Run {
     if (decision === "allow") return members === "" ? { hook, decision } : null;
     if (decision === "modify" && event === "pre_check") return this.repair(hook, out, members);
     if (decision === "modify" && event === "post_response") return changedCalls(hook, out, members, ids ?? []);
-    if (decision === "retry") return retry(hook, out, (input.context as Json[]).length, cap);
+    if (decision === "retry") return retry(hook, out, (input.context as Json[]).length, head, cap);
     if (decision === "end") {
       if (members !== "" && members !== "text") return null;
       if (out.text !== undefined && (typeof out.text !== "string" || !isJson(out.text))) return null;
@@ -509,17 +552,22 @@ class Run {
       if (!isJson(out.args) || !this.schemas.get(`tools.${tool}.input`)!(out.args)) return null;
       return { hook, decision, args: out.args as Json, ...(out.text !== undefined && { text: cap(out.text as string) }) };
     }
-    if (decision === "replace_context" && members !== "text") {
-      // Optional `keep` (at most the context's messages) and `wrap` (§5.4); unwrapped text is not excerpted.
+    if (decision === "replace_context") {
+      const rc = replacement(out, (input.context as Json[]).length, head, cap);
+      return rc && { hook, decision, ...rc };
+    }
+    if (decision === "add_context" || decision === "continue") {
+      // Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole.
       const names = members.split(",");
-      if (!names.includes("text") || names.some((m) => m !== "text" && m !== "keep" && m !== "wrap")) return null;
+      if (!names.includes("text") || names.some((m) => m !== "text" && m !== "wrap" && m !== "message")) return null;
       if (typeof out.text !== "string" || !isJson(out.text)) return null;
-      const keep = out.keep;
-      if (keep !== undefined && !(Number.isInteger(keep) && (keep as number) >= 0 && (keep as number) <= (input.context as Json[]).length)) return null;
-      if (out.wrap !== undefined && typeof out.wrap !== "boolean") return null;
+      if (out.wrap !== undefined && (typeof out.wrap !== "boolean" || !(decision === "continue" || WRAPS.has(event)))) return null;
+      const message = out.message;
+      if (message !== undefined && (event !== "session_start" || !isContextMessage(message))) return null;
+      const whole = out.wrap === false || message !== undefined;
       return {
-        hook, decision, text: out.wrap === false ? out.text : cap(out.text),
-        ...(keep !== undefined && { keep: keep as number }), ...(out.wrap !== undefined && { wrap: out.wrap as boolean }),
+        hook, decision, text: whole ? out.text : cap(out.text), ...(out.wrap !== undefined && { wrap: out.wrap as boolean }),
+        ...(message !== undefined && { message: message as ContextMessage }),
       };
     }
     if (members !== "text" || typeof out.text !== "string" || !isJson(out.text)) return null;
@@ -557,7 +605,7 @@ function changedCalls(hook: Hook, out: { [k: string]: unknown }, members: string
 }
 
 /** A `retry` (§5.4): optional `text`, `wrap`, `keep_reply` and a `replace_context` in that decision's shape. */
-function retry(hook: Hook, out: { [k: string]: unknown }, context: number, cap: (text: string) => string): Decision | null {
+function retry(hook: Hook, out: { [k: string]: unknown }, context: number, head: number, cap: (text: string) => string): Decision | null {
   const names = Object.keys(out).filter((k) => k !== "decision");
   if (names.some((k) => !["text", "wrap", "keep_reply", "replace_context"].includes(k))) return null;
   if ((out.wrap !== undefined && typeof out.wrap !== "boolean") || (out.keep_reply !== undefined && typeof out.keep_reply !== "boolean")) return null;
@@ -567,17 +615,56 @@ function retry(hook: Hook, out: { [k: string]: unknown }, context: number, cap: 
   if (out.wrap !== undefined) d.wrap = out.wrap as boolean;
   if (out.keep_reply !== undefined) d.keep_reply = out.keep_reply as boolean;
   if (out.replace_context !== undefined) {
-    const rc = out.replace_context;
-    if (!isObject(rc) || !("text" in rc) || Object.keys(rc).some((k) => k !== "text" && k !== "keep" && k !== "wrap")) return null;
-    if (typeof rc.text !== "string" || !isJson(rc.text)) return null;
-    if (rc.keep !== undefined && !(Number.isInteger(rc.keep) && (rc.keep as number) >= 0 && (rc.keep as number) <= context)) return null;
-    if (rc.wrap !== undefined && typeof rc.wrap !== "boolean") return null;
-    d.replace_context = {
-      text: rc.wrap === false ? rc.text : cap(rc.text),
-      ...(rc.keep !== undefined && { keep: rc.keep as number }), ...(rc.wrap !== undefined && { wrap: rc.wrap as boolean }),
-    };
+    if (!isObject(out.replace_context)) return null;
+    const rc = replacement(out.replace_context, context, head, cap);
+    if (!rc) return null;
+    d.replace_context = rc;
   }
   return d;
+}
+
+/** A `replace_context`'s members (§5.4), on `pre_request` or inside a `retry`: `text` with optional `keep` (at most the
+ * conversation's messages) and `wrap`, or a `messages` list; either with an optional `system`. `context` is the
+ * number of the hook input's context messages, `head` how many of them are context messages. Unwrapped texts, the
+ * list's and `system` are whole. */
+function replacement(out: { [k: string]: unknown }, context: number, head: number, cap: (text: string) => string): Replacement | null {
+  const names = Object.keys(out).filter((k) => k !== "decision");
+  if (names.some((k) => !["text", "keep", "wrap", "messages", "system"].includes(k))) return null;
+  if (out.system !== undefined && (typeof out.system !== "string" || !isJson(out.system))) return null;
+  const system = out.system !== undefined ? { system: out.system as string } : {};
+  if (out.messages !== undefined) {
+    if (out.text !== undefined || out.keep !== undefined || out.wrap !== undefined || !Array.isArray(out.messages)) return null;
+    const seen = new Set<number>();
+    const messages: ListItem[] = [];
+    for (const m of out.messages as unknown[]) {
+      if (!isObject(m)) return null;
+      const keys = Object.keys(m).sort().join(",");
+      if (keys === "keep") {
+        const i = m.keep;
+        if (!Number.isInteger(i) || (i as number) < head || (i as number) >= context || seen.has(i as number)) return null;
+        seen.add(i as number);
+        messages.push({ keep: i as number });
+      } else if (keys === "role,text") {
+        if ((m.role !== "user" && m.role !== "assistant") || typeof m.text !== "string" || !isJson(m.text)) return null;
+        messages.push({ role: m.role, text: m.text });
+      } else return null;
+    }
+    return { messages, ...system };
+  }
+  if (typeof out.text !== "string" || !isJson(out.text)) return null;
+  const keep = out.keep;
+  if (keep !== undefined && !(Number.isInteger(keep) && (keep as number) >= 0 && (keep as number) <= context - head)) return null;
+  if (out.wrap !== undefined && typeof out.wrap !== "boolean") return null;
+  return {
+    text: out.wrap === false ? out.text : cap(out.text),
+    ...(keep !== undefined && { keep: keep as number }), ...(out.wrap !== undefined && { wrap: out.wrap as boolean }), ...system,
+  };
+}
+
+/** A context message's `message` (§5.4): `role` system, developer or user, and an optional string `group`. */
+function isContextMessage(m: unknown): boolean {
+  if (!isObject(m) || !["system", "developer", "user"].includes(m.role as string)) return false;
+  return Object.keys(m).every((k) => k === "role" || (k === "group" && typeof m.group === "string" && isJson(m.group)));
 }
 
 function matches(match: string | string[] | undefined, key: string | undefined): boolean {

@@ -1,0 +1,32 @@
+{"depth":0,"harness_hash":"06708d21ee86c955d05409f958100642729be5b8ae40d0d9130bfa7b9be4ec0d","seq":1,"type":"run_start"}
+{"seq":2,"text":"P","type":"system"}
+{"decision":"add_context","event":"user_prompt","hook":"reminder-wrapped","seq":3,"text":"wrapped re…[truncated]","type":"hook"}
+{"decision":"add_context","event":"user_prompt","hook":"reminder-own","seq":4,"text":"<system-reminder>\nA reminder longer than ten.\n</system-reminder>","type":"hook","wrap":false}
+{"decision":"add_context","event":"user_prompt","hook":"reminder-after","seq":5,"text":"after","type":"hook","wrap":true}
+{"seq":6,"text":"task","type":"user"}
+{"decision":"add_context","event":"pre_request","hook":"note","seq":7,"text":"Runtime context, longer than ten.","type":"hook","wrap":false}
+{"decision":"failed","event":"pre_request","hook":"bad-wrap-type","seq":8,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-message","seq":9,"type":"hook"}
+{"seq":10,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"c10-0","tool":"t"}],"type":"assistant"}
+{"call_id":"c10-0","ok":true,"result":"r1","seq":11,"tool":"t","type":"tool_result"}
+{"call_id":"c10-0","decision":"failed","event":"post_tool","hook":"bad-wrap-tool","seq":12,"type":"hook"}
+{"decision":"add_context","event":"pre_request","hook":"note","seq":13,"text":"between st…[truncated]","type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-wrap-type","seq":14,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-message","seq":15,"type":"hook"}
+{"seq":16,"step":2,"text":"thinking","tool_calls":[],"type":"assistant"}
+{"decision":"continue","event":"stop","hook":"go-on","seq":17,"text":"Keep going on your own.","type":"hook","wrap":false}
+{"decision":"add_context","event":"pre_request","hook":"note","seq":18,"text":"Again.","type":"hook","wrap":false}
+{"decision":"allow","event":"pre_request","hook":"bad-wrap-type","seq":19,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-message","seq":20,"type":"hook"}
+{"seq":21,"step":3,"text":"done","tool_calls":[],"type":"assistant"}
+{"decision":"add_context","event":"stop","hook":"go-on","seq":22,"text":"Noted for the next turn.","type":"hook","wrap":false}
+{"decision":"add_context","event":"user_prompt","hook":"reminder-wrapped","seq":23,"text":"wrapped re…[truncated]","type":"hook"}
+{"decision":"add_context","event":"user_prompt","hook":"reminder-own","seq":24,"text":"<system-reminder>\nA reminder longer than ten.\n</system-reminder>","type":"hook","wrap":false}
+{"decision":"add_context","event":"user_prompt","hook":"reminder-after","seq":25,"text":"after","type":"hook","wrap":true}
+{"seq":26,"text":"more","type":"user"}
+{"decision":"allow","event":"pre_request","hook":"note","seq":27,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-wrap-type","seq":28,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-message","seq":29,"type":"hook"}
+{"seq":30,"step":4,"text":"ok","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"stop","hook":"go-on","seq":31,"type":"hook"}
+{"reason":"stop","seq":32,"type":"run_end"}

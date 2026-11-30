@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7",
+  "spec": "harness/0.7.2",
   "name": "result-rendering",
   "prompt": "Report the record.",
   "tools": {

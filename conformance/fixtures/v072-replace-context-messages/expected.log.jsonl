@@ -1,0 +1,55 @@
+{"depth":0,"harness_hash":"149a78e59416f679e205d5ccd9410e1ba4b8a79cd1b083c50ffb70456e5c293c","seq":1,"type":"run_start"}
+{"decision":"add_context","event":"session_start","hook":"dev","message":{"role":"developer"},"seq":2,"text":"Developer context.","type":"hook"}
+{"seq":3,"text":"P","type":"system"}
+{"seq":4,"text":"task","type":"user"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-context-message","seq":5,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-twice","seq":6,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-out-of-range","seq":7,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-text-and-messages","seq":8,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-system-role","seq":9,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-with-text","seq":10,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":11,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-with-messages","seq":12,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-system-number","seq":13,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"compact","seq":14,"type":"hook"}
+{"seq":15,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"call_1","tool":"t"}],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"check","seq":16,"type":"hook"}
+{"call_id":"call_1","ok":true,"result":"r1","seq":17,"tool":"t","type":"tool_result"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-context-message","seq":18,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-twice","seq":19,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-out-of-range","seq":20,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-text-and-messages","seq":21,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-system-role","seq":22,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-with-text","seq":23,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":24,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-with-messages","seq":25,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-system-number","seq":26,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"compact","seq":27,"type":"hook"}
+{"seq":28,"step":2,"text":"","tool_calls":[{"args":{},"call_id":"call_2","tool":"t"}],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"check","seq":29,"type":"hook"}
+{"call_id":"call_2","ok":true,"result":"r2","seq":30,"tool":"t","type":"tool_result"}
+{"decision":"failed","event":"pre_request","hook":"bad-keep-context-message","seq":31,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-keep-twice","seq":32,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-keep-out-of-range","seq":33,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-text-and-messages","seq":34,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-system-role","seq":35,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-keep-with-text","seq":36,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":37,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-keep-with-messages","seq":38,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-system-number","seq":39,"type":"hook"}
+{"decision":"replace_context","event":"pre_request","hook":"compact","messages":[{"keep":1},{"role":"user","text":"Summary of the work so far."},{"role":"assistant","text":"Got it."},{"keep":4},{"keep":5}],"seq":40,"system":"New system prompt.","type":"hook"}
+{"finish":"length","seq":41,"step":3,"text":"too long","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"check","replace_context":{"messages":[{"keep":1},{"role":"user","text":"Shorter summary."}]},"seq":42,"text":"Try again.","type":"hook","wrap":false}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-context-message","seq":43,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-twice","seq":44,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-out-of-range","seq":45,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-text-and-messages","seq":46,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-system-role","seq":47,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-with-text","seq":48,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":49,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-keep-with-messages","seq":50,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-system-number","seq":51,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"compact","seq":52,"type":"hook"}
+{"seq":53,"step":4,"text":"done","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"check","seq":54,"type":"hook"}
+{"reason":"stop","seq":55,"type":"run_end"}

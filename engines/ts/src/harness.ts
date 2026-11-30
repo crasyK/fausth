@@ -44,8 +44,8 @@ export interface Harness {
   host_values?: string[];
 }
 
-/** The only spec value this engine runs: a 0.7 engine runs only `harness/0.7` files (spec, Versions). */
-export const SPEC = "harness/0.7";
+/** The only spec value this engine runs: a 0.7.2 engine runs only `harness/0.7.2` files (spec, Versions). */
+export const SPEC = "harness/0.7.2";
 
 /** The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3). */
 export const TEXTS: Record<TextName, { placeholders: string[]; default?: string }> = {
@@ -76,36 +76,86 @@ export function harnessHash(h: Harness): Promise<string> {
 /** The standard host values (§2.1); a file declares any other name it uses in `host_values`. */
 export const STANDARD_VALUES = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER"] as const;
 const BLOCK = /\n\n\$\{if ([A-Z][A-Z0-9_]*)\}\n([\s\S]*?)\n\$\{end\}(?=\n\n|$)/g;
+const LINE_IF = /^\$\{if ([A-Z][A-Z0-9_]*)\}$/;
 const SLOT = /\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|$)/g;
 const TOKEN = /\$\$\{|\$\{([A-Z][A-Z0-9_]*)\}|\$\{(?:if |end\})/g;
 
-/** The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Throws for a load
- * error: a name neither standard nor declared, a name without a value, a value that isn't a string, or `${if …}` /
- * `${end}` outside a block. The harness itself is checked by `harnessErrors`, not here. */
-export function fillHostValues(harness: Harness, values: Record<string, unknown>): Harness {
+/** Line blocks (§2.1 step 2): a line `${if NAME}`, the lines after it up to the next line `${end}`, and that line;
+ * the marker lines go when the value isn't "", all of the block's lines when it is. */
+function lineBlocks(text: string, value: (name: string) => string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = LINE_IF.exec(lines[i]!);
+    const end = m ? lines.indexOf("${end}", i + 1) : -1;
+    if (!m || end < 0) {
+      out.push(lines[i]!);
+      continue;
+    }
+    if (value(m[1]!) !== "") out.push(...lines.slice(i + 1, end));
+    i = end;
+  }
+  return out.join("\n");
+}
+
+/** One text filled by the four steps of §2.1. `value` gives a name's value or throws. */
+export function fillText(text: string, value: (name: string) => string): string {
+  const blocks = text.replace(BLOCK, (_, name: string, body: string) => (value(name) !== "" ? `\n\n${body}` : ""));
+  const lines = lineBlocks(blocks, value);
+  const slots = lines.replace(SLOT, (whole, name: string) => (value(name) !== "" ? whole : ""));
+  return slots.replace(TOKEN, (whole, name: string | undefined) => {
+    if (whole === "$${") return "${";
+    if (name === undefined) throw new Error("${if …} or ${end} outside a block");
+    return value(name);
+  });
+}
+
+/** The names a harness may use (§2.1): the standard ones and those it declares. */
+function knownNames(harness: Harness): Set<string> {
   const declared = Array.isArray(harness.host_values) ? harness.host_values.filter((n) => typeof n === "string") : [];
-  const known = new Set<string>([...STANDARD_VALUES, ...declared]);
-  const value = (name: string): string => {
+  return new Set<string>([...STANDARD_VALUES, ...declared]);
+}
+
+/** A name's value from a host's map (§2.1), or a thrown load error. */
+function valueOf(known: Set<string>, values: Record<string, unknown>): (name: string) => string {
+  return (name: string): string => {
     if (!known.has(name)) throw new Error(`\${${name}} is neither a standard host value nor declared in host_values`);
     if (!Object.hasOwn(values, name)) throw new Error(`no value for \${${name}}`);
     const v = values[name];
     if (typeof v !== "string") throw new Error(`the value of \${${name}} is not a string`);
     return v;
   };
-  const fillText = (text: string): string => {
-    const blocks = text.replace(BLOCK, (_, name: string, body: string) => (value(name) !== "" ? `\n\n${body}` : ""));
-    const slots = blocks.replace(SLOT, (whole, name: string) => (value(name) !== "" ? whole : ""));
-    return slots.replace(TOKEN, (whole, name: string | undefined) => {
-      if (whole === "$${") return "${";
-      if (name === undefined) throw new Error("${if …} or ${end} outside a block");
-      return value(name);
-    });
-  };
+}
+
+/** Whether a hook's `with` has a string the host's values fill (§2.1). */
+export function withHasPlaceholders(w: { [k: string]: Json } | undefined): boolean {
+  return w !== undefined && Object.values(w).some((v) => typeof v === "string" && v.includes("${"));
+}
+
+/** The strings of a hook's `with` filled with the host's values when the hook fires (§2.1): its members whose values
+ * are strings; deeper strings stay as written. Throws when a value is missing or isn't a string. */
+export function fillWith(harness: Harness, w: { [k: string]: Json }, values: Record<string, unknown>): { [k: string]: Json } {
+  const value = valueOf(knownNames(harness), values);
+  return Object.fromEntries(Object.entries(w).map(([k, v]) => [k, typeof v === "string" ? fillText(v, value) : v]));
+}
+
+/** The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Throws for a load
+ * error: a name neither standard nor declared, a name without a value, a value that isn't a string, or `${if …}` /
+ * `${end}` outside a block, in those texts or in hooks' `with` strings, which are checked here and filled when the
+ * hook fires (`fillWith`). The harness itself is checked by `harnessErrors`, not here. */
+export function fillHostValues(harness: Harness, values: Record<string, unknown>): Harness {
+  const value = valueOf(knownNames(harness), values);
+  for (const hook of Array.isArray(harness.hooks) ? harness.hooks : []) {
+    const w = hook && typeof hook === "object" ? hook.with : undefined;
+    if (w && typeof w === "object" && !Array.isArray(w)) {
+      for (const v of Object.values(w)) if (typeof v === "string") fillText(v, value);
+    }
+  }
   const out: Harness = { ...harness };
-  if (typeof out.prompt === "string") out.prompt = fillText(out.prompt);
+  if (typeof out.prompt === "string") out.prompt = fillText(out.prompt, value);
   if (out.tools && typeof out.tools === "object") {
     out.tools = Object.fromEntries(Object.entries(out.tools).map(([id, t]) => [
-      id, t && typeof t === "object" && typeof t.description === "string" ? { ...t, description: fillText(t.description) } : t,
+      id, t && typeof t === "object" && typeof t.description === "string" ? { ...t, description: fillText(t.description, value) } : t,
     ]));
   }
   return out;
@@ -202,6 +252,21 @@ export function harnessErrors(value: unknown): string[] {
     if (BUILT_INS.has(hook.run)) toolRefs.push(...[hook.with?.tool].flat(), ...(hook.with?.since === TURN ? [] : [hook.with?.since]));
     for (const id of toolRefs) {
       if (typeof id === "string" && !Object.hasOwn(tools, id)) errors.push(`hook ${hook.id}: ${id} is not a declared tool`);
+    }
+  }
+  // The placeholders of hooks' `with` strings (§2.1): names standard or declared, blocks well formed.
+  const known = knownNames(h);
+  for (const hook of h.hooks ?? []) {
+    for (const [member, v] of Object.entries(hook.with ?? {})) {
+      if (typeof v !== "string") continue;
+      try {
+        fillText(v, (name) => {
+          if (!known.has(name)) throw new Error(`\${${name}} is neither a standard host value nor declared in host_values`);
+          return "x";
+        });
+      } catch (e) {
+        errors.push(`hook ${hook.id}: with.${member}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
   for (const [name, template] of Object.entries(h.texts ?? {})) {

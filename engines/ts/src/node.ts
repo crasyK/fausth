@@ -11,6 +11,8 @@ export function readFixture(dir: string): FixtureFiles {
     const path = join(dir, `${name}.jsonl`);
     if (existsSync(path)) files[name] = readFileSync(path, "utf8");
   }
+  const values = join(dir, "host_values.json");
+  if (existsSync(values)) files.host_values = readFileSync(values, "utf8");
   return files;
 }
 
