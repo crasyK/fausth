@@ -1,7 +1,7 @@
 # Fausth engine in Rust (spec v0.7)
 
 The third engine for [spec v0.7](../../docs/spec-v0.7.md), next to `engines/py` and `engines/ts`. It runs only
-`harness/0.7.2` files and reproduces every conformance fixture byte for byte: the log and the rendered requests. It is
+`harness/0.7.3` files and reproduces every conformance fixture byte for byte: the log and the rendered requests. It is
 here so that Mouseion can give a Rust harness (Codex) a runner in its own language.
 
 ## Build, test, replay
@@ -20,8 +20,9 @@ examples/differential/run.sh     # differential checks against the TS engine and
 ## Conformance
 
 `cargo test` runs `tests/conformance.rs` over `conformance/`, plus `tests/engine.rs` and `tests/launch.rs` (the
-ports of `engine.test.ts`, `schema.test.ts` and `launch.test.ts`), and `tests/fire_values.rs` (0.7.2: hooks' `with` filled
-with the host's values each time they fire). All pass:
+ports of `engine.test.ts`, `schema.test.ts` and `launch.test.ts`), `tests/fire_values.rs` (0.7.2: hooks' `with` filled
+with the host's values each time they fire) and `tests/includes.rs` (0.7.3: `$include`, `conformance/includes/`).
+All pass (release 0.7.3):
 
 | Category | Cases |
 |---|---|
@@ -29,12 +30,14 @@ with the host's values each time they fire). All pass:
 | `values.json`: excerpt | 7 |
 | `values.json`: argument text `model_order` (compact and indented) | 8 |
 | `values.json`: `sorted_ascii` (compact and indented), plus 7 texts that must fail | 9 + 7 |
-| `harnesses/valid` (canonical form equals `*.expected`) | 20 |
-| `harnesses/invalid` (each rejected; reasons checked by hand to be the intended ones) | 144 |
-| `host-values.json`: filled harnesses and load errors (§2.1) | 40 |
+| `values.json`: `python_dumps` (compact and indented, written by CPython) | 16 |
+| `harnesses/valid` (canonical form equals `*.expected`) | 22 |
+| `harnesses/invalid` (each rejected; reasons checked by hand to be the intended ones) | 168 |
+| `host-values.json`: filled harnesses and load errors (§2.1) | 52 |
 | `log.json`: log text, views, call ids | 1 text, 3 views, 3 ids |
-| `openai.json`: request, answers, `reasoning_replay` cases, default, invalid values | 22 |
-| `fixtures/*` replayed: `expected.log.jsonl` and `expected.requests.jsonl` byte for byte | 76 of 76 |
+| `openai.json`: request, answers, `reasoning_replay` cases, default, invalid values, `params` | 24 |
+| `includes/`: a resolved file, a cycle, a missing file, a non-string `$include` | 3 |
+| `fixtures/*` replayed: `expected.log.jsonl` and `expected.requests.jsonl` byte for byte | 97 of 97 |
 | launch pair `v06-stop-context` + `v06-stop-title-run`, binding live, both fixtures' expected files | 1 (+ 7 launch tests) |
 
 The differential checks (`examples/differential/run.sh`, needs `node` with `engines/ts` installed and `python3`)
@@ -47,7 +50,7 @@ patterns × 40 strings (4 differ, see below).
 
 | File | Spec | What |
 |---|---|---|
-| `src/value.rs` | §1, §9.4 | `Value` (doubles; objects in member order), JSON reader, canonical form, hash, excerpt, `model_order` and `sorted_ascii` argument texts, ECMAScript and Python number forms |
+| `src/value.rs` | §1, §9.4 | `Value` (doubles; objects in member order), JSON reader, canonical form, hash, excerpt, `model_order`, `sorted_ascii` and `python_dumps` argument texts, ECMAScript and Python number forms |
 | `src/yaml.rs` | §2 | harness text → JSON value: YAML 1.2 core schema on `saphyr-parser`'s events |
 | `src/schema.rs` | §3.2, §8.1 | schema compilation, the harness structure check, ECMA-262 pattern fixes, why arguments fail |
 | `src/harness.rs` | §2, §3, §5.1, §6, §8.2 | `Harness`, `harness_errors`, `harness_hash`, hooks, texts and `fill` |
