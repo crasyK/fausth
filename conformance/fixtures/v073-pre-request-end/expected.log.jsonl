@@ -1,0 +1,10 @@
+{"depth":0,"harness_hash":"1a7176c23ea7c251cc5c90afb3762e44bd1220140f9431e43fcfc2762088f653","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"decision":"failed","event":"pre_request","hook":"bad","seq":4,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"guard","seq":5,"type":"hook"}
+{"seq":6,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"e1","tool":"t"}],"type":"assistant"}
+{"call_id":"e1","ok":true,"result":"same output","seq":7,"tool":"t","type":"tool_result"}
+{"decision":"allow","event":"pre_request","hook":"bad","seq":8,"type":"hook"}
+{"decision":"end","event":"pre_request","hook":"guard","seq":9,"text":"loop detected: the same call five times","type":"hook"}
+{"reason":"harness_end","seq":10,"type":"run_end"}

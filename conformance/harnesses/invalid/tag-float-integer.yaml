@@ -1,5 +1,5 @@
 # !!float needs a '.' or an exponent (TypeScript yaml rejects !!float 1; both engines must)
-spec: harness/0.7.2
+spec: harness/0.7.3
 name: base
 prompt: p
 handlers: { h: {} }

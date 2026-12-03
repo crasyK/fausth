@@ -1,0 +1,5 @@
+spec: harness/0.7.3
+name: bad
+prompt: p
+handlers:
+  a: { detach: true, deliver: later }

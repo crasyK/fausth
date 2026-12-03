@@ -1,5 +1,5 @@
 # a mapping key that is not a string
-spec: harness/0.7.2
+spec: harness/0.7.3
 name: base
 prompt: p
 handlers: { h: {} }

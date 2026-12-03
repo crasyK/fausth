@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7.2",
+  "spec": "harness/0.7.3",
   "name": "hook-modify-invalid",
   "prompt": "Play chess.",
   "tools": {

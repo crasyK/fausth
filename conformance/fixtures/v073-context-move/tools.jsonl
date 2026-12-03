@@ -1,0 +1,8 @@
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [{"context": "nope"}]}}
+{"id": "compact", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "one"}
+{"id": "bad", "ok": true, "result": {"decision": "replace_context", "messages": [{"context": "git"}, {"context": "git"}]}}
+{"id": "compact", "ok": true, "result": {"decision": "replace_context", "messages": [{"role": "user", "text": "Summary."}, {"context": "reminders"}, {"keep": 4}, {"keep": 5}]}}
+{"id": "t", "ok": true, "result": "two"}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "compact", "ok": true, "result": {"decision": "allow"}}

@@ -1,0 +1,16 @@
+{"depth":0,"harness_hash":"1b50053722ffaae8429a5c10a27804bd0849c61708f757d1d6c7a82ab220747c","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"command":"ls"},"call_id":"n1","tool":"bash"},{"args":{},"call_id":"n2","tool":"Apply_Patch"},{"args":{},"call_id":"n3","tool":"read"},{"args":{"command":"pwd"},"call_id":"n4","tool":"SHELL"},{"args":{"command":"x"},"call_id":"n5","tool":"exec"},{"args":{},"call_id":"n6","tool":"nope"}],"type":"assistant"}
+{"call_id":"n1","decision":"allow","event":"pre_tool","hook":"count","seq":5,"type":"hook"}
+{"call_id":"n1","ok":true,"result":"files","seq":6,"tool":"exec","type":"tool_result"}
+{"call_id":"n1","decision":"allow","event":"post_tool","hook":"see","seq":7,"type":"hook"}
+{"call_id":"n2","ok":true,"result":"patched","seq":8,"tool":"apply_patch","type":"tool_result"}
+{"call_id":"n3","ok":true,"result":"content","seq":9,"tool":"read","type":"tool_result"}
+{"call_id":"n4","decision":"allow","event":"pre_tool","hook":"count","seq":10,"type":"hook"}
+{"call_id":"n4","ok":true,"result":"/","seq":11,"tool":"exec","type":"tool_result"}
+{"call_id":"n4","decision":"allow","event":"post_tool","hook":"see","seq":12,"type":"hook"}
+{"call_id":"n5","decision":"deny","event":"pre_tool","hook":"count","seq":13,"text":"exec limit reached (2)","type":"hook"}
+{"call_id":"n6","error":"invalid arguments: unknown tool","ok":false,"seq":14,"tool":"nope","type":"tool_result"}
+{"seq":15,"step":2,"text":"done","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":16,"type":"run_end"}

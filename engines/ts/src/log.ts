@@ -11,7 +11,8 @@ export const TOP: Scope = { depth: 0 };
 export type ViewEntry =
   | { step: number; tool: string; args: Json; ok: true; result: Json }
   | { step: number; tool: string; args: Json; ok: false; error: string }
-  | { step: number; interrupt: { source: string; text: string } };
+  | { step: number; interrupt: { source: string; text: string } }
+  | { step: number; detached: { id: string; text: string } };
 
 /** One log for a whole run, child runs included: `seq` counts from 1 across all of it. */
 export class Log {
@@ -42,20 +43,21 @@ export function inScope(e: Entry, scope: Scope): boolean {
   return (e.depth ?? 0) === scope.depth && (e.parent_call ?? undefined) === scope.parent_call;
 }
 
-/** The view of the run in `scope` (§5.3): its finished tool calls and delivered interrupts. */
-export function view(entries: readonly Entry[], scope: Scope): ViewEntry[] {
+/** The view of the run in `scope` (§5.3): its finished tool calls, delivered interrupts and the results of detached
+ * runs it was handed (§13.2). `resolve` gives the tool a call's name resolves to (§8.3). */
+export function view(entries: readonly Entry[], scope: Scope, resolve: (name: string) => string = (n) => n): ViewEntry[] {
   const calls = new Map<string, { step: number; tool: string; args: Json }>();
   const out: ViewEntry[] = [];
   for (const e of entries) {
     if (!inScope(e, scope)) continue;
     if (e.type === "assistant") {
       for (const c of e.tool_calls as { call_id: string; tool: string; args: Json }[]) {
-        calls.set(c.call_id, { step: e.step as number, tool: c.tool, args: c.args });
+        calls.set(c.call_id, { step: e.step as number, tool: resolve(c.tool), args: c.args });
       }
     } else if (e.type === "hook" && e.event === "post_response" && e.decision === "modify") {
       for (const c of e.calls as { call_id: string; tool: string }[]) {
         const call = calls.get(c.call_id);
-        if (call) call.tool = c.tool; // a renamed call runs under its new name (§5.4)
+        if (call) call.tool = resolve(c.tool); // a renamed call runs under its new name (§5.4)
       }
     } else if (e.type === "hook" && typeof e.call_id === "string") {
       const call = calls.get(e.call_id);
@@ -67,6 +69,8 @@ export function view(entries: readonly Entry[], scope: Scope): ViewEntry[] {
       out.push(e.ok ? { ...call, ok: true, result: e.result as Json } : { ...call, ok: false, error: e.error as string });
     } else if (e.type === "interrupt") {
       out.push({ step: e.step as number, interrupt: { source: e.source as string, text: e.text as string } });
+    } else if (e.type === "detached") {
+      out.push({ step: e.step as number, detached: { id: e.id as string, text: e.text as string } });
     }
   }
   return out;

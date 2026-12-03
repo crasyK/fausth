@@ -98,8 +98,14 @@ def _check_refs(schema: Any, resolver: Any) -> None:
         _check_refs(sub, resolver)
 
 
+# The URIs of draft-07 that a schema's `$schema` may name (§3.2): shown as written, validated as 2020-12.
+DRAFT_07 = ("http://json-schema.org/draft-07/schema#", "http://json-schema.org/draft-07/schema")
+
+
 def compile_schema(schema: dict) -> Callable[[Any], bool]:
     """Compile a schema. Raises ValueError if it doesn't compile (bad `$ref`, invalid `pattern`, …)."""
+    if isinstance(schema, dict) and schema.get("$schema") in DRAFT_07:
+        schema = {k: v for k, v in schema.items() if k != "$schema"}
     try:
         translated = _translated(schema)
         _check_refs(translated, REGISTRY.resolver_with_root(DRAFT202012.create_resource(translated)))
@@ -197,3 +203,12 @@ def argument_reasons(schema: Any, args: Any) -> str:
                 if reason is not None:
                     out.append(f"{name}: {reason}")
     return "; ".join(out) if out else "does not match the input schema"
+
+
+def required_reasons(schema: Any, args: Any) -> list[str]:
+    """Why arguments fail the check `required` (spec §8, `check_arguments`): they are not an object, or they lack
+    required members of the input schema (§8.1 rules 1 and 2.1); empty if they pass."""
+    if not isinstance(args, dict):
+        return ["the arguments must be a JSON object"]
+    required = schema.get("required") if isinstance(schema, dict) and isinstance(schema.get("required"), list) else []
+    return [f"missing required member {n}" for n in required if isinstance(n, str) and n not in args]

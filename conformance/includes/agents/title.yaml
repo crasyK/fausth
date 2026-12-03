@@ -1,0 +1,7 @@
+spec: harness/0.7.3
+name: session-title
+prompt: Write a title.
+hooks:
+  - { id: save, on: stop, run: save_title, with: { style: { $include: style.yaml } } }
+handlers:
+  save_title: {}

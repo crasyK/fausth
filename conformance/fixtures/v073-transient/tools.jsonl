@@ -1,0 +1,22 @@
+{"id": "bad", "ok": true, "result": {"decision": "add_context", "text": "x", "wrap": false, "transient": "forever"}}
+{"id": "pre", "ok": true, "result": {"decision": "add_context", "text": "Recovery prompt.", "wrap": false, "transient": "request"}}
+{"id": "reply", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "one"}
+{"id": "bad", "ok": true, "result": {"decision": "add_context", "text": "x", "wrap": false, "transient": "request", "join": "parts"}}
+{"id": "pre", "ok": true, "result": {"decision": "allow"}}
+{"id": "reply", "ok": true, "result": {"decision": "modify", "calls": [{"call_id": "x2", "tool": "nope", "transient": "until_tool"}]}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "pre", "ok": true, "result": {"decision": "allow"}}
+{"id": "reply", "ok": true, "result": {"decision": "retry", "keep_reply": true, "text": "Push back.", "wrap": false, "transient": "until_tool"}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "pre", "ok": true, "result": {"decision": "allow"}}
+{"id": "reply", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "two"}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "pre", "ok": true, "result": {"decision": "replace_context", "messages": [{"keep": 0}, {"keep": 1}, {"keep": 2}, {"keep": 3}, {"keep": 4}, {"role": "assistant", "text": "failed reply", "transient": "request"}, {"role": "user", "text": "the error", "transient": "request"}]}}
+{"id": "reply", "ok": true, "result": {"decision": "allow"}}
+{"id": "stop", "ok": true, "result": {"decision": "continue", "text": "Again.", "wrap": false}}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "pre", "ok": true, "result": {"decision": "allow"}}
+{"id": "reply", "ok": true, "result": {"decision": "allow"}}
+{"id": "stop", "ok": true, "result": {"decision": "allow"}}

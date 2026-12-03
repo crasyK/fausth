@@ -678,6 +678,7 @@ pub enum ArgumentForm {
     ModelOrder,
     SortedAscii,
     AsSent,
+    PythonDumps,
 }
 
 /// The argument text of a value in the form `model_order` (§9.4): ECMAScript's `JSON.stringify(value)`, or with
@@ -850,7 +851,9 @@ fn ascii_quote(s: &str, out: &mut String) {
     out.push('"');
 }
 
-fn write_python(v: &PyValue, newline: Option<&str>, out: &mut String) {
+/// Python's `json.dumps` of a value `json.loads` read: `sorted` sorts members by code point; compact (no `newline`)
+/// with `item` and `key` as separators, else indented by two spaces per level with `,` and `: `.
+fn write_python(v: &PyValue, newline: Option<&str>, sorted: bool, item: &str, key: &str, out: &mut String) {
     match v {
         PyValue::Null => out.push_str("null"),
         PyValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -864,12 +867,12 @@ fn write_python(v: &PyValue, newline: Option<&str>, out: &mut String) {
             out.push('[');
             for (i, x) in items.iter().enumerate() {
                 if i > 0 {
-                    out.push(',');
+                    out.push_str(if inner.is_some() { "," } else { item });
                 }
                 if let Some(inner) = &inner {
                     out.push_str(inner);
                 }
-                write_python(x, inner.as_deref(), out);
+                write_python(x, inner.as_deref(), sorted, item, key, out);
             }
             if let Some(n) = newline {
                 out.push_str(n);
@@ -878,20 +881,22 @@ fn write_python(v: &PyValue, newline: Option<&str>, out: &mut String) {
         }
         PyValue::Dict(members) => {
             // Python's string order: by code points, which is the byte order of UTF-8.
-            let mut sorted: Vec<&(String, PyValue)> = members.iter().collect();
-            sorted.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut ordered: Vec<&(String, PyValue)> = members.iter().collect();
+            if sorted {
+                ordered.sort_by(|a, b| a.0.cmp(&b.0));
+            }
             let inner = newline.map(|n| format!("{n}  "));
             out.push('{');
-            for (i, (k, x)) in sorted.into_iter().enumerate() {
+            for (i, (k, x)) in ordered.into_iter().enumerate() {
                 if i > 0 {
-                    out.push(',');
+                    out.push_str(if inner.is_some() { "," } else { item });
                 }
                 if let Some(inner) = &inner {
                     out.push_str(inner);
                 }
                 ascii_quote(k, out);
-                out.push_str(if inner.is_some() { ": " } else { ":" });
-                write_python(x, inner.as_deref(), out);
+                out.push_str(if inner.is_some() { ": " } else { key });
+                write_python(x, inner.as_deref(), sorted, item, key, out);
             }
             if let Some(n) = newline {
                 out.push_str(n);
@@ -907,6 +912,24 @@ fn write_python(v: &PyValue, newline: Option<&str>, out: &mut String) {
 pub fn sorted_ascii_text(raw: &str, indented: bool) -> Result<String, ValueError> {
     canonical(&parse_json(raw)?)?;
     let mut out = String::new();
-    write_python(&read_tokens(raw)?, if indented { Some("\n") } else { None }, &mut out);
+    write_python(&read_tokens(raw)?, if indented { Some("\n") } else { None }, true, ",", ":", &mut out);
     Ok(out)
+}
+
+/// The argument text in the form `python_dumps` (§9.4), from the model's argument text `raw`: what Python writes with
+/// `json.dumps(json.loads(raw))`, its default separators `", "` and `": "`, members in the model's order (a repeated
+/// name keeps its first place and its last value); with `indented`, `json.dumps(json.loads(raw), indent=2)`.
+pub fn python_dumps_text(raw: &str, indented: bool) -> Result<String, ValueError> {
+    canonical(&parse_json(raw)?)?;
+    let mut out = String::new();
+    write_python(&read_tokens(raw)?, if indented { Some("\n") } else { None }, false, ", ", ": ", &mut out);
+    Ok(out)
+}
+
+/// A string escaped as inside a JSON string, without its quotes (`{name:json}`, `${NAME:json}`): `"`, `\\` and the
+/// characters below U+0020 escaped as in canonical form (§1), every other character as it is.
+pub fn json_escaped(s: &str) -> String {
+    let mut out = String::new();
+    quote(s, &mut out);
+    out[1..out.len() - 1].to_owned()
 }

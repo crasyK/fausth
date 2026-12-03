@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from .values import canonical
 
@@ -47,8 +47,9 @@ def in_scope(e: dict[str, Any], scope: Scope) -> bool:
     return e.get("depth", 0) == scope.depth and e.get("parent_call") == scope.parent_call
 
 
-def view(entries: list[dict[str, Any]], scope: Scope) -> list[dict[str, Any]]:
-    """The view of the run in `scope` (§5.3): its finished tool calls and delivered interrupts."""
+def view(entries: list[dict[str, Any]], scope: Scope, resolve: Callable[[str], str] = lambda n: n) -> list[dict[str, Any]]:
+    """The view of the run in `scope` (§5.3): its finished tool calls, delivered interrupts and the results of detached
+    runs it was handed (§13.2). `resolve` gives the tool a call's name resolves to (§8.3)."""
     calls: dict[str, dict[str, Any]] = {}
     out: list[dict[str, Any]] = []
     for e in entries:
@@ -56,11 +57,11 @@ def view(entries: list[dict[str, Any]], scope: Scope) -> list[dict[str, Any]]:
             continue
         if e["type"] == "assistant":
             for c in e["tool_calls"]:
-                calls[c["call_id"]] = {"step": e["step"], "tool": c["tool"], "args": c["args"]}
+                calls[c["call_id"]] = {"step": e["step"], "tool": resolve(c["tool"]), "args": c["args"]}
         elif e["type"] == "hook" and e["event"] == "post_response" and e["decision"] == "modify":
             for c in e["calls"]:  # a renamed call runs under its new name (§5.4)
                 if c["call_id"] in calls:
-                    calls[c["call_id"]]["tool"] = c["tool"]
+                    calls[c["call_id"]]["tool"] = resolve(c["tool"])
         elif e["type"] == "hook" and "call_id" in e:
             call = calls.get(e["call_id"])
             if call is not None and e["decision"] == "modify":
@@ -74,4 +75,6 @@ def view(entries: list[dict[str, Any]], scope: Scope) -> list[dict[str, Any]]:
             out.append({**call, "ok": True, "result": e["result"]} if e["ok"] else {**call, "ok": False, "error": e["error"]})
         elif e["type"] == "interrupt":
             out.append({"step": e["step"], "interrupt": {"source": e["source"], "text": e["text"]}})
+        elif e["type"] == "detached":
+            out.append({"step": e["step"], "detached": {"id": e["id"], "text": e["text"]}})
     return out

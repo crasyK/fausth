@@ -1,0 +1,5 @@
+{"id": "bad", "ok": true, "result": {"decision": "end", "text": "x", "keep": 1}}
+{"id": "guard", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "same output"}
+{"id": "bad", "ok": true, "result": {"decision": "allow"}}
+{"id": "guard", "ok": true, "result": {"decision": "end", "text": "loop detected: the same call five times"}}

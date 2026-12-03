@@ -1,6 +1,6 @@
 //! Rendering (spec §9): the provider-neutral request, a function of the harness and the log.
 
-use crate::harness::{fill, shown_tool, Harness};
+use crate::harness::{fill, fill_from, is_live, shown_tool, Harness};
 use crate::log::{in_scope, kind, Entry, Scope};
 use crate::value::{canon, Map, Value};
 use std::collections::HashMap;
@@ -50,14 +50,16 @@ impl ToolCall {
     }
 }
 
-/// A message of the request (§9). `Context` is a context message (§9.3): `role` `system`, `developer` or `user`, and
-/// `parts` when a `group` made it (`text` is then the parts joined with "\n\n").
+/// A message of the request (§9). `Context` is a message with its own role or parts: a context message (§9.3), a
+/// system or developer message of the conversation, or a user message of parts (§5.4); `role` is `system`,
+/// `developer` or `user`, and `parts` its texts when it has them (`text` is then the parts joined with "\n\n").
+/// `Tool`'s `ok` is `Some(false)` for a failed call (§9.3).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     Context { role: String, text: String, parts: Option<Vec<String>> },
     User { text: String },
     Assistant { text: String, tool_calls: Vec<ToolCall>, reasoning: Option<String>, reasoning_opaque: Option<Value> },
-    Tool { call_id: String, tool: String, text: String },
+    Tool { call_id: String, tool: String, text: String, ok: Option<bool> },
 }
 
 impl Message {
@@ -86,11 +88,14 @@ impl Message {
                     m.insert("reasoning_opaque", o.clone());
                 }
             }
-            Message::Tool { call_id, tool, text } => {
+            Message::Tool { call_id, tool, text, ok } => {
                 m.insert("role", Value::from("tool"));
                 m.insert("call_id", Value::from(call_id.as_str()));
                 m.insert("tool", Value::from(tool.as_str()));
                 m.insert("text", Value::from(text.as_str()));
+                if let Some(ok) = ok {
+                    m.insert("ok", Value::Bool(*ok));
+                }
             }
         }
         Value::Object(m)
@@ -98,9 +103,10 @@ impl Message {
 
     pub fn from_value(v: &Value) -> Option<Message> {
         let text = || v.get_str("text").unwrap_or_default().to_owned();
-        let parts = v.get("parts").and_then(Value::as_array).map(|p| {
-            p.iter().map(|t| t.as_str().unwrap_or_default().to_owned()).collect::<Vec<String>>()
-        });
+        let parts = v
+            .get("parts")
+            .and_then(Value::as_array)
+            .map(|p| p.iter().map(|t| t.as_str().unwrap_or_default().to_owned()).collect::<Vec<String>>());
         Some(match v.get_str("role")? {
             role @ ("system" | "developer") => Message::Context { role: role.to_owned(), text: text(), parts },
             "user" if parts.is_some() => Message::Context { role: "user".into(), text: text(), parts },
@@ -119,18 +125,39 @@ impl Message {
                 call_id: v.get_str("call_id").unwrap_or_default().to_owned(),
                 tool: v.get_str("tool").unwrap_or_default().to_owned(),
                 text: text(),
+                ok: v.get("ok").and_then(Value::as_bool),
             },
             _ => return None,
         })
     }
+
+    /// A message of text from its role, text and parts: `User` when it is a plain user message.
+    fn of_text(role: &str, text: String, parts: Option<Vec<String>>) -> Message {
+        if role == "user" && parts.is_none() {
+            Message::User { text }
+        } else {
+            Message::Context { role: role.to_owned(), text, parts }
+        }
+    }
+
+    /// The role, text and parts of a message of text (user, system or developer), else `None`.
+    fn as_text(&self) -> Option<(&str, &str, Option<&Vec<String>>)> {
+        match self {
+            Message::User { text } => Some(("user", text, None)),
+            Message::Context { role, text, parts } => Some((role, text, parts.as_ref())),
+            _ => None,
+        }
+    }
 }
 
-/// The provider-neutral request (§9): what the model sees.
+/// The provider-neutral request (§9): what the model sees; `params`, its request parameters other than `tools`
+/// (§9.5), when it has any.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
     pub system: String,
     pub tools: Vec<ToolSpec>,
     pub messages: Vec<Message>,
+    pub params: Option<Map>,
 }
 
 impl Request {
@@ -151,6 +178,9 @@ impl Request {
         m.insert("system", Value::from(self.system.as_str()));
         m.insert("tools", Value::Array(tools));
         m.insert("messages", Value::Array(self.messages.iter().map(Message::to_value).collect()));
+        if let Some(p) = &self.params {
+            m.insert("params", Value::Object(p.clone()));
+        }
         Value::Object(m)
     }
 
@@ -168,6 +198,7 @@ impl Request {
                 })
                 .collect(),
             messages: v.get("messages")?.as_array()?.iter().map(Message::from_value).collect::<Option<_>>()?,
+            params: v.get("params").and_then(Value::as_object).cloned(),
         })
     }
 }
@@ -204,7 +235,8 @@ pub fn result_text(ok: bool, value: &Value, tool_error: Option<&str>) -> String 
     }
 }
 
-/// A call's tool message while its log entries are read (§9.3).
+/// A call's tool message while its log entries are read (§9.3): also whether it failed, its reply (the assistant
+/// entry's `seq`) and whether it has finished.
 #[derive(Default)]
 struct Slot {
     call_id: String,
@@ -214,35 +246,107 @@ struct Slot {
     denied: Option<String>,
     replaced: Option<String>,
     contexts: Vec<String>,
+    failed: bool,
+    reply: usize,
+    finished: bool,
 }
 
 /// How a user message merges (§9.3): `Kept`, a message a `replace_context` kept, stays as it was (it never merges
-/// into the message before it); `Alone`, a message of its own (the unwrapped text of a `retry`, an `add_context` or a
-/// `continue`, a new user message of a `messages` list), merges with neither neighbour.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// into the message before it); `Alone`, a message of its own (an unwrapped text, a new message of a `messages`
+/// list, a context message), merges with neither neighbour.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Mark {
+    #[default]
     Merges,
     Kept,
     Alone,
 }
 
-/// A message so far, or a tool message still being read.
+/// How a message is placed (§5.4, §9.3): its mark; `join`, "parts" or a separator by which it joins the message
+/// before it; `lead`, it leads the message after it; `transient`, it leaves the conversation after the next request
+/// (`request`) or once a call of a declared tool has run (`until_tool`). An assistant message also carries its
+/// reply's `seq` and the calls a `post_response` `modify` made transient; a context message the hooks of its parts.
+#[derive(Clone, Default)]
+struct Flags {
+    mark: Mark,
+    join: Option<String>,
+    lead: bool,
+    transient: Option<String>,
+    reply: Option<usize>,
+    transient_calls: Vec<(String, String)>,
+}
+
+/// A message so far, or a tool message still being read (with its transient kind).
 #[derive(Clone)]
 enum Item {
-    Message(Message, Mark),
-    Slot(usize),
+    Message(Message, Flags),
+    Slot(usize, Option<String>),
 }
 
 fn joined(parts: &[String]) -> String {
     parts.iter().map(|p| format!("\n\n{p}")).collect()
 }
 
-/// The messages the items make (§9.3): tool messages built, user contributions in a row merged.
-fn messages_of(items: &[Item], slots: &[Slot]) -> Vec<(Message, Mark)> {
-    let mut messages: Vec<(Message, Mark)> = Vec::new();
+/// A text added to a message of text: a new part, or after a separator (into its last part).
+fn append(m: &Message, text: &str, join: &str) -> Message {
+    let (role, own, parts) = m.as_text().expect("a message of text");
+    if join == "parts" {
+        let mut parts = parts.cloned().unwrap_or_else(|| vec![own.to_owned()]);
+        parts.push(text.to_owned());
+        let joined = parts.join("\n\n");
+        return Message::of_text(role, joined, Some(parts));
+    }
+    match parts {
+        Some(p) => {
+            let mut p = p.clone();
+            let last = p.pop().unwrap_or_default();
+            p.push(format!("{last}{join}{text}"));
+            let joined = p.join("\n\n");
+            Message::of_text(role, joined, Some(p))
+        }
+        None => Message::of_text(role, format!("{own}{join}{text}"), None),
+    }
+}
+
+/// Texts that lead a message of text: its first parts (each part of a leading message one of them), or before it
+/// with a separator.
+fn prepend(m: &Message, leading: &[(Message, Flags)]) -> Message {
+    let mut m = m.clone();
+    for (lead, flags) in leading.iter().rev() {
+        let (role, text, parts) = m.as_text().expect("a message of text");
+        let (_, lead_text, lead_parts) = lead.as_text().expect("a message of text");
+        let join = flags.join.clone().unwrap_or_else(|| "parts".into());
+        m = if join == "parts" {
+            let mut all: Vec<String> = lead_parts.cloned().unwrap_or_else(|| vec![lead_text.to_owned()]);
+            all.extend(parts.cloned().unwrap_or_else(|| vec![text.to_owned()]));
+            let joined = all.join("\n\n");
+            Message::of_text(role, joined, Some(all))
+        } else if let Some(p) = parts {
+            let mut p = p.clone();
+            p[0] = format!("{lead_text}{join}{}", p[0]);
+            let joined = p.join("\n\n");
+            Message::of_text(role, joined, Some(p))
+        } else {
+            Message::of_text(role, format!("{lead_text}{join}{text}"), None)
+        };
+    }
+    m
+}
+
+/// The messages the items make (§9.3): tool messages built, user contributions in a row merged, joined and leading
+/// texts placed.
+fn messages_of(items: &[Item], slots: &[Slot]) -> Vec<(Message, Flags)> {
+    let mut messages: Vec<(Message, Flags)> = Vec::new();
+    let mut leading: Vec<(Message, Flags)> = Vec::new();
+    let flush = |leading: &mut Vec<(Message, Flags)>, messages: &mut Vec<(Message, Flags)>| {
+        for (m, mut f) in leading.drain(..) {
+            f.lead = false;
+            messages.push((m, f));
+        }
+    };
     for item in items {
-        let (message, mark) = match item {
-            Item::Slot(i) => {
+        let (message, flags) = match item {
+            Item::Slot(i, transient) => {
                 let s = &slots[*i];
                 let Some(body) = s.denied.as_ref().or(s.replaced.as_ref()).or(s.result.as_ref()) else {
                     continue; // the call never finished
@@ -252,79 +356,103 @@ fn messages_of(items: &[Item], slots: &[Slot]) -> Vec<(Message, Mark)> {
                     s.modifies.iter().map(|m| format!("{m}\n")).collect::<String>(),
                     joined(&s.contexts)
                 );
-                (Message::Tool { call_id: s.call_id.clone(), tool: s.tool.clone(), text }, Mark::Merges)
+                let ok = s.failed.then_some(false);
+                let flags = Flags { transient: transient.clone(), ..Flags::default() };
+                (Message::Tool { call_id: s.call_id.clone(), tool: s.tool.clone(), text, ok }, flags)
             }
-            Item::Message(m, mark) => (m.clone(), *mark),
+            Item::Message(m, f) => (m.clone(), f.clone()),
         };
-        if let (Message::User { text }, Mark::Merges) = (&message, mark) {
-            if let Some((Message::User { text: last }, last_mark)) = messages.last_mut() {
-                if *last_mark != Mark::Alone {
-                    last.push_str("\n\n");
-                    last.push_str(text);
+        if flags.lead {
+            leading.push((message, flags));
+            continue;
+        }
+        let mut message = message;
+        if !leading.is_empty() {
+            let role = message.as_text().map(|(r, _, _)| r.to_owned());
+            if role.as_deref().is_some_and(|r| leading.iter().all(|(l, _)| l.as_text().map(|t| t.0) == Some(r))) {
+                message = prepend(&message, &leading);
+                leading.clear();
+            } else {
+                flush(&mut leading, &mut messages);
+            }
+        }
+        let role = message.as_text().map(|(r, _, _)| r.to_owned());
+        if let (Some(join), Some(role)) = (&flags.join, &role) {
+            if let Some((last, _)) = messages.last_mut() {
+                if last.as_text().is_some_and(|(r, _, _)| r == role) {
+                    *last = append(last, message.as_text().expect("text").1, join);
                     continue;
                 }
             }
         }
-        messages.push((message, mark));
+        if role.as_deref() == Some("user") && flags.mark == Mark::Merges && flags.join.is_none() {
+            if let Some((last, last_flags)) = messages.last_mut() {
+                if last.as_text().is_some_and(|(r, _, _)| r == "user") && last_flags.mark != Mark::Alone {
+                    *last = append(last, message.as_text().expect("text").1, "\n\n");
+                    continue;
+                }
+            }
+        }
+        messages.push((message, flags));
     }
+    flush(&mut leading, &mut messages);
     messages
 }
 
 /// The items after a `replace_context`: one user message, then the newest `keep` messages as they were (§9.3).
-fn replaced(items: &[Item], slots: &[Slot], text: String, keep: usize) -> Vec<Item> {
-    let mut next = vec![Item::Message(Message::User { text }, Mark::Merges)];
+fn replaced(items: &[Item], slots: &[Slot], text: String, keep: usize, base: Option<&[(Message, Flags)]>) -> Vec<Item> {
+    let mut next = vec![Item::Message(Message::User { text }, Flags::default())];
     if keep > 0 {
-        let messages = messages_of(items, slots);
+        let messages = base.map_or_else(|| messages_of(items, slots), <[_]>::to_vec);
         let from = messages.len().saturating_sub(keep);
-        next.extend(
-            messages
-                .into_iter()
-                .skip(from)
-                .map(|(m, mark)| Item::Message(m, if mark == Mark::Alone { Mark::Alone } else { Mark::Kept })),
-        );
+        next.extend(messages.into_iter().skip(from).map(|(m, f)| Item::Message(m, kept(f))));
     }
     next
 }
 
-/// The items after a `replace_context` with `messages` (§5.4): kept messages of the conversation by their index in
-/// the context (whose first `head` messages are the context messages), new ones as their text.
-fn listed(items: &[Item], slots: &[Slot], list: &[Value], head: usize) -> Vec<Item> {
-    let conversation = messages_of(items, slots);
-    list.iter()
-        .filter_map(|m| {
-            if let Some(i) = m.get("keep").and_then(Value::as_f64) {
-                let (message, mark) = conversation.get(i as usize - head)?.clone();
-                return Some(Item::Message(message, if mark == Mark::Alone { Mark::Alone } else { Mark::Kept }));
-            }
-            let text = m.get_str("text").unwrap_or_default().to_owned();
-            Some(if m.get_str("role") == Some("assistant") {
-                let message = Message::Assistant { text, tool_calls: Vec::new(), reasoning: None, reasoning_opaque: None };
-                Item::Message(message, Mark::Merges)
-            } else {
-                Item::Message(Message::User { text }, Mark::Alone)
-            })
-        })
-        .collect()
+/// A message's flags once a `replace_context` keeps it.
+fn kept(f: Flags) -> Flags {
+    Flags { mark: if f.mark == Mark::Alone { Mark::Alone } else { Mark::Kept }, ..f }
 }
 
-/// A `replace_context` (on `pre_request` or inside a `retry`) applied to the items (§5.4, §9.3): the list, or the
-/// text (`wrapper` when it is wrapped) and the newest `keep` messages; and `system`.
-fn apply(
-    rc: &Map, items: &[Item], slots: &[Slot], head: usize, system: &mut String, wrapper: impl FnOnce() -> String,
-) -> Vec<Item> {
-    if let Some(Value::String(new)) = rc.get("system") {
-        *system = new.clone();
+/// A context message (§9) while the log is read: its role, text, parts, group, `lead` and the hooks of its parts.
+#[derive(Clone)]
+struct Ctx {
+    role: String,
+    text: String,
+    parts: Option<Vec<String>>,
+    group: Option<String>,
+    lead: bool,
+    hooks: Vec<String>,
+}
+
+impl Ctx {
+    fn item(&self, mark: Mark) -> Item {
+        let flags = Flags { mark: if self.lead { Mark::Merges } else { mark }, lead: self.lead, ..Flags::default() };
+        Item::Message(
+            Message::Context { role: self.role.clone(), text: self.text.clone(), parts: self.parts.clone() },
+            flags,
+        )
     }
-    if let Some(list) = rc.get("messages").and_then(Value::as_array) {
-        return listed(items, slots, list, head);
+}
+
+/// The values the run's `values` entries have given so far (§2.1, §7): the latest of each name.
+pub fn values_of(entries: &[Entry], scope: &Scope) -> Map {
+    let mut values = Map::new();
+    for e in entries.iter().filter(|e| in_scope(e, scope) && kind(e) == "values") {
+        for (k, v) in e.get("values").and_then(Value::as_object).into_iter().flat_map(Map::iter) {
+            values.insert(k.clone(), v.clone());
+        }
     }
-    let text = if rc.get("wrap") == Some(&Value::Bool(false)) {
-        rc.get_str("text").unwrap_or_default().to_owned()
-    } else {
-        wrapper()
-    };
-    let keep = rc.get("keep").and_then(Value::as_f64).unwrap_or(0.0) as usize;
-    replaced(items, slots, text, keep)
+    values
+}
+
+/// A live text filled with the run's values (§2.1); a text that isn't live stays as it is.
+fn live(harness: &Harness, text: &str, values: &Map) -> String {
+    if !is_live(&harness.0, text) {
+        return text.to_owned();
+    }
+    fill_from(text, values).unwrap_or_else(|_| text.to_owned())
 }
 
 /// The request for the run in `scope` (§9): its system prompt, the harness's tools, the messages of its log.
@@ -332,78 +460,264 @@ pub fn render(harness: &Harness, entries: &[Entry], scope: &Scope) -> Request {
     render_parts(harness, entries, scope).0
 }
 
-/// The request (§9), and how many of its first messages are the context messages (§9.3).
-pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Request, usize) {
+/// The state of a rendering while the log is read.
+struct State {
+    items: Vec<Item>,
+    slots: Vec<Slot>,
+    head: Vec<Ctx>,
+}
+
+impl State {
+    /// The context messages in front now (§9.3): those without `lead`, then the leading ones unless the
+    /// conversation's first message takes them as its first parts (`taken`).
+    fn front(&self) -> (Vec<(Message, Flags)>, Vec<Item>, bool) {
+        let leading: Vec<Item> = self.head.iter().filter(|c| c.lead).map(|c| c.item(Mark::Alone)).collect();
+        let conversation = messages_of(&self.items, &self.slots);
+        let roles: Vec<&str> = self.head.iter().filter(|c| c.lead).map(|c| c.role.as_str()).collect();
+        let taken = !roles.is_empty()
+            && conversation
+                .first()
+                .and_then(|(m, _)| m.as_text())
+                .is_some_and(|(r, _, _)| roles.iter().all(|x| *x == r));
+        let mut own: Vec<Item> = self.head.iter().filter(|c| !c.lead).map(|c| c.item(Mark::Alone)).collect();
+        if !taken {
+            own.extend(self.head.iter().filter(|c| c.lead).map(|c| Ctx { lead: false, ..c.clone() }.item(Mark::Alone)));
+        }
+        (messages_of(&own, &self.slots), leading, taken)
+    }
+
+    /// The items after a `replace_context` with `messages` (§5.4): kept messages by their index in the context, a
+    /// group of context messages moved here, new messages as their text.
+    fn listed(&mut self, list: &[Value], base: Option<&[(Message, Flags)]>) -> Vec<Item> {
+        let n = self.front().0.len();
+        let conversation = base.map_or_else(|| messages_of(&self.items, &self.slots), <[_]>::to_vec);
+        let mut out = Vec::new();
+        for m in list {
+            if let Some(i) = m.get("keep").and_then(Value::as_f64) {
+                if let Some((message, flags)) = conversation.get(i as usize - n) {
+                    out.push(Item::Message(message.clone(), kept(flags.clone())));
+                }
+                continue;
+            }
+            if let Some(group) = m.get_str("context") {
+                // The group's context messages leave the front and stand here (§5.4).
+                for c in self.head.iter().filter(|c| c.group.as_deref() == Some(group)) {
+                    out.push(match c.item(Mark::Alone) {
+                        Item::Message(m, f) => Item::Message(m, kept(f)),
+                        other => other,
+                    });
+                }
+                self.head.retain(|c| c.group.as_deref() != Some(group));
+                continue;
+            }
+            let text = m.get_str("text").unwrap_or_default().to_owned();
+            let role = m.get_str("role").unwrap_or("user");
+            let mut flags = Flags {
+                join: m.get_str("join").map(str::to_owned),
+                lead: m.get("lead") == Some(&Value::Bool(true)),
+                transient: m.get_str("transient").map(str::to_owned),
+                ..Flags::default()
+            };
+            if role == "assistant" {
+                let message =
+                    Message::Assistant { text, tool_calls: Vec::new(), reasoning: None, reasoning_opaque: None };
+                out.push(Item::Message(message, flags));
+            } else {
+                flags.mark = Mark::Alone;
+                out.push(Item::Message(Message::of_text(role, text, None), flags));
+            }
+        }
+        out
+    }
+
+    /// A `replace_context` (on `pre_request` or inside a `retry`) applied to the items (§5.4, §9.3): the list, or the
+    /// text (`wrapper` when it is wrapped) and the newest `keep` messages; and `system`.
+    /// `base`: the conversation a reply answered, when messages left it at the reply's `assistant` entry
+    /// (`transient`): a `retry`'s `replace_context` indexes that request's context (§5.4).
+    fn apply(
+        &mut self,
+        rc: &Map,
+        system: &mut String,
+        from_entry: &mut bool,
+        wrapper: impl FnOnce() -> String,
+        base: Option<&[(Message, Flags)]>,
+    ) {
+        if let Some(Value::String(new)) = rc.get("system") {
+            *system = new.clone();
+            *from_entry = false;
+        }
+        if let Some(list) = rc.get("messages").and_then(Value::as_array) {
+            self.items = self.listed(list, base);
+            return;
+        }
+        let text = if rc.get("wrap") == Some(&Value::Bool(false)) {
+            rc.get_str("text").unwrap_or_default().to_owned()
+        } else {
+            wrapper()
+        };
+        let keep = rc.get("keep").and_then(Value::as_f64).unwrap_or(0.0) as usize;
+        self.items = replaced(&self.items, &self.slots, text, keep, base);
+    }
+
+    /// Transient messages and calls leave (§5.4): `request` ones after the next request, `until_tool` ones once a
+    /// call of a declared tool has run.
+    fn leave(&mut self, kind: &str) {
+        self.items.retain(|it| match it {
+            Item::Message(_, f) => f.transient.as_deref() != Some(kind),
+            Item::Slot(_, t) => t.as_deref() != Some(kind),
+        });
+        for it in &mut self.items {
+            if let Item::Message(Message::Assistant { tool_calls, .. }, f) = it {
+                let gone: Vec<String> =
+                    f.transient_calls.iter().filter(|(_, k)| k == kind).map(|(c, _)| c.clone()).collect();
+                if gone.is_empty() {
+                    continue;
+                }
+                tool_calls.retain(|c| !gone.contains(&c.call_id));
+                f.transient_calls.retain(|(c, _)| !gone.contains(c));
+            }
+        }
+    }
+
+    /// A finished call's tool message moves behind those of its reply that finished before it (§9.3: log order).
+    fn finished(&mut self, i: usize) {
+        if self.slots[i].finished {
+            return;
+        }
+        self.slots[i].finished = true;
+        let reply = self.slots[i].reply;
+        let at = self.items.iter().position(|it| matches!(it, Item::Slot(k, _) if *k == i));
+        let start = self.items.iter().position(|it| matches!(it, Item::Message(_, f) if f.reply == Some(reply)));
+        let (Some(at), Some(start)) = (at, start) else { return };
+        let item = self.items.remove(at);
+        let mut to = start + 1;
+        while to < self.items.len() && matches!(&self.items[to], Item::Slot(k, _) if self.slots[*k].finished) {
+            to += 1;
+        }
+        self.items.insert(to, item);
+    }
+}
+
+/// The request (§9), how many of its first messages are the context messages (§9.3), and their groups.
+pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Request, usize, Vec<String>) {
     let tool_error = harness.text("tool_error");
+    let values = values_of(entries, scope);
     let mut system = String::new();
-    let mut items: Vec<Item> = Vec::new();
-    // The context messages (§9.3): those of the latest `session_start` chain; `pending` collects the next chain's,
-    // `groups` where each role and group's message is in it.
-    let mut head: Vec<Message> = Vec::new();
-    let mut pending: Vec<Message> = Vec::new();
+    // Whether `system` is the `system` entry's, whose prompt is filled with the run's values (§2.1).
+    let mut from_entry = false;
+    let mut st = State { items: Vec::new(), slots: Vec::new(), head: Vec::new() };
+    // The context messages (§9.3): those of the latest `session_start` chain are `st.head`; `pending` collects the
+    // next chain's, `groups` where each role and group's message is in it.
+    let mut pending: Vec<Ctx> = Vec::new();
     let mut groups: HashMap<(String, String), usize> = HashMap::new();
-    let mut slots: Vec<Slot> = Vec::new();
     let mut slot_of: HashMap<String, usize> = HashMap::new();
-    // The last assistant item (its index in `items`) and its slots, for `post_response` and `pre_check` (§5.4); the
+    // The last reply (its assistant entry's `seq`) and its slots, for `post_response` and `pre_check` (§5.4); the
     // model's own arguments and text of each of its calls, for `shown: model`.
     let mut reply: Option<(usize, Vec<usize>)> = None;
     let mut model_args: HashMap<String, (Value, Option<String>)> = HashMap::new();
-    let mut user_contexts: Vec<(String, Mark)> = Vec::new();
+    let mut user_contexts: Vec<Item> = Vec::new();
     let mut interrupt_contexts: Vec<String> = Vec::new();
+    // Rewritten tool messages by call id (§5.4 `rewrite`), and those for the next request only.
+    let mut rewritten: HashMap<String, String> = HashMap::new();
+    let mut rewritten_once: HashMap<String, String> = HashMap::new();
+    // Request parameters (§9.5): the sticky ones, those for the next request only.
+    let mut sticky = Map::new();
+    let mut once = Map::new();
+    // The conversation a reply answered, when `transient: request` messages left it at the reply's entry (§5.4).
+    let mut answered: Option<Vec<(Message, Flags)>> = None;
     let s = |e: &Entry, k: &str| e.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+    // An unwrapped text's item with its placement (§5.4).
+    let own = |e: &Entry, text: String| -> Item {
+        let flags = Flags {
+            mark: Mark::Alone,
+            join: e.get_str("join").map(str::to_owned),
+            lead: e.get("lead") == Some(&Value::Bool(true)),
+            transient: e.get_str("transient").map(str::to_owned),
+            ..Flags::default()
+        };
+        Item::Message(Message::of_text(e.get_str("role").unwrap_or("user"), text, None), flags)
+    };
+    let index_of = |items: &[Item], seq: usize| {
+        items.iter().position(|it| matches!(it, Item::Message(_, f) if f.reply == Some(seq)))
+    };
 
     for e in entries.iter().filter(|e| in_scope(e, scope)) {
         match kind(e) {
             "system" => {
                 system = s(e, "text");
-                head = std::mem::take(&mut pending);
+                from_entry = true;
+                st.head = std::mem::take(&mut pending);
                 groups.clear();
             }
             "user" => {
                 // The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
-                items.push(Item::Message(Message::User { text: s(e, "text") }, Mark::Merges));
-                for (text, mark) in user_contexts.drain(..) {
-                    items.push(Item::Message(Message::User { text }, mark));
-                }
+                st.items.push(Item::Message(Message::User { text: s(e, "text") }, Flags::default()));
+                st.items.append(&mut user_contexts);
             }
             "interrupt" => {
                 let text =
                     format!("{}{}", interrupt_wrapper(&s(e, "source"), &s(e, "text")), joined(&interrupt_contexts));
-                items.push(Item::Message(Message::User { text }, Mark::Merges));
+                st.items.push(Item::Message(Message::User { text }, Flags::default()));
                 interrupt_contexts.clear();
             }
             "assistant" => {
+                let transient_request = st.items.iter().any(|it| match it {
+                    Item::Message(_, f) => f.transient.as_deref() == Some("request"),
+                    Item::Slot(_, t) => t.as_deref() == Some("request"),
+                });
+                answered = transient_request.then(|| messages_of(&st.items, &st.slots));
+                st.leave("request");
+                rewritten_once.clear();
+                once = Map::new();
                 // A call's `malformed` text is the log's record; the request carries what goes back (§9.4).
                 let calls: Vec<ToolCall> = e
                     .get("tool_calls")
                     .and_then(Value::as_array)
                     .map(|c| c.iter().map(ToolCall::from_value).collect())
                     .unwrap_or_default();
+                let seq = e.get("seq").and_then(Value::as_f64).unwrap_or(0.0) as usize;
                 let message = Message::Assistant {
                     text: s(e, "text"),
                     tool_calls: calls.clone(),
                     reasoning: e.get("reasoning").and_then(Value::as_str).map(str::to_owned),
                     reasoning_opaque: e.get("reasoning_opaque").cloned(),
                 };
-                items.push(Item::Message(message, Mark::Merges));
-                let at = items.len() - 1;
-                let mut own = Vec::new();
+                st.items.push(Item::Message(message, Flags { reply: Some(seq), ..Flags::default() }));
+                let mut own_slots = Vec::new();
                 for c in calls {
-                    slots.push(Slot { call_id: c.call_id.clone(), tool: c.tool.clone(), ..Slot::default() });
-                    slot_of.insert(c.call_id.clone(), slots.len() - 1);
+                    st.slots.push(Slot {
+                        call_id: c.call_id.clone(),
+                        tool: c.tool.clone(),
+                        reply: seq,
+                        ..Slot::default()
+                    });
+                    let i = st.slots.len() - 1;
+                    slot_of.insert(c.call_id.clone(), i);
                     model_args.insert(c.call_id, (c.args, c.args_text));
-                    own.push(slots.len() - 1);
-                    items.push(Item::Slot(slots.len() - 1));
+                    own_slots.push(i);
+                    st.items.push(Item::Slot(i, None));
                 }
-                reply = Some((at, own));
+                reply = Some((seq, own_slots));
             }
             "tool_result" => {
                 if let Some(&i) = e.get("call_id").and_then(Value::as_str).and_then(|id| slot_of.get(id)) {
-                    slots[i].result = Some(if e.get("ok") == Some(&Value::Bool(true)) {
+                    let ok = e.get("ok") == Some(&Value::Bool(true));
+                    st.slots[i].result = Some(if ok {
                         result_text(true, e.get("result").unwrap_or(&Value::Null), None)
                     } else {
                         result_text(false, e.get("error").unwrap_or(&Value::Null), tool_error)
                     });
+                    st.slots[i].failed = !ok;
+                    st.finished(i);
+                    // A call of a declared tool that isn't itself transient ends the `until_tool` messages (§5.4).
+                    let call_id = st.slots[i].call_id.clone();
+                    let seq = st.slots[i].reply;
+                    let transient_call = st.items.iter().any(|it| {
+                        matches!(it, Item::Message(_, f) if f.reply == Some(seq) && f.transient_calls.iter().any(|(c, _)| *c == call_id))
+                    });
+                    if harness.tool(&s(e, "tool")).is_some() && !transient_call {
+                        st.leave("until_tool");
+                    }
                 }
             }
             "hook" => {
@@ -413,28 +727,48 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                     ("modify", t) => Some(t.unwrap_or("args changed").to_owned()),
                     (_, t) => t.map(str::to_owned),
                 };
+                let unwrapped = e.get("wrap") == Some(&Value::Bool(false));
                 let wrapper = match text {
                     None => String::new(),
-                    Some(t) if e.get("wrap") == Some(&Value::Bool(false)) => t,
+                    Some(t) if unwrapped => t,
                     Some(t) => hook_wrapper(&event, &s(e, "hook"), &decision, &t),
                 };
-                let mark = if e.get("wrap") == Some(&Value::Bool(false)) { Mark::Alone } else { Mark::Merges };
+                if let Some(Value::Object(r)) = e.get("request") {
+                    if e.get("sticky") == Some(&Value::Bool(true)) {
+                        for (k, v) in r.iter() {
+                            sticky.insert(k.clone(), v.clone());
+                        }
+                    } else {
+                        once = r.clone();
+                    }
+                }
                 if event == "session_start" {
                     // A context message (§5.4): the texts of one role and group are the parts of one message.
                     let (Some(message), "add_context") = (e.get("message"), decision.as_str()) else { continue };
                     let role = message.get_str("role").unwrap_or_default().to_owned();
+                    let lead = message.get("lead") == Some(&Value::Bool(true));
                     let text = s(e, "text");
+                    let hook = s(e, "hook");
                     match message.get_str("group") {
-                        None => pending.push(Message::Context { role, text, parts: None }),
+                        None => pending.push(Ctx { role, text, parts: None, group: None, lead, hooks: vec![hook] }),
                         Some(group) => {
                             if let Some(&i) = groups.get(&(role.clone(), group.to_owned())) {
-                                if let Message::Context { text: joined, parts: Some(parts), .. } = &mut pending[i] {
+                                let c = &mut pending[i];
+                                if let Some(parts) = &mut c.parts {
                                     parts.push(text);
-                                    *joined = parts.join("\n\n");
+                                    c.text = parts.join("\n\n");
                                 }
+                                c.hooks.push(hook);
                             } else {
                                 groups.insert((role.clone(), group.to_owned()), pending.len());
-                                pending.push(Message::Context { role, text: text.clone(), parts: Some(vec![text]) });
+                                pending.push(Ctx {
+                                    role,
+                                    text: text.clone(),
+                                    parts: Some(vec![text]),
+                                    group: Some(group.to_owned()),
+                                    lead,
+                                    hooks: vec![hook],
+                                });
                             }
                         }
                     }
@@ -444,15 +778,17 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                     // `shown: modified` puts the modified arguments and their text in later requests; `model` keeps
                     // (or puts back) the model's (§5.4).
                     let id = s(e, "call_id");
-                    if let (true, Some((at, _))) = (decision == "modify", &reply) {
-                        if let Item::Message(Message::Assistant { tool_calls, .. }, _) = &mut items[*at] {
-                            if let Some(c) = tool_calls.iter_mut().find(|c| c.call_id == id) {
-                                if e.get_str("shown") == Some("modified") {
-                                    c.args = e.get("args").cloned().unwrap_or(Value::Null);
-                                    c.args_text = e.get_str("args_text").map(str::to_owned);
-                                } else if let Some((args, text)) = model_args.get(&id) {
-                                    c.args = args.clone();
-                                    c.args_text = text.clone();
+                    if let (true, Some((seq, _))) = (decision == "modify", &reply) {
+                        if let Some(at) = index_of(&st.items, *seq) {
+                            if let Item::Message(Message::Assistant { tool_calls, .. }, _) = &mut st.items[at] {
+                                if let Some(c) = tool_calls.iter_mut().find(|c| c.call_id == id) {
+                                    if e.get_str("shown") == Some("modified") {
+                                        c.args = e.get("args").cloned().unwrap_or(Value::Null);
+                                        c.args_text = e.get_str("args_text").map(str::to_owned);
+                                    } else if let Some((args, text)) = model_args.get(&id) {
+                                        c.args = args.clone();
+                                        c.args_text = text.clone();
+                                    }
                                 }
                             }
                         }
@@ -460,41 +796,66 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                     continue;
                 }
                 if event == "post_response" {
-                    let Some((at, own)) = reply.clone() else { continue };
+                    let Some((seq, own_slots)) = reply.clone() else { continue };
+                    let Some(at) = index_of(&st.items, seq) else { continue };
                     if decision == "modify" {
                         // The listed calls, in that order, under their names; their tool messages likewise (§9.3).
+                        let listed: Vec<Value> = e.get("calls").and_then(Value::as_array).cloned().unwrap_or_default();
                         let mut next_own = Vec::new();
-                        if let Item::Message(Message::Assistant { tool_calls, .. }, _) = &mut items[at] {
+                        let mut new_items = Vec::new();
+                        if let Item::Message(Message::Assistant { tool_calls, text, .. }, flags) = &mut st.items[at] {
                             let old = std::mem::take(tool_calls);
-                            for m in e.get("calls").and_then(Value::as_array).into_iter().flatten() {
+                            for m in &listed {
                                 let id = m.get_str("call_id").unwrap_or_default();
                                 let tool = m.get_str("tool").unwrap_or_default().to_owned();
+                                let transient = m.get_str("transient").map(str::to_owned);
                                 if let Some(c) = old.iter().find(|c| c.call_id == id) {
                                     tool_calls.push(ToolCall { tool: tool.clone(), ..c.clone() });
                                 }
-                                if let Some(&i) = own.iter().find(|&&i| slots[i].call_id == id) {
-                                    slots[i].tool = tool;
+                                if let Some(&i) = own_slots.iter().find(|&&i| st.slots[i].call_id == id) {
+                                    st.slots[i].tool = tool;
                                     next_own.push(i);
+                                    new_items.push(Item::Slot(i, transient.clone()));
+                                }
+                                if let Some(t) = transient {
+                                    flags.transient_calls.push((id.to_owned(), t));
                                 }
                             }
+                            // A reply all of whose calls leave, leaves with them, when it has no text of its own.
+                            let kinds: Vec<Option<&str>> = listed.iter().map(|m| m.get_str("transient")).collect();
+                            if !kinds.is_empty()
+                                && kinds.iter().all(|k| k.is_some() && *k == kinds[0])
+                                && text.is_empty()
+                            {
+                                flags.transient = kinds[0].map(str::to_owned);
+                            }
                         }
-                        items.splice(at + 1..at + 1 + own.len(), next_own.iter().map(|&i| Item::Slot(i)));
-                        reply = Some((at, next_own));
+                        st.items.splice(at + 1..at + 1 + own_slots.len(), new_items);
+                        reply = Some((seq, next_own));
                     } else if decision == "retry" {
-                        let removed: Vec<Item> = items.drain(at..at + 1 + own.len()).collect();
+                        let removed: Vec<Item> = st.items.drain(at..at + 1 + own_slots.len()).collect();
                         if let Some(rc) = e.get("replace_context").and_then(Value::as_object) {
                             let wrapped = || {
                                 hook_wrapper(&event, &s(e, "hook"), "replace_context", rc.get_str("text").unwrap_or(""))
                             };
-                            items = apply(rc, &items, &slots, head.len(), &mut system, wrapped);
+                            st.apply(rc, &mut system, &mut from_entry, wrapped, answered.as_deref());
                         }
                         if e.get("keep_reply") == Some(&Value::Bool(true)) {
-                            items.extend(removed);
+                            let transient = e.get_str("transient").map(str::to_owned);
+                            st.items.extend(removed.into_iter().map(|it| match (it, &transient) {
+                                (Item::Message(m, f), Some(t)) => {
+                                    Item::Message(m, Flags { transient: Some(t.clone()), ..f })
+                                }
+                                (Item::Slot(i, _), Some(t)) => Item::Slot(i, Some(t.clone())),
+                                (it, None) => it,
+                            }));
                         }
                         if e.get("text").is_some() {
-                            let unwrapped = e.get("wrap") == Some(&Value::Bool(false));
-                            let mark = if unwrapped { Mark::Alone } else { Mark::Merges };
-                            items.push(Item::Message(Message::User { text: wrapper }, mark));
+                            st.items.push(if unwrapped {
+                                own(e, wrapper)
+                            } else {
+                                Item::Message(Message::User { text: wrapper }, Flags::default())
+                            });
                         }
                         reply = None;
                     }
@@ -502,18 +863,24 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                 }
                 let slot = e.get("call_id").and_then(Value::as_str).and_then(|id| slot_of.get(id)).copied();
                 if let Some(i) = slot {
-                    let slot = &mut slots[i];
                     match decision.as_str() {
-                        "modify" => slot.modifies.push(wrapper),
-                        "deny" => slot.denied = Some(wrapper),
-                        "replace" => slot.replaced = Some(wrapper),
-                        "add_context" => slot.contexts.push(wrapper),
+                        "modify" => st.slots[i].modifies.push(wrapper),
+                        "deny" => {
+                            st.slots[i].denied = Some(wrapper);
+                            st.slots[i].failed = true;
+                            st.finished(i);
+                        }
+                        "replace" => st.slots[i].replaced = Some(wrapper),
+                        "add_context" => st.slots[i].contexts.push(wrapper),
                         _ => {}
                     }
                 } else if event == "user_prompt" {
                     // A `replace` is in the `user` entry already.
                     match decision.as_str() {
-                        "add_context" => user_contexts.push((wrapper, mark)),
+                        "add_context" if unwrapped => user_contexts.push(own(e, wrapper)),
+                        "add_context" => {
+                            user_contexts.push(Item::Message(Message::User { text: wrapper }, Flags::default()))
+                        }
                         "deny" => user_contexts.clear(),
                         _ => {}
                     }
@@ -526,30 +893,121 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                 } else if event == "pre_request" && decision == "replace_context" {
                     // The newest `keep` messages stay as they were and the text replaces the ones before them; or the
                     // list.
-                    items = apply(e, &items, &slots, head.len(), &mut system, || wrapper);
+                    st.apply(e, &mut system, &mut from_entry, || wrapper, None);
+                } else if event == "pre_request" && decision == "rewrite" {
+                    let transient = e.get("transient") == Some(&Value::Bool(true));
+                    for r in e.get("results").and_then(Value::as_array).into_iter().flatten() {
+                        let id = r.get_str("call_id").unwrap_or_default().to_owned();
+                        let text = r.get_str("text").unwrap_or_default().to_owned();
+                        if transient {
+                            rewritten_once.insert(id, text);
+                        } else {
+                            rewritten_once.remove(&id);
+                            rewritten.insert(id, text);
+                        }
+                    }
                 } else if (event == "pre_request" || event == "stop")
                     && (decision == "add_context" || decision == "continue")
                 {
-                    items.push(Item::Message(Message::User { text: wrapper }, mark));
+                    st.items.push(if unwrapped {
+                        own(e, wrapper)
+                    } else {
+                        Item::Message(Message::User { text: wrapper }, Flags::default())
+                    });
                 }
             }
             _ => {}
         }
     }
 
-    let count = head.len();
-    let messages = head.into_iter().chain(messages_of(&items, &slots).into_iter().map(|(m, _)| m)).collect();
+    // The context messages in front, a refreshed one filled again (§2.1); then the conversation.
+    let hooks = harness.hooks();
+    for c in &mut st.head {
+        let texts: Vec<String> = c
+            .parts
+            .clone()
+            .unwrap_or_else(|| vec![c.text.clone()])
+            .into_iter()
+            .enumerate()
+            .map(|(i, text)| {
+                let hook = c.hooks.get(i).and_then(|id| hooks.iter().find(|h| &h.id == id));
+                match hook.filter(|h| h.refresh).and_then(|h| h.with.get_str("text")) {
+                    Some(t) => fill_from(t, &values).unwrap_or(text),
+                    None => text,
+                }
+            })
+            .collect();
+        if c.parts.is_some() {
+            c.text = texts.join("\n\n");
+            c.parts = Some(texts);
+        } else {
+            c.text = texts.into_iter().next().unwrap_or_default();
+        }
+    }
+    let (in_front, leading, taken) = st.front();
+    let count = in_front.len();
+    let mut items = if taken { leading } else { Vec::new() };
+    items.extend(st.items.iter().cloned());
+    let conversation = messages_of(&items, &st.slots);
+    let name = |n: &str| harness.shown_name(n);
+    let messages = in_front
+        .into_iter()
+        .chain(conversation)
+        .map(|(m, _)| match m {
+            Message::Assistant { text, tool_calls, reasoning, reasoning_opaque } => Message::Assistant {
+                text,
+                tool_calls: tool_calls.into_iter().map(|c| ToolCall { tool: name(&c.tool), ..c }).collect(),
+                reasoning,
+                reasoning_opaque,
+            },
+            Message::Tool { call_id, tool, text, ok } => {
+                let text = rewritten_once.get(&call_id).or_else(|| rewritten.get(&call_id)).cloned().unwrap_or(text);
+                Message::Tool { tool: name(&tool), call_id, text, ok }
+            }
+            other => other,
+        })
+        .collect();
+    let prompt = harness.prompt();
+    if from_entry && is_live(&harness.0, prompt) && system.starts_with(prompt) {
+        system = format!("{}{}", live(harness, prompt, &values), &system[prompt.len()..]);
+    }
+    let mut params = harness.0.get("request").and_then(Value::as_object).cloned().unwrap_or_default();
+    for (k, v) in sticky.iter().chain(once.iter()) {
+        params.insert(k.clone(), v.clone());
+    }
+    let only: Option<Vec<String>> = params
+        .get("tools")
+        .and_then(Value::as_array)
+        .map(|t| t.iter().filter_map(Value::as_str).map(str::to_owned).collect());
     let tools = harness
         .tools()
         .map(|declared| {
             declared
                 .iter()
+                .filter(|(name, t)| {
+                    let offered = match t.get("offered") {
+                        Some(Value::Bool(false)) => false,
+                        Some(Value::String(o)) => !live(harness, o, &values).is_empty(),
+                        _ => true,
+                    };
+                    offered && only.as_ref().is_none_or(|o| o.contains(name))
+                })
                 .map(|(name, t)| {
                     let (description, input) = shown_tool(name, t);
-                    ToolSpec { name: name.clone(), description, input }
+                    ToolSpec { name: name.clone(), description: live(harness, &description, &values), input }
                 })
                 .collect()
         })
         .unwrap_or_default();
-    (Request { system, tools, messages }, count)
+    params.remove("tools");
+    let params = (!params.is_empty()).then_some(params);
+    let mut front_groups: Vec<String> = Vec::new();
+    for c in &st.head {
+        if let Some(g) = &c.group {
+            if !front_groups.contains(g) {
+                front_groups.push(g.clone());
+            }
+        }
+    }
+    (Request { system, tools, messages, params }, count, front_groups)
 }

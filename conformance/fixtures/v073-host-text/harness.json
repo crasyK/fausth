@@ -1,0 +1,37 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "host-text",
+ "prompt": "Task: \"fix \\\"quotes\\\"\\nand lines\"",
+ "host_values": [
+  "TASK"
+ ],
+ "tools": {
+  "run": {
+   "description": "Run.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "n": {
+      "type": "integer"
+     }
+    }
+   }
+  }
+ },
+ "texts": {
+  "unknown_tool": "{\"error\":\"Unknown tool name: '{tool:json}'.{host}\"}",
+  "invalid_arguments": "{\"message\":\"{reasons:json}\",\"args\":\"{args:json}\"}",
+  "malformed_arguments": "{parse_error}"
+ },
+ "hooks": [
+  {
+   "id": "quoted",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "Quoted: \"${TASK:json}\"",
+    "wrap": false
+   }
+  }
+ ]
+}

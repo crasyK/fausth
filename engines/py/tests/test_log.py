@@ -35,4 +35,5 @@ def test_call_ids():
 
 def test_every_entry_type_appears():
     types = {a["type"] for a in VECTORS["appends"]}
-    assert types >= {"run_start", "system", "user", "assistant", "hook", "tool_result", "interrupt", "harness_changed", "run_end"}
+    assert types >= {"run_start", "system", "user", "assistant", "hook", "tool_result", "interrupt", "harness_changed", "run_end",
+                     "values", "attempt", "detached"}

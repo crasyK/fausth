@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"3305608265175a3dfcb87b6fec2b240769783ba2a98cd037ec09f7a57a58b52f","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"33821773a9979177f858b5351a3f9aff4c6475bd845b130f72dc7c803e73a9e9","seq":1,"type":"run_start"}
 {"seq":2,"text":"Play chess. Each user message is a new turn.","type":"system"}
 {"seq":3,"text":"Your move.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"square":"e2"},"call_id":"c4-0","tool":"board_piece"}],"type":"assistant"}

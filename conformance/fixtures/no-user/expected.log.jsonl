@@ -1,3 +1,3 @@
-{"depth":0,"harness_hash":"1bd6ebd089fd0f336ec5bb5ed713ae95896c36346e87e61a14284f470e97b73c","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"6d11093730a56f06d62ec958f3dea15617f9d556cbd30b2a6957f27ae7bdac16","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use echo.","type":"system"}
 {"reason":"stop","seq":3,"type":"run_end"}

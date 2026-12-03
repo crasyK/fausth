@@ -33,7 +33,7 @@ test("call ids", () => {
 
 test("every entry type appears in the vectors", () => {
   const types = new Set(vectors.appends.map((a) => a.type));
-  for (const t of ["run_start", "system", "user", "assistant", "hook", "tool_result", "interrupt", "harness_changed", "run_end"]) {
+  for (const t of ["run_start", "system", "user", "assistant", "hook", "tool_result", "interrupt", "harness_changed", "run_end", "values", "attempt", "detached"]) {
     assert.ok(types.has(t), t);
   }
 });

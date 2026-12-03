@@ -1,0 +1,13 @@
+{"id": "bad_retry", "ok": true, "result": {"decision": "retry", "sticky": true}}
+{"id": "cutter", "ok": true, "result": {"decision": "retry", "keep_reply": true, "text": "Continue.", "wrap": false, "request": {"max_tokens": 64000}, "sticky": true}}
+{"id": "bad_retry", "ok": true, "result": {"decision": "allow"}}
+{"id": "cutter", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad_stop", "ok": true, "result": {"decision": "continue", "text": "x", "request": {"max_tokens": -1}}}
+{"id": "nudge", "ok": true, "result": {"decision": "continue", "text": "Call a tool.", "wrap": false, "request": {"tool_choice": "required", "tools": ["a"]}}}
+{"id": "bad_retry", "ok": true, "result": {"decision": "allow"}}
+{"id": "cutter", "ok": true, "result": {"decision": "allow"}}
+{"id": "a", "ok": true, "result": "a ran"}
+{"id": "bad_retry", "ok": true, "result": {"decision": "allow"}}
+{"id": "cutter", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad_stop", "ok": true, "result": {"decision": "continue", "text": "x", "request": {"tools": ["zz"]}}}
+{"id": "nudge", "ok": true, "result": {"decision": "allow"}}

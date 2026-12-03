@@ -55,7 +55,7 @@ pub fn to_chat(request: &Request, model: &str, extra: &Map, replay: ReasoningRep
                 m.insert("role", s("user"));
                 m.insert("content", s(text));
             }
-            // A context message (§9): `developer` as `system`, and its text (the parts joined).
+            // A system, developer or user message of parts (§9): `developer` as `system`, and its text (the parts joined).
             Message::Context { role, text, .. } => {
                 m.insert("role", s(if role == "user" { "user" } else { "system" }));
                 m.insert("content", s(text));
@@ -113,6 +113,10 @@ pub fn to_chat(request: &Request, model: &str, extra: &Map, replay: ReasoningRep
             })
             .collect();
         body.insert("tools", Value::Array(tools));
+    }
+    // The request parameters (§9.5) under Chat Completions' names; the host's own extras come after.
+    for (k, v) in request.params.iter().flat_map(Map::iter) {
+        body.insert(k.clone(), v.clone());
     }
     for (k, v) in extra.iter() {
         body.insert(k.clone(), v.clone());

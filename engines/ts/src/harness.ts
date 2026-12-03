@@ -3,15 +3,34 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { parseDocument } from "yaml";
 import schema07 from "../../../schema/harness.v0.7.json" with { type: "json" };
 import { compileSchema } from "./schema.js";
-import { canonical, hash, type ArgumentForm, type Json } from "./values.js";
+import { canonical, hash, jsonEscaped, type ArgumentForm, type Json } from "./values.js";
 
 export type Event =
   | "session_start" | "user_prompt" | "pre_request" | "post_response" | "pre_check" | "pre_tool" | "post_tool"
   | "stop" | "interrupt";
 export type Schema = { [key: string]: Json };
 
-export interface Tool { description?: string; input?: Schema; output?: Schema }
-export interface Handler { description?: string; input?: Schema }
+/** How a tool's arguments are checked before it runs (§8): against its input schema, only for the required members,
+ * or not at all. */
+export type ArgumentCheck = "schema" | "required" | "none";
+export interface Tool {
+  description?: string;
+  input?: Schema;
+  output?: Schema;
+  check_arguments?: ArgumentCheck;
+  /** Other names a call may use for this tool (§8.3). */
+  aliases?: string[];
+  /** Whether a request offers the tool (§9): `false`, or a string, offered when it isn't "" (§2.1). */
+  offered?: boolean | string;
+  detach?: boolean;
+  deliver?: Deliver;
+}
+/** How a detached run's result reaches the run that launched it (§13.2). */
+export type Deliver = "next_turn" | "pending";
+export interface Handler { description?: string; input?: Schema; detach?: boolean; deliver?: Deliver }
+/** Request parameters (§9.5). */
+export interface RequestParams { max_tokens?: number; reasoning_effort?: string; tool_choice?: string; tools?: string[] }
+export type HostValue = string | { name: string; refresh?: "request" };
 export interface Hook {
   id: string;
   on: Event;
@@ -19,6 +38,8 @@ export interface Hook {
   run: string;
   with?: { [key: string]: Json };
   on_failure?: "end" | "skip";
+  /** On a `session_start` `core_context` with `message`: its text filled again before every request (§2.1). */
+  refresh?: "request";
 }
 export interface Limits {
   max_steps?: number;
@@ -26,6 +47,7 @@ export interface Limits {
   max_depth?: number;
   max_continues?: number;
   max_hook_text?: number;
+  max_context_text?: number;
   timeout_ms?: number;
 }
 export type TextName = "unknown_tool" | "invalid_arguments" | "malformed_arguments" | "tool_error";
@@ -41,26 +63,55 @@ export interface Harness {
   /** How a call's arguments go back to the model (§9.4); `model_order` when absent. */
   argument_text?: ArgumentForm;
   /** The host values the file uses beyond the standard ones (§2.1). */
-  host_values?: string[];
+  host_values?: HostValue[];
+  check_arguments?: ArgumentCheck;
+  name_match?: "exact" | "normalized";
+  name_shown?: "model" | "resolved";
+  tool_concurrency?: "sequential" | "parallel";
+  request?: RequestParams;
 }
 
-/** The only spec value this engine runs: a 0.7.2 engine runs only `harness/0.7.2` files (spec, Versions). */
-export const SPEC = "harness/0.7.2";
+/** The only spec value this engine runs: a 0.7.3 engine runs only `harness/0.7.3` files (spec, Versions). */
+export const SPEC = "harness/0.7.3";
 
 /** The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3). */
 export const TEXTS: Record<TextName, { placeholders: string[]; default?: string }> = {
-  unknown_tool: { placeholders: ["tool", "args", "args_indented"], default: "invalid arguments: unknown tool" },
+  unknown_tool: { placeholders: ["tool", "args", "args_indented", "host"], default: "invalid arguments: unknown tool" },
   invalid_arguments: { placeholders: ["tool", "args", "args_indented", "reasons"], default: "invalid arguments: {reasons}" },
   malformed_arguments: {
     placeholders: ["tool", "text", "parse_error"], default: "invalid arguments: the arguments must be a JSON object",
   },
   tool_error: { placeholders: ["error"] },
 };
-const PLACEHOLDER = /\{([a-z_]+)\}/g;
+const PLACEHOLDER = /\{([a-z_]+)(:json)?\}/g;
 
-/** A text of `texts` (or its default) with its placeholders filled in (§8.2); values are not escaped. */
+/** A text of `texts` (or its default) with its placeholders filled in (§8.2); values are not escaped, except in the
+ * form `{name:json}`, which writes the value as inside a JSON string. */
 export function fill(template: string, values: Record<string, string>): string {
-  return template.replace(PLACEHOLDER, (whole, name: string) => (Object.hasOwn(values, name) ? values[name]! : whole));
+  return template.replace(PLACEHOLDER, (whole, name: string, json: string | undefined) => {
+    if (!Object.hasOwn(values, name)) return whole;
+    return json ? jsonEscaped(values[name]!) : values[name]!;
+  });
+}
+
+/** A name for comparison under `name_match: normalized` (§8.3): ASCII letters in lower case, `_` left out. */
+export function normalizedName(name: string): string {
+  return name.replace(/[A-Z]/g, (c) => c.toLowerCase()).replaceAll("_", "");
+}
+
+/** The declared tool a call's name resolves to (§8.3): the id itself, else a tool with that alias, else (with
+ * `name_match: normalized`) the first tool in member order whose id or an alias normalizes alike; undefined if none. */
+export function resolveTool(h: Harness, name: string): string | undefined {
+  const tools = h.tools ?? {};
+  if (Object.hasOwn(tools, name)) return name;
+  for (const [id, t] of Object.entries(tools)) if ((t.aliases ?? []).includes(name)) return id;
+  if (h.name_match === "normalized") {
+    const n = normalizedName(name);
+    for (const [id, t] of Object.entries(tools)) {
+      if ([id, ...(t.aliases ?? [])].some((x) => normalizedName(x) === n)) return id;
+    }
+  }
+  return undefined;
 }
 
 /** The ids of `tools` in the order the model is offered them (§9): member order (§1), which `Object.keys` gives. */
@@ -75,13 +126,31 @@ export function harnessHash(h: Harness): Promise<string> {
 
 /** The standard host values (§2.1); a file declares any other name it uses in `host_values`. */
 export const STANDARD_VALUES = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER"] as const;
-const BLOCK = /\n\n\$\{if ([A-Z][A-Z0-9_]*)\}\n([\s\S]*?)\n\$\{end\}(?=\n\n|$)/g;
-const LINE_IF = /^\$\{if ([A-Z][A-Z0-9_]*)\}$/;
+const BLOCK = /\n\n\$\{if (!?)([A-Z][A-Z0-9_]*)\}\n([\s\S]*?)\n\$\{end\}(?=\n\n|$)/g;
+const LINE_IF = /^\$\{if (!?)([A-Z][A-Z0-9_]*)\}$/;
 const SLOT = /\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|$)/g;
-const TOKEN = /\$\$\{|\$\{([A-Z][A-Z0-9_]*)\}|\$\{(?:if |end\})/g;
+const TOKEN = /\$\$\{|\$\{([A-Z][A-Z0-9_]*)(:json)?\}|\$\{(?:if |end\}|else\})/g;
+const ELSE = "${else}";
 
-/** Line blocks (§2.1 step 2): a line `${if NAME}`, the lines after it up to the next line `${end}`, and that line;
- * the marker lines go when the value isn't "", all of the block's lines when it is. */
+/** Whether a block's condition holds: the value isn't "" (`${if NAME}`), or is (`${if !NAME}`). */
+const holds = (not: string, value: string) => (value !== "") !== (not === "!");
+
+/** The index of a block's `${else}` line among `lines`, skipping the line blocks inside it (a paragraph block's body
+ * may hold line blocks with an `${else}` of their own), or -1. */
+function elseLine(lines: string[]): number {
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i] === ELSE) return i;
+    if (LINE_IF.test(lines[i]!)) {
+      const end = lines.indexOf("${end}", i + 1);
+      if (end >= 0) i = end;
+    }
+  }
+  return -1;
+}
+
+/** Line blocks (§2.1 step 2): a line `${if NAME}` (or `${if !NAME}`), the lines after it up to the next line `${end}`,
+ * and that line; an `${else}` line among them splits them in two. The marker lines go; the lines before `${else}` stay
+ * when the condition holds, the lines after it when it doesn't. */
 function lineBlocks(text: string, value: (name: string) => string): string {
   const lines = text.split("\n");
   const out: string[] = [];
@@ -92,7 +161,10 @@ function lineBlocks(text: string, value: (name: string) => string): string {
       out.push(lines[i]!);
       continue;
     }
-    if (value(m[1]!) !== "") out.push(...lines.slice(i + 1, end));
+    const body = lines.slice(i + 1, end);
+    const e = body.indexOf(ELSE);
+    const [yes, no] = e < 0 ? [body, []] : [body.slice(0, e), body.slice(e + 1)];
+    out.push(...(holds(m[1]!, value(m[2]!)) ? yes : no));
     i = end;
   }
   return out.join("\n");
@@ -100,20 +172,88 @@ function lineBlocks(text: string, value: (name: string) => string): string {
 
 /** One text filled by the four steps of §2.1. `value` gives a name's value or throws. */
 export function fillText(text: string, value: (name: string) => string): string {
-  const blocks = text.replace(BLOCK, (_, name: string, body: string) => (value(name) !== "" ? `\n\n${body}` : ""));
+  const blocks = text.replace(BLOCK, (_, not: string, name: string, body: string) => {
+    const lines = body.split("\n");
+    const e = elseLine(lines);
+    const [yes, no] = e < 0 ? [body, null] : [lines.slice(0, e).join("\n"), lines.slice(e + 1).join("\n")];
+    const kept = holds(not, value(name)) ? yes : no;
+    return kept === null ? "" : `\n\n${kept}`;
+  });
   const lines = lineBlocks(blocks, value);
   const slots = lines.replace(SLOT, (whole, name: string) => (value(name) !== "" ? whole : ""));
-  return slots.replace(TOKEN, (whole, name: string | undefined) => {
+  return slots.replace(TOKEN, (whole, name: string | undefined, json: string | undefined) => {
     if (whole === "$${") return "${";
-    if (name === undefined) throw new Error("${if …} or ${end} outside a block");
-    return value(name);
+    if (name === undefined) throw new Error("${if …}, ${else} or ${end} outside a block");
+    return json ? jsonEscaped(value(name)) : value(name);
+  });
+}
+
+/** The names a text uses (§2.1): in placeholders and block markers. */
+export function namesIn(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const m of text.matchAll(/\$\{(?:if !?)?([A-Z][A-Z0-9_]*)(?::json)?\}/g)) {
+    if (m.index > 0 && text[m.index - 1] === "$" && (m.index < 2 || text[m.index - 2] !== "$")) continue;
+    names.add(m[1]!);
+  }
+  return names;
+}
+
+/** The names a file declares in `host_values` (§2.1): a name, or `{name, refresh}`. */
+function declaredNames(harness: Harness): { name: string; refresh: boolean }[] {
+  const items = Array.isArray(harness.host_values) ? harness.host_values : [];
+  return items.flatMap((n) => {
+    if (typeof n === "string") return [{ name: n, refresh: false }];
+    if (n && typeof n === "object" && typeof n.name === "string") return [{ name: n.name, refresh: n.refresh === "request" }];
+    return [];
   });
 }
 
 /** The names a harness may use (§2.1): the standard ones and those it declares. */
 function knownNames(harness: Harness): Set<string> {
-  const declared = Array.isArray(harness.host_values) ? harness.host_values.filter((n) => typeof n === "string") : [];
-  return new Set<string>([...STANDARD_VALUES, ...declared]);
+  return new Set<string>([...STANDARD_VALUES, ...declaredNames(harness).map((d) => d.name)]);
+}
+
+/** The declared names whose values the host gives again before every request (`refresh: request`, §2.1). */
+export function refreshNames(harness: Harness): Set<string> {
+  return new Set(declaredNames(harness).filter((d) => d.refresh).map((d) => d.name));
+}
+
+/** Whether a text uses a refreshed name: a live text, filled before every request instead of at load (§2.1). */
+export function isLive(harness: Harness, text: string): boolean {
+  const refresh = refreshNames(harness);
+  return [...namesIn(text)].some((n) => refresh.has(n));
+}
+
+/** The live texts of a harness (§2.1): `prompt`, tools' `description` and `offered` strings that use a refreshed
+ * name, and the `with.text` of `session_start` hooks with `refresh: request`. */
+export function liveTexts(harness: Harness): string[] {
+  const texts: string[] = [];
+  if (refreshNames(harness).size === 0) return texts;
+  if (typeof harness.prompt === "string" && isLive(harness, harness.prompt)) texts.push(harness.prompt);
+  for (const t of Object.values(harness.tools ?? {})) {
+    if (typeof t.description === "string" && isLive(harness, t.description)) texts.push(t.description);
+    if (typeof t.offered === "string" && isLive(harness, t.offered)) texts.push(t.offered);
+  }
+  for (const hook of harness.hooks ?? []) {
+    if (hook.refresh === "request" && typeof hook.with?.text === "string") texts.push(hook.with.text);
+  }
+  return texts;
+}
+
+/** The names whose values a run with live texts logs (§2.1, §7 `values`): every name its live texts use. */
+export function liveNames(harness: Harness): string[] {
+  const names = new Set<string>();
+  for (const text of liveTexts(harness)) for (const n of namesIn(text)) names.add(n);
+  return [...names].sort();
+}
+
+/** A text filled with a map of values, a missing name or a value that isn't a string throwing (§2.1). */
+export function fillFrom(text: string, values: Record<string, unknown>): string {
+  return fillText(text, (name) => {
+    const v = values[name];
+    if (!Object.hasOwn(values, name) || typeof v !== "string") throw new Error(`no value for \${${name}}`);
+    return v;
+  });
 }
 
 /** A name's value from a host's map (§2.1), or a thrown load error. */
@@ -139,24 +279,31 @@ export function fillWith(harness: Harness, w: { [k: string]: Json }, values: Rec
   return Object.fromEntries(Object.entries(w).map(([k, v]) => [k, typeof v === "string" ? fillText(v, value) : v]));
 }
 
-/** The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Throws for a load
- * error: a name neither standard nor declared, a name without a value, a value that isn't a string, or `${if …}` /
- * `${end}` outside a block, in those texts or in hooks' `with` strings, which are checked here and filled when the
- * hook fires (`fillWith`). The harness itself is checked by `harnessErrors`, not here. */
+/** The harness with its host values filled in (§2.1): `prompt` and every tool's `description` and `offered` string.
+ * A live text (one that uses a refreshed name) stays as written and is filled before every request. Throws for a load
+ * error: a name neither standard nor declared, a name without a value, a value that isn't a string, or `${if …}`,
+ * `${else}` / `${end}` outside a block, in those texts or in hooks' `with` strings, which are checked here and filled
+ * when the hook fires (`fillWith`). The harness itself is checked by `harnessErrors`, not here. */
 export function fillHostValues(harness: Harness, values: Record<string, unknown>): Harness {
   const value = valueOf(knownNames(harness), values);
+  const check = (text: string) => fillText(text, value);
+  const fill = (text: string) => (isLive(harness, text) ? (check(text), text) : fillText(text, value));
   for (const hook of Array.isArray(harness.hooks) ? harness.hooks : []) {
     const w = hook && typeof hook === "object" ? hook.with : undefined;
     if (w && typeof w === "object" && !Array.isArray(w)) {
-      for (const v of Object.values(w)) if (typeof v === "string") fillText(v, value);
+      for (const v of Object.values(w)) if (typeof v === "string") check(v);
     }
   }
   const out: Harness = { ...harness };
-  if (typeof out.prompt === "string") out.prompt = fillText(out.prompt, value);
+  if (typeof out.prompt === "string") out.prompt = fill(out.prompt);
   if (out.tools && typeof out.tools === "object") {
-    out.tools = Object.fromEntries(Object.entries(out.tools).map(([id, t]) => [
-      id, t && typeof t === "object" && typeof t.description === "string" ? { ...t, description: fillText(t.description, value) } : t,
-    ]));
+    out.tools = Object.fromEntries(Object.entries(out.tools).map(([id, t]) => {
+      if (!t || typeof t !== "object") return [id, t];
+      const filled: Tool = { ...t };
+      if (typeof t.description === "string") filled.description = fill(t.description);
+      if (typeof t.offered === "string") filled.offered = fill(t.offered);
+      return [id, filled];
+    }));
   }
   return out;
 }
@@ -268,6 +415,21 @@ export function harnessErrors(value: unknown): string[] {
         errors.push(`hook ${hook.id}: with.${member}: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
+  }
+  // Names a call may use (§8.3): the ids and aliases, none twice; a request's `tools` names declared tools.
+  const names = new Set(Object.keys(tools));
+  for (const [id, t] of Object.entries(tools)) {
+    for (const alias of t.aliases ?? []) {
+      if (names.has(alias)) errors.push(`tools.${id}.aliases: ${alias} names another tool or alias`);
+      names.add(alias);
+    }
+  }
+  for (const id of h.request?.tools ?? []) if (!Object.hasOwn(tools, id)) errors.push(`request.tools: ${id} is not a declared tool`);
+  const declared = new Set<string>();
+  for (const v of h.host_values ?? []) {
+    const name = typeof v === "string" ? v : v.name;
+    if (declared.has(name)) errors.push(`host_values: ${name} is declared twice`);
+    declared.add(name);
   }
   for (const [name, template] of Object.entries(h.texts ?? {})) {
     const allowed = TEXTS[name as TextName].placeholders;

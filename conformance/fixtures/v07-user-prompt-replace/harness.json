@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7.2",
+  "spec": "harness/0.7.3",
   "name": "v07-user-prompt-replace",
   "prompt": "You are a helpful assistant that can interact with a computer.",
   "handlers": {

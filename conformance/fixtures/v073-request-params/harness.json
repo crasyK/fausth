@@ -1,0 +1,59 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "request-params",
+ "prompt": "P.",
+ "request": {
+  "max_tokens": 1000,
+  "reasoning_effort": "high"
+ },
+ "tools": {
+  "a": {
+   "description": "A.",
+   "input": {
+    "type": "object"
+   }
+  },
+  "b": {
+   "description": "B.",
+   "input": {
+    "type": "object"
+   }
+  },
+  "c": {
+   "description": "C.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "bad_retry": {},
+  "cutter": {},
+  "bad_stop": {},
+  "nudge": {}
+ },
+ "hooks": [
+  {
+   "id": "bad-retry",
+   "on": "post_response",
+   "run": "bad_retry",
+   "on_failure": "skip"
+  },
+  {
+   "id": "cutter",
+   "on": "post_response",
+   "run": "cutter"
+  },
+  {
+   "id": "bad-stop",
+   "on": "stop",
+   "run": "bad_stop",
+   "on_failure": "skip"
+  },
+  {
+   "id": "nudge",
+   "on": "stop",
+   "run": "nudge"
+  }
+ ]
+}

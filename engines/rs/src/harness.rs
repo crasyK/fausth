@@ -5,17 +5,17 @@
 //! accessors read its parts.
 
 use crate::schema::{compile_schema, structure};
-use crate::value::{canonical, hash, parse_json, ArgumentForm, Map, Value};
+use crate::value::{canonical, hash, json_escaped, parse_json, ArgumentForm, Map, Value};
 use std::sync::OnceLock;
 
 pub use crate::yaml::read_harness;
 
-/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.2` files (spec, Versions).
-pub const SPEC: &str = "harness/0.7.2";
+/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.3` files (spec, Versions).
+pub const SPEC: &str = "harness/0.7.3";
 
 /// The engine's texts (§8.2): each one's name, placeholders and default (`tool_error` has none: §9.3).
 pub const TEXTS: [(&str, &[&str], Option<&str>); 4] = [
-    ("unknown_tool", &["tool", "args", "args_indented"], Some("invalid arguments: unknown tool")),
+    ("unknown_tool", &["tool", "args", "args_indented", "host"], Some("invalid arguments: unknown tool")),
     ("invalid_arguments", &["tool", "args", "args_indented", "reasons"], Some("invalid arguments: {reasons}")),
     (
         "malformed_arguments",
@@ -25,8 +25,9 @@ pub const TEXTS: [(&str, &[&str], Option<&str>); 4] = [
     ("tool_error", &["error"], None),
 ];
 
-/// The `{name}` placeholders of a template (§8.2), in order, with their byte ranges.
-fn placeholders(template: &str) -> Vec<(std::ops::Range<usize>, &str)> {
+/// The `{name}` and `{name:json}` placeholders of a template (§8.2), in order, with their byte ranges and whether
+/// they are of the `:json` form.
+fn placeholders(template: &str) -> Vec<(std::ops::Range<usize>, &str, bool)> {
     let bytes = template.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -36,9 +37,11 @@ fn placeholders(template: &str) -> Vec<(std::ops::Range<usize>, &str)> {
             while j < bytes.len() && (bytes[j].is_ascii_lowercase() || bytes[j] == b'_') {
                 j += 1;
             }
-            if j > i + 1 && j < bytes.len() && bytes[j] == b'}' {
-                out.push((i..j + 1, &template[i + 1..j]));
-                i = j + 1;
+            let json = template[j..].starts_with(":json}");
+            if j > i + 1 && (json || (j < bytes.len() && bytes[j] == b'}')) {
+                let end = if json { j + ":json}".len() } else { j + 1 };
+                out.push((i..end, &template[i + 1..j], json));
+                i = end;
                 continue;
             }
         }
@@ -47,20 +50,30 @@ fn placeholders(template: &str) -> Vec<(std::ops::Range<usize>, &str)> {
     out
 }
 
-/// A text of `texts` (or its default) with its placeholders filled in (§8.2); values are not escaped and not read
-/// again, and a `{name}` without a value stays as written.
+/// A text of `texts` (or its default) with its placeholders filled in (§8.2); values are not escaped, except in the
+/// form `{name:json}`, which writes the value as inside a JSON string, and not read again; a placeholder without a
+/// value stays as written.
 pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut at = 0;
-    for (range, name) in placeholders(template) {
+    for (range, name, json) in placeholders(template) {
         if let Some((_, v)) = values.iter().find(|(k, _)| *k == name) {
             out.push_str(&template[at..range.start]);
-            out.push_str(v);
+            if json {
+                out.push_str(&json_escaped(v));
+            } else {
+                out.push_str(v);
+            }
             at = range.end;
         }
     }
     out.push_str(&template[at..]);
     out
+}
+
+/// A name for comparison under `name_match: normalized` (§8.3): ASCII letters in lower case, `_` left out.
+pub fn normalized_name(name: &str) -> String {
+    name.chars().filter(|c| *c != '_').map(|c| c.to_ascii_lowercase()).collect()
 }
 
 pub const BUILT_INS: [&str; 5] = ["core_called_since", "core_last_result", "core_count", "core_deny", "core_context"];
@@ -152,6 +165,8 @@ pub struct Hook {
     /// `with`, `{}` when the hook has none.
     pub with: Value,
     pub skip_on_failure: bool,
+    /// `refresh: request` (§2.1): a `session_start` context message filled again before every request.
+    pub refresh: bool,
 }
 
 /// A harness: the resolved harness document (§2), checked or not.
@@ -219,6 +234,7 @@ impl Harness {
                 run: h.get_str("run").unwrap_or_default().to_owned(),
                 with: h.get("with").cloned().unwrap_or(Value::Object(Map::new())),
                 skip_on_failure: h.get_str("on_failure") == Some("skip"),
+                refresh: h.get_str("refresh") == Some("request"),
             })
             .collect()
     }
@@ -238,8 +254,54 @@ impl Harness {
         match self.0.get_str("argument_text") {
             Some("sorted_ascii") => ArgumentForm::SortedAscii,
             Some("as_sent") => ArgumentForm::AsSent,
+            Some("python_dumps") => ArgumentForm::PythonDumps,
             _ => ArgumentForm::ModelOrder,
         }
+    }
+
+    /// A top-level member that is a string, such as `name_shown` or `tool_concurrency`.
+    pub fn option(&self, name: &str) -> Option<&str> {
+        self.0.get_str(name)
+    }
+
+    /// The declared tool a call's name resolves to (§8.3): the id itself, else a tool with that alias, else (with
+    /// `name_match: normalized`) the first tool in member order whose id or an alias normalizes alike.
+    pub fn resolve_tool(&self, name: &str) -> Option<String> {
+        let tools = self.tools()?;
+        if tools.contains_key(name) {
+            return Some(name.to_owned());
+        }
+        let aliases = |t: &Value| -> Vec<String> {
+            t.get("aliases")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        };
+        for (id, t) in tools.iter() {
+            if aliases(t).iter().any(|a| a == name) {
+                return Some(id.clone());
+            }
+        }
+        if self.option("name_match") == Some("normalized") {
+            let n = normalized_name(name);
+            for (id, t) in tools.iter() {
+                if std::iter::once(id.clone()).chain(aliases(t)).any(|x| normalized_name(&x) == n) {
+                    return Some(id.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// The name a call shows (§8.3): the model's, or with `name_shown: resolved` (the default) the tool it resolves to.
+    pub fn shown_name(&self, name: &str) -> String {
+        if self.option("name_shown") == Some("model") {
+            return name.to_owned();
+        }
+        self.resolve_tool(name).unwrap_or_else(|| name.to_owned())
     }
 
     /// `harness_hash` (§2): the hash of the resolved harness with its tool order.
@@ -354,8 +416,9 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
 /// The standard host values (§2.1); a file declares any other name it uses in `host_values`.
 pub const STANDARD_VALUES: [&str; 8] = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER"];
 
-/// `${NAME}` at byte `i` of `text` (which starts there with `${`): the name and the end of the placeholder.
-fn placeholder_at(text: &str, i: usize) -> Option<(&str, usize)> {
+/// `${NAME}` or `${NAME:json}` at byte `i` of `text` (which starts there with `${`): the name, the end of the
+/// placeholder and whether it is of the `:json` form.
+fn placeholder_at(text: &str, i: usize) -> Option<(&str, usize, bool)> {
     let rest = text.get(i + 2..)?;
     let bytes = rest.as_bytes();
     if !bytes.first().is_some_and(u8::is_ascii_uppercase) {
@@ -365,7 +428,10 @@ fn placeholder_at(text: &str, i: usize) -> Option<(&str, usize)> {
     while j < bytes.len() && (bytes[j].is_ascii_uppercase() || bytes[j].is_ascii_digit() || bytes[j] == b'_') {
         j += 1;
     }
-    (bytes.get(j) == Some(&b'}')).then(|| (&rest[..j], i + 2 + j + 1))
+    if rest[j..].starts_with(":json}") {
+        return Some((&rest[..j], i + 2 + j + ":json}".len(), true));
+    }
+    (bytes.get(j) == Some(&b'}')).then(|| (&rest[..j], i + 2 + j + 1, false))
 }
 
 /// Whether a paragraph ends at byte `i`: the text ends there, or a blank line follows.
@@ -373,25 +439,60 @@ fn paragraph_ends(text: &str, i: usize) -> bool {
     i == text.len() || text[i..].starts_with("\n\n")
 }
 
-/// Line blocks (§2.1 step 2): a line `${if NAME}`, the lines after it up to the next line `${end}`, and that line;
-/// the marker lines go when the value isn't "", all of the block's lines when it is.
+/// A line `${if NAME}` or `${if !NAME}`: the name and whether it is negated.
+fn line_if(line: &str) -> Option<(&str, bool)> {
+    let rest = line.strip_prefix("${if ")?.strip_suffix('}')?;
+    let (name, negated) = match rest.strip_prefix('!') {
+        Some(n) => (n, true),
+        None => (rest, false),
+    };
+    let b = name.as_bytes();
+    (b.first().is_some_and(u8::is_ascii_uppercase)
+        && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_'))
+    .then_some((name, negated))
+}
+
+/// Whether a block's condition holds: the value isn't "" (`${if NAME}`), or is (`${if !NAME}`).
+fn holds(negated: bool, value: &str) -> bool {
+    value.is_empty() == negated
+}
+
+/// The index of a block's `${else}` line among `lines`, skipping the line blocks inside it, or `None`.
+fn else_line(lines: &[&str]) -> Option<usize> {
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i] == "${else}" {
+            return Some(i);
+        }
+        if line_if(lines[i]).is_some() {
+            if let Some(k) = lines[i + 1..].iter().position(|l| *l == "${end}") {
+                i += 1 + k;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Line blocks (§2.1 step 2): a line `${if NAME}` (or `${if !NAME}`), the lines after it up to the next line
+/// `${end}`, and that line; an `${else}` line among them splits them in two. The marker lines go; the lines before
+/// `${else}` stay when the condition holds, the lines after it when it doesn't.
 fn line_blocks(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        let name = line.strip_prefix("${if ").and_then(|r| r.strip_suffix('}')).filter(|n| {
-            let b = n.as_bytes();
-            b.first().is_some_and(u8::is_ascii_uppercase)
-                && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_')
-        });
-        let end = name.and_then(|_| lines[i + 1..].iter().position(|l| *l == "${end}").map(|k| i + 1 + k));
-        match (name, end) {
-            (Some(name), Some(end)) => {
-                if !value(name)?.is_empty() {
-                    out.extend(&lines[i + 1..end]);
-                }
+        let cond = line_if(line);
+        let end = cond.and_then(|_| lines[i + 1..].iter().position(|l| *l == "${end}").map(|k| i + 1 + k));
+        match (cond, end) {
+            (Some((name, negated)), Some(end)) => {
+                let body = &lines[i + 1..end];
+                let (yes, no): (&[&str], &[&str]) = match body.iter().position(|l| *l == "${else}") {
+                    Some(e) => (&body[..e], &body[e + 1..]),
+                    None => (body, &[]),
+                };
+                out.extend(if holds(negated, &value(name)?) { yes } else { no });
                 i = end + 1;
             }
             _ => {
@@ -405,12 +506,17 @@ fn line_blocks(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Re
 
 /// One text filled in the four steps of §2.1. `value` gives a name's value or an error.
 pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> Result<String, String> {
-    // 1. Blocks: `\n\n${if NAME}\n` body `\n${end}` at the end of a paragraph, the shortest body.
+    // 1. Blocks: `\n\n${if NAME}\n` (or `${if !NAME}`) body `\n${end}` at the end of a paragraph, the shortest body;
+    // an `${else}` line in the body (not one of its line blocks') splits it in two.
     let mut out = String::new();
     let (mut copied, mut i) = (0, 0);
     while let Some(off) = text[i..].find("\n\n${if ") {
         let start = i + off;
-        let name_at = start + "\n\n${if ".len();
+        let mut name_at = start + "\n\n${if ".len();
+        let negated = text[name_at..].starts_with('!');
+        if negated {
+            name_at += 1;
+        }
         let name_len = text[name_at..]
             .bytes()
             .enumerate()
@@ -442,9 +548,16 @@ pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> 
             continue;
         };
         out.push_str(&text[copied..start]);
-        if !value(&text[name_at..name_at + name_len])?.is_empty() {
+        let body = &text[body_at..j];
+        let lines: Vec<&str> = body.split('\n').collect();
+        let (yes, no) = match else_line(&lines) {
+            Some(e) => (lines[..e].join("\n"), Some(lines[e + 1..].join("\n"))),
+            None => (body.to_owned(), None),
+        };
+        let kept = if holds(negated, &value(&text[name_at..name_at + name_len])?) { Some(yes) } else { no };
+        if let Some(kept) = kept {
             out.push_str("\n\n");
-            out.push_str(&text[body_at..j]);
+            out.push_str(&kept);
         }
         copied = j + "\n${end}".len();
         i = copied;
@@ -459,7 +572,7 @@ pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> 
     while let Some(off) = text[i..].find("\n\n${") {
         let start = i + off;
         match placeholder_at(&text, start + 2) {
-            Some((name, end)) if paragraph_ends(&text, end) => {
+            Some((name, end, false)) if paragraph_ends(&text, end) => {
                 if value(name)?.is_empty() {
                     out.push_str(&text[copied..start]);
                     copied = end;
@@ -482,13 +595,14 @@ pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> 
             continue;
         }
         if rest.starts_with("${") {
-            if let Some((name, end)) = placeholder_at(&text, i) {
-                out.push_str(&value(name)?);
+            if let Some((name, end, json)) = placeholder_at(&text, i) {
+                let v = value(name)?;
+                out.push_str(&if json { json_escaped(&v) } else { v });
                 i = end;
                 continue;
             }
-            if rest.starts_with("${if ") || rest.starts_with("${end}") {
-                return Err("${if …} or ${end} outside a block".into());
+            if rest.starts_with("${if ") || rest.starts_with("${end}") || rest.starts_with("${else}") {
+                return Err("${if …}, ${else} or ${end} outside a block".into());
             }
         }
         let c = rest.chars().next().expect("a character");
@@ -498,10 +612,119 @@ pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> 
     Ok(out)
 }
 
+/// The names a text uses (§2.1): in placeholders and block markers.
+pub fn names_in(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let b = text.as_bytes();
+    let mut i = 0;
+    while let Some(off) = text[i..].find("${") {
+        let at = i + off;
+        i = at + 2;
+        if at > 0 && b[at - 1] == b'$' && (at < 2 || b[at - 2] != b'$') {
+            continue;
+        }
+        let mut k = at + 2;
+        if text[k..].starts_with("if ") {
+            k += 3;
+            if text[k..].starts_with('!') {
+                k += 1;
+            }
+        }
+        let n = text[k..].bytes().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_').count();
+        if n == 0 || !b[k].is_ascii_uppercase() {
+            continue;
+        }
+        let tail = &text[k + n..];
+        if tail.starts_with('}') || tail.starts_with(":json}") {
+            let name = text[k..k + n].to_owned();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// The names a file declares in `host_values` (§2.1), each with whether it is refreshed (`refresh: request`).
+fn declared_names(harness: &Value) -> Vec<(String, bool)> {
+    harness
+        .get("host_values")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|n| match n {
+            Value::String(s) => Some((s.clone(), false)),
+            Value::Object(m) => m.get_str("name").map(|s| (s.to_owned(), m.get_str("refresh") == Some("request"))),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The declared names whose values the host gives again before every request (`refresh: request`, §2.1).
+pub fn refresh_names(harness: &Value) -> Vec<String> {
+    let mut names: Vec<String> = declared_names(harness).into_iter().filter(|(_, r)| *r).map(|(n, _)| n).collect();
+    names.sort();
+    names
+}
+
+/// Whether a text uses a refreshed name: a live text, filled before every request instead of at load (§2.1).
+pub fn is_live(harness: &Value, text: &str) -> bool {
+    let refresh = refresh_names(harness);
+    !refresh.is_empty() && names_in(text).iter().any(|n| refresh.contains(n))
+}
+
+/// The live texts of a harness (§2.1): `prompt`, tools' `description` and `offered` strings that use a refreshed name,
+/// and the `with.text` of `session_start` hooks with `refresh: request`.
+pub fn live_texts(harness: &Value) -> Vec<String> {
+    if refresh_names(harness).is_empty() {
+        return Vec::new();
+    }
+    let mut texts = Vec::new();
+    if let Some(p) = harness.get_str("prompt").filter(|p| is_live(harness, p)) {
+        texts.push(p.to_owned());
+    }
+    for (_, t) in harness.get("tools").and_then(Value::as_object).into_iter().flat_map(Map::iter) {
+        for k in ["description", "offered"] {
+            if let Some(x) = t.get_str(k).filter(|x| is_live(harness, x)) {
+                texts.push(x.to_owned());
+            }
+        }
+    }
+    for hook in harness.get("hooks").and_then(Value::as_array).into_iter().flatten() {
+        if hook.get_str("refresh") == Some("request") {
+            if let Some(t) = hook.get("with").and_then(|w| w.get_str("text")) {
+                texts.push(t.to_owned());
+            }
+        }
+    }
+    texts
+}
+
+/// The names whose values a run with live texts logs (§2.1, §7 `values`): every name its live texts use, sorted.
+pub fn live_names(harness: &Value) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for t in live_texts(harness) {
+        for n in names_in(&t) {
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+/// A text filled with a map of values; a missing name or a value that isn't a string fails (§2.1).
+pub fn fill_from(text: &str, values: &Map) -> Result<String, String> {
+    fill_text(text, &|name: &str| match values.get(name) {
+        Some(Value::String(v)) => Ok(v.clone()),
+        _ => Err(format!("no value for ${{{name}}}")),
+    })
+}
+
 /// The names a harness may use (§2.1): the standard ones and those it declares.
 fn known_names(harness: &Value) -> Vec<String> {
-    let declared = harness.get("host_values").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-    STANDARD_VALUES.iter().copied().chain(declared).map(String::from).collect()
+    STANDARD_VALUES.iter().map(|s| s.to_string()).chain(declared_names(harness).into_iter().map(|(n, _)| n)).collect()
 }
 
 /// A name's value from a host's map (§2.1), or a load error.
@@ -566,19 +789,26 @@ pub fn fill_host_values(harness: &Value, values: &Map) -> Result<Value, String> 
     for (_, _, text) in with_strings(harness) {
         fill_text(&text, &value)?;
     }
+    // A live text (one that uses a refreshed name) stays as written, its values checked.
+    let filled = |text: &str| -> Result<String, String> {
+        let out = fill_text(text, &value)?;
+        Ok(if is_live(harness, text) { text.to_owned() } else { out })
+    };
     let mut out = harness.clone();
     let Some(m) = out.as_object_mut() else { return Ok(out) };
     if let Some(Value::String(prompt)) = m.get("prompt") {
-        let filled = fill_text(prompt, &value)?;
-        m.insert("prompt", Value::String(filled));
+        let f = filled(prompt)?;
+        m.insert("prompt", Value::String(f));
     }
     if let Some(Value::Object(tools)) = m.get_mut("tools") {
         let ids: Vec<String> = tools.keys().cloned().collect();
         for id in ids {
             if let Some(Value::Object(t)) = tools.get_mut(&id) {
-                if let Some(Value::String(d)) = t.get("description") {
-                    let filled = fill_text(d, &value)?;
-                    t.insert("description", Value::String(filled));
+                for k in ["description", "offered"] {
+                    if let Some(Value::String(d)) = t.get(k) {
+                        let f = filled(d)?;
+                        t.insert(k, Value::String(f));
+                    }
                 }
             }
         }
@@ -601,10 +831,34 @@ fn errors_with_texts(h: &Harness, mut errors: Vec<String>) -> Vec<String> {
             errors.push(format!("hook {id}: with.{member}: {e}"));
         }
     }
+    // Names a call may use (§8.3): the ids and aliases, none twice; a request's `tools` names declared tools.
+    let empty = Map::new();
+    let tools = h.tools().unwrap_or(&empty);
+    let mut names: Vec<String> = tools.keys().cloned().collect();
+    for (id, t) in tools.iter() {
+        for alias in t.get("aliases").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            if names.iter().any(|n| n == alias) {
+                errors.push(format!("tools.{id}.aliases: {alias} names another tool or alias"));
+            }
+            names.push(alias.to_owned());
+        }
+    }
+    for id in h.0.get("request").and_then(|r| r.get("tools")).and_then(Value::as_array).into_iter().flatten() {
+        if let Some(id) = id.as_str().filter(|id| !tools.contains_key(id)) {
+            errors.push(format!("request.tools: {id} is not a declared tool"));
+        }
+    }
+    let mut declared: Vec<String> = Vec::new();
+    for (n, _) in declared_names(&h.0) {
+        if declared.contains(&n) {
+            errors.push(format!("host_values: {n} is declared twice"));
+        }
+        declared.push(n);
+    }
     if let Some(Value::Object(texts)) = h.0.get("texts") {
         for (name, template) in texts.iter() {
             let allowed = TEXTS.iter().find(|(n, _, _)| n == name).map_or(&[][..], |(_, p, _)| p);
-            for (_, placeholder) in placeholders(template.as_str().unwrap_or("")) {
+            for (_, placeholder, _) in placeholders(template.as_str().unwrap_or("")) {
                 if !allowed.contains(&placeholder) {
                     errors.push(format!("texts.{name}: {{{placeholder}}} is not one of its placeholders"));
                 }
@@ -612,4 +866,44 @@ fn errors_with_texts(h: &Harness, mut errors: Vec<String>) -> Vec<String> {
         }
     }
     errors
+}
+
+/// A harness file with its includes resolved (§2): every object that is exactly `{$include: <path>}` is the document
+/// at that path, relative to the including file, read as a harness file and resolved the same way. A file that
+/// includes itself (directly or through others) or can't be read fails.
+pub fn read_harness_file(path: &std::path::Path) -> Result<Value, String> {
+    read_included(path, &[])
+}
+
+fn read_included(path: &std::path::Path, seen: &[std::path::PathBuf]) -> Result<Value, String> {
+    let full = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if seen.contains(&full) {
+        return Err(format!("{} includes itself", path.display()));
+    }
+    let text = std::fs::read_to_string(&full).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut chain = seen.to_vec();
+    chain.push(full.clone());
+    let base = full.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    resolve_includes(read_harness(&text)?, &base, &chain)
+}
+
+fn resolve_includes(v: Value, base: &std::path::Path, seen: &[std::path::PathBuf]) -> Result<Value, String> {
+    Ok(match v {
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(|x| resolve_includes(x, base, seen)).collect::<Result<_, _>>()?)
+        }
+        Value::Object(m) => {
+            if m.len() == 1 {
+                if let Some(Value::String(p)) = m.get("$include") {
+                    return read_included(&base.join(p), seen);
+                }
+            }
+            let mut out = Map::new();
+            for (k, x) in m.iter() {
+                out.insert(k.clone(), resolve_includes(x.clone(), base, seen)?);
+            }
+            Value::Object(out)
+        }
+        other => other,
+    })
 }

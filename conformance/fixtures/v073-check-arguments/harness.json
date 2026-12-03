@@ -1,0 +1,91 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "check-arguments",
+ "prompt": "P.",
+ "check_arguments": "none",
+ "tools": {
+  "free": {
+   "description": "No check (the file's level).",
+   "input": {
+    "type": "object",
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "named": {
+   "description": "Required members only.",
+   "input": {
+    "type": "object",
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "type": "string"
+     }
+    }
+   },
+   "check_arguments": "required"
+  },
+  "strict": {
+   "description": "The schema.",
+   "input": {
+    "type": "object",
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "type": "string"
+     }
+    }
+   },
+   "check_arguments": "schema"
+  },
+  "guarded": {
+   "description": "Its own check, in a pre_check hook.",
+   "input": {
+    "type": "object",
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ "handlers": {
+  "refuse": {
+   "description": "Rejects a call in the tool's own words."
+  },
+  "after": {}
+ },
+ "hooks": [
+  {
+   "id": "refuse",
+   "on": "pre_check",
+   "match": "guarded",
+   "run": "refuse",
+   "on_failure": "skip"
+  },
+  {
+   "id": "after",
+   "on": "pre_check",
+   "match": "guarded",
+   "run": "after"
+  }
+ ]
+}

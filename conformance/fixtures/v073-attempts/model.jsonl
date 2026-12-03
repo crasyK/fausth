@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "t", "args": {}, "call_id": "w1"}], "attempts": ["HTTP 429", "empty reply"]}
+{"text": "done", "attempts": ["stream broke after 3 chunks"]}

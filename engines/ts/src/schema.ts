@@ -4,12 +4,17 @@ import { canonical } from "./values.js";
 
 export type Check = (value: unknown) => boolean;
 
+/** The URIs of draft-07 that a schema's `$schema` may name (§3.2). */
+export const DRAFT_07 = ["http://json-schema.org/draft-07/schema#", "http://json-schema.org/draft-07/schema"];
+
 /** Compile a schema. Throws if it doesn't compile (bad `$ref`, invalid `pattern`, …). */
 export function compileSchema(schema: object): Check {
   // One compiler per schema, so two tools may reuse an `$id`. The harness schema has already
   // checked every schema against the 2020-12 meta-schema; `format` is an annotation.
   const ajv = new Ajv2020({ strict: false, validateSchema: false, validateFormats: false });
-  const validate = ajv.compile(schema);
+  // A draft-07 `$schema` is shown to the model as written and validated as 2020-12 (§3.2).
+  const { $schema, ...rest } = schema as { $schema?: unknown };
+  const validate = ajv.compile(DRAFT_07.includes($schema as string) ? rest : schema);
   return (value) => validate(value) === true;
 }
 
@@ -96,4 +101,12 @@ export function argumentReasons(schema: unknown, args: unknown): string {
     }
   }
   return out.length ? out.join("; ") : "does not match the input schema";
+}
+
+/** Why arguments fail the check `required` (spec §8, `check_arguments`): they are not an object, or they lack required
+ * members of the input schema (§8.1 rules 1 and 2.1); empty if they pass. */
+export function requiredReasons(schema: unknown, args: unknown): string[] {
+  if (!isObject(args)) return ["the arguments must be a JSON object"];
+  const required = isObject(schema) && Array.isArray(schema.required) ? schema.required : [];
+  return required.filter((n): n is string => typeof n === "string" && !Object.hasOwn(args, n)).map((n) => `missing required member ${n}`);
 }

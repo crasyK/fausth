@@ -1,0 +1,20 @@
+{"depth":0,"harness_hash":"fc89fa46b7e614fb63556f53b7b3d38f99d5d06ff028f4895a0283450708fd6f","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"decision":"add_context","event":"user_prompt","hook":"note","seq":3,"text":"turn note","type":"hook"}
+{"seq":4,"text":"Go.","type":"user"}
+{"decision":"failed","event":"pre_request","hook":"apply","seq":5,"type":"hook"}
+{"seq":6,"step":1,"text":"","tool_calls":[{"args":{"task":"x"},"call_id":"d1","tool":"dispatch"}],"type":"assistant"}
+{"call_id":"d1","ok":true,"result":"Started sub-agent.","seq":7,"tool":"dispatch","type":"tool_result"}
+{"call_id":"d1","decision":"allow","event":"post_tool","hook":"launch-summary","seq":8,"type":"hook"}
+{"id":"summarize","seq":9,"step":1,"text":"Summary A","type":"detached"}
+{"decision":"add_context","event":"pre_request","hook":"apply","seq":10,"text":"Applied: Summary A","type":"hook","wrap":false}
+{"seq":11,"step":2,"text":"Waiting for the report.","tool_calls":[],"type":"assistant"}
+{"decision":"add_context","event":"user_prompt","hook":"note","seq":12,"text":"turn note","type":"hook"}
+{"detached":"dispatch","seq":13,"text":"<report>child done</report>","type":"user"}
+{"decision":"allow","event":"pre_request","hook":"apply","seq":14,"type":"hook"}
+{"seq":15,"step":3,"text":"Report read.","tool_calls":[],"type":"assistant"}
+{"decision":"add_context","event":"user_prompt","hook":"note","seq":16,"text":"turn note","type":"hook"}
+{"detached":"dispatch","seq":17,"text":"<report>late child</report>","type":"user"}
+{"decision":"allow","event":"pre_request","hook":"apply","seq":18,"type":"hook"}
+{"seq":19,"step":4,"text":"Done.","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":20,"type":"run_end"}

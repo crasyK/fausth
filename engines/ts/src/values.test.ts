@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { argumentText, canonical, excerpt, hash, sortedAsciiText } from "./values.js";
+import { argumentText, canonical, excerpt, hash, sortedAsciiText, pythonDumpsText, jsonEscaped } from "./values.js";
 
 interface CanonicalCase { name: string; json: string; canonical?: string; hash?: string; error?: true }
 interface ExcerptCase { s: string; n: number; out: string }
@@ -59,4 +59,15 @@ test("canonical rejects values that are not JSON", () => {
   assert.throws(() => canonical(new Date(0)));
   assert.throws(() => canonical({ a: () => 1 }));
   assert.throws(() => canonical(1n));
+});
+
+for (const v of (vectors as unknown as { python_dumps: SortedAsciiCase[] }).python_dumps) {
+  test(`python_dumps: ${v.name}`, () => {
+    assert.equal(pythonDumpsText(v.raw), v.text);
+    assert.equal(pythonDumpsText(v.raw, true), v.indented);
+  });
+}
+
+test("jsonEscaped writes a string as inside a JSON string (0.7.3)", () => {
+  assert.equal(jsonEscaped('a "b"\n\\ é\u0001'), 'a \\"b\\"\\n\\\\ é\\u0001');
 });

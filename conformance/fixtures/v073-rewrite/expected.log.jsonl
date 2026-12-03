@@ -1,0 +1,24 @@
+{"depth":0,"harness_hash":"b9db297c8a8e96c6bd62f994bcf91a07d68432949dc6cc268d522900fd290010","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"decision":"failed","event":"pre_request","hook":"bad","seq":4,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"prune","seq":5,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"after","seq":6,"type":"hook"}
+{"seq":7,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"c1","tool":"t"},{"args":{},"call_id":"c2","tool":"t"}],"type":"assistant"}
+{"call_id":"c1","ok":true,"result":"long output one","seq":8,"tool":"t","type":"tool_result"}
+{"call_id":"c2","ok":true,"result":"long output two","seq":9,"tool":"t","type":"tool_result"}
+{"decision":"failed","event":"pre_request","hook":"bad","seq":10,"type":"hook"}
+{"decision":"rewrite","event":"pre_request","hook":"prune","results":[{"call_id":"c1","text":"[Old tool result content cleared]"}],"seq":11,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"after","seq":12,"type":"hook"}
+{"seq":13,"step":2,"text":"","tool_calls":[{"args":{},"call_id":"c3","tool":"t"}],"type":"assistant"}
+{"call_id":"c3","ok":true,"result":"three","seq":14,"tool":"t","type":"tool_result"}
+{"decision":"failed","event":"pre_request","hook":"bad","seq":15,"type":"hook"}
+{"decision":"rewrite","event":"pre_request","hook":"prune","results":[{"call_id":"c2","text":"[elided for this request]"}],"seq":16,"transient":true,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"after","seq":17,"type":"hook"}
+{"seq":18,"step":3,"text":"","tool_calls":[{"args":{},"call_id":"c4","tool":"t"}],"type":"assistant"}
+{"call_id":"c4","ok":true,"result":"four","seq":19,"tool":"t","type":"tool_result"}
+{"decision":"failed","event":"pre_request","hook":"bad","seq":20,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"prune","seq":21,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"after","seq":22,"type":"hook"}
+{"seq":23,"step":4,"text":"done","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":24,"type":"run_end"}

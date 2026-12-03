@@ -1,0 +1,2 @@
+{"messages":[{"role":"user","text":"Go."}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"}]}
+{"messages":[{"role":"user","text":"Go."},{"role":"assistant","text":"","tool_calls":[{"args":{},"call_id":"w1","tool":"t"}]},{"call_id":"w1","role":"tool","text":"ran","tool":"t"}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"}]}

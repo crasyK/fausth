@@ -130,12 +130,12 @@ fn a_stop_handler_launches_the_harness_its_hook_hands_it() {
 }
 
 fn summarizer() -> Value {
-    json(r#"{"spec": "harness/0.7.2", "name": "summarizer", "prompt": "Summarize the text in one line."}"#)
+    json(r#"{"spec": "harness/0.7.3", "name": "summarizer", "prompt": "Summarize the text in one line."}"#)
 }
 
 fn orchestrator() -> Harness {
     Harness::new(json(
-        r#"{"spec": "harness/0.7.2", "name": "orchestrator", "prompt": "Delegate.",
+        r#"{"spec": "harness/0.7.3", "name": "orchestrator", "prompt": "Delegate.",
             "tools": {"run_agent": {"description": "Run a sub-agent harness on a task.", "input": {
               "type": "object", "required": ["harness", "task"], "additionalProperties": false,
               "properties": {"harness": {"type": "object"}, "task": {"type": "string"}}}}},
@@ -222,7 +222,7 @@ fn caller(with_harness: Value, skip: bool) -> Harness {
     if skip {
         hook.as_object_mut().unwrap().insert("on_failure", "skip".into());
     }
-    let mut h = json(r#"{"spec": "harness/0.7.2", "name": "c", "prompt": "p", "handlers": {"make_title": {}}}"#);
+    let mut h = json(r#"{"spec": "harness/0.7.3", "name": "c", "prompt": "p", "handlers": {"make_title": {}}}"#);
     h.as_object_mut().unwrap().insert("hooks", Value::Array(vec![hook]));
     Harness::new(h)
 }

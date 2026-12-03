@@ -49,6 +49,7 @@ def to_chat(request: dict[str, Any], model: str, extra: dict[str, Any] | None = 
     if request["tools"]:
         body["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                            "parameters": t["input"]}} for t in request["tools"]]
+    body.update(request.get("params", {}))  # the request parameters (§9.5) under Chat Completions' names
     body.update(extra or {})
     return body
 

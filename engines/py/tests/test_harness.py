@@ -42,7 +42,7 @@ def test_packaged_schema_is_the_repo_schema():
 
 
 # 0.6 (§2, §8.2, §9): the tool order, the hash that sees it, and the texts' placeholders.
-def ordered(spec="harness/0.7.2"):
+def ordered(spec="harness/0.7.3"):
     return read_harness(f"""spec: {spec}
 name: n
 prompt: p
@@ -62,6 +62,7 @@ def test_tools_come_in_member_order():
 def test_a_0_7_engine_runs_only_harness_0_7_files():
     assert harness_errors(ordered()) == []
     assert harness_errors(ordered("harness/0.6"))
+    assert harness_errors(ordered("harness/0.7.2"))
 
 
 def test_harness_hash_sees_the_tool_order():

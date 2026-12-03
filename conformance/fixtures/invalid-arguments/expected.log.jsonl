@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"93d45f0492a2a239068e4dca7d9621be4b0043cd21e161104ada7e60b75636db","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"55dfc3de09a0b2a7d33d6a0ce58af2b6cb3f4b9f82c8f9986ad2df5ef8580bb0","seq":1,"type":"run_start"}
 {"seq":2,"text":"Answer from the notes.","type":"system"}
 {"seq":3,"text":"What is the plan?","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"q":"plan"},"call_id":"c4-0","tool":"notes_search"},{"args":{"key":"Plan"},"call_id":"c4-1","tool":"notes_read"},{"args":{"key":"plan\n"},"call_id":"c4-2","tool":"notes_read"},{"args":"plan","call_id":"c4-3","tool":"notes_read"},{"args":{"extra":1,"key":"plan"},"args_text":"{\"key\":\"plan\",\"extra\":1}","call_id":"c4-4","tool":"notes_read"},{"args":{"key":"plan"},"call_id":"c4-5","tool":"notes_read"}],"type":"assistant"}

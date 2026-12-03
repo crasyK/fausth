@@ -1,0 +1,42 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "transient",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "bad": {},
+  "pre": {},
+  "reply": {},
+  "stop": {}
+ },
+ "hooks": [
+  {
+   "id": "bad",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "pre",
+   "on": "pre_request",
+   "run": "pre"
+  },
+  {
+   "id": "reply",
+   "on": "post_response",
+   "run": "reply"
+  },
+  {
+   "id": "stop",
+   "on": "stop",
+   "run": "stop"
+  }
+ ]
+}

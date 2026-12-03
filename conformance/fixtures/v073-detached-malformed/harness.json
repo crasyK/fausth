@@ -1,0 +1,72 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "detached",
+ "prompt": "P.",
+ "tools": {
+  "dispatch": {
+   "description": "Starts a sub-agent; its report comes as a later turn.",
+   "input": {
+    "type": "object"
+   },
+   "detach": true,
+   "deliver": "next_turn"
+  },
+  "plain": {
+   "description": "A tool.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "summarize": {
+   "description": "Starts a background summary.",
+   "detach": true,
+   "deliver": "pending"
+  },
+  "apply_summary": {
+   "description": "Applies a finished summary.",
+   "input": {
+    "type": "object",
+    "required": [
+     "view"
+    ],
+    "properties": {
+     "view": {
+      "contains": {
+       "const": {
+        "step": 1,
+        "detached": {
+         "id": "summarize",
+         "text": "Summary A"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "launch-summary",
+   "on": "post_tool",
+   "match": "dispatch",
+   "run": "summarize"
+  },
+  {
+   "id": "apply",
+   "on": "pre_request",
+   "run": "apply_summary",
+   "on_failure": "skip"
+  },
+  {
+   "id": "note",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "turn note"
+   }
+  }
+ ]
+}

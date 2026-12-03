@@ -1,0 +1,5 @@
+spec: harness/0.7.3
+name: bad
+prompt: p
+hooks:
+  - { id: h, on: pre_request, run: core_context, with: { text: x, wrap: false, join: parts, transient: request } }

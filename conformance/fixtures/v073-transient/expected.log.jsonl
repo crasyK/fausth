@@ -1,0 +1,33 @@
+{"depth":0,"harness_hash":"f11cdb1d7194e4ef08ef0ba6e6a69955e28e9c47cdba1fe9bb74e184ba121f8b","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"decision":"failed","event":"pre_request","hook":"bad","seq":4,"type":"hook"}
+{"decision":"add_context","event":"pre_request","hook":"pre","seq":5,"text":"Recovery prompt.","transient":"request","type":"hook","wrap":false}
+{"seq":6,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"x1","tool":"t"}],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"reply","seq":7,"type":"hook"}
+{"call_id":"x1","ok":true,"result":"one","seq":8,"tool":"t","type":"tool_result"}
+{"decision":"failed","event":"pre_request","hook":"bad","seq":9,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"pre","seq":10,"type":"hook"}
+{"seq":11,"step":2,"text":"","tool_calls":[{"args":{},"call_id":"x2","tool":"nope"}],"type":"assistant"}
+{"calls":[{"call_id":"x2","tool":"nope","transient":"until_tool"}],"decision":"modify","event":"post_response","hook":"reply","seq":12,"type":"hook"}
+{"call_id":"x2","error":"invalid arguments: unknown tool","ok":false,"seq":13,"tool":"nope","type":"tool_result"}
+{"decision":"allow","event":"pre_request","hook":"bad","seq":14,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"pre","seq":15,"type":"hook"}
+{"seq":16,"step":3,"text":"bad reply","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"reply","keep_reply":true,"seq":17,"text":"Push back.","transient":"until_tool","type":"hook","wrap":false}
+{"decision":"allow","event":"pre_request","hook":"bad","seq":18,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"pre","seq":19,"type":"hook"}
+{"seq":20,"step":4,"text":"","tool_calls":[{"args":{},"call_id":"x3","tool":"t"}],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"reply","seq":21,"type":"hook"}
+{"call_id":"x3","ok":true,"result":"two","seq":22,"tool":"t","type":"tool_result"}
+{"decision":"allow","event":"pre_request","hook":"bad","seq":23,"type":"hook"}
+{"decision":"replace_context","event":"pre_request","hook":"pre","messages":[{"keep":0},{"keep":1},{"keep":2},{"keep":3},{"keep":4},{"role":"assistant","text":"failed reply","transient":"request"},{"role":"user","text":"the error","transient":"request"}],"seq":24,"type":"hook"}
+{"seq":25,"step":5,"text":"almost","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"reply","seq":26,"type":"hook"}
+{"decision":"continue","event":"stop","hook":"stop","seq":27,"text":"Again.","type":"hook","wrap":false}
+{"decision":"allow","event":"pre_request","hook":"bad","seq":28,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"pre","seq":29,"type":"hook"}
+{"seq":30,"step":6,"text":"done","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"reply","seq":31,"type":"hook"}
+{"decision":"allow","event":"stop","hook":"stop","seq":32,"type":"hook"}
+{"reason":"stop","seq":33,"type":"run_end"}

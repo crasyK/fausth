@@ -1,0 +1,4 @@
+{"text": "partial", "finish": "length"}
+{"text": "answer", "finish": "stop"}
+{"tool_calls": [{"tool": "a", "args": {}, "call_id": "r1"}], "finish": "tool_calls"}
+{"text": "done", "finish": "stop"}

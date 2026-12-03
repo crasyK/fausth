@@ -1,0 +1,4 @@
+spec: harness/0.7.3
+name: bad
+prompt: p
+host_values: [{ name: A, refresh: turn }]

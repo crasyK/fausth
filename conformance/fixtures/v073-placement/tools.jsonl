@@ -1,0 +1,14 @@
+{"id": "bad_place", "ok": true, "result": {"decision": "add_context", "text": "x", "join": "parts"}}
+{"id": "step", "ok": true, "result": {"decision": "allow"}}
+{"id": "retry", "ok": true, "result": {"decision": "retry", "text": "Please return text or call a tool.", "wrap": false, "role": "system"}}
+{"id": "step", "ok": true, "result": {"decision": "add_context", "text": "Developer note.", "wrap": false, "role": "developer"}}
+{"id": "retry", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "t ran"}
+{"id": "step", "ok": true, "result": {"decision": "add_context", "text": "tail", "wrap": false, "join": "\n"}}
+{"id": "retry", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad_stop", "ok": true, "result": {"decision": "continue", "text": "x", "wrap": false, "transient": "request", "lead": true}}
+{"id": "stop", "ok": true, "result": {"decision": "continue", "text": "Keep going.", "wrap": false, "role": "developer"}}
+{"id": "step", "ok": true, "result": {"decision": "replace_context", "messages": [{"role": "user", "text": "Summary", "lead": true}, {"keep": 0}, {"role": "user", "text": "after", "join": "\n---\n"}, {"role": "developer", "text": "dev"}, {"role": "assistant", "text": "ack"}]}}
+{"id": "retry", "ok": true, "result": {"decision": "allow"}}
+{"id": "bad_stop", "ok": true, "result": {"decision": "continue", "text": "x", "wrap": false, "role": "tool"}}
+{"id": "stop", "ok": true, "result": {"decision": "allow"}}

@@ -1,0 +1,30 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "pre-request-end",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "bad": {},
+  "guard": {}
+ },
+ "hooks": [
+  {
+   "id": "bad",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "guard",
+   "on": "pre_request",
+   "run": "guard"
+  }
+ ]
+}

@@ -14,6 +14,12 @@ export interface FixtureFiles {
   reloads?: string;
   /** `host_values.json`: the host's values when a hook fires (§2.1, §14). */
   host_values?: string;
+  /** `host_values.jsonl`: `{step, values}`, values that hold from that step on (§2.1 `refresh`, §14). */
+  host_values_steps?: string;
+  /** `detached.jsonl`: `{step, id, text}`, results of detached runs (§13.2, §14). */
+  detached?: string;
+  /** `host_text.jsonl`: `{text}`, the host's part of each engine text that asks for one (§8.2, §14). */
+  host_text?: string;
 }
 
 type Line = { [member: string]: unknown };
@@ -31,7 +37,19 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
   const pending = lines(files.interrupts);
   const reloads = lines(files.reloads);
   const hostValues = files.host_values === undefined ? {} : (JSON.parse(files.host_values) as Record<string, unknown>);
+  const valueSteps = lines(files.host_values_steps);
+  const detached = lines(files.detached);
+  const hostTexts = lines(files.host_text);
   const requests: string[] = [];
+  /** Answers recorded in tools.jsonl, taken in order. */
+  const answer = (id: string) => {
+    const line = tools.shift();
+    if (line === undefined || line.id !== id || line.unreachable === true) {
+      throw new InfraFailure(`tools.jsonl has no answer for ${id}`);
+    }
+    const { id: _, ...rest } = line;
+    return rest;
+  };
 
   const host: Host = {
     async user() {
@@ -50,12 +68,42 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
       return line;
     },
     async call(id) {
-      const line = tools.shift();
-      if (line === undefined || line.id !== id || line.unreachable === true) {
-        throw new InfraFailure(`tools.jsonl has no answer for ${id}`);
+      return answer(id);
+    },
+    async callParallel(calls) {
+      // The calls finish in the order of their lines: each line answers the first call of its id not yet answered.
+      const out: { index: number; answer: unknown }[] = [];
+      const open = calls.map((c, index) => ({ ...c, index }));
+      while (open.length > 0) {
+        const line = tools[0];
+        const at = line === undefined ? -1 : open.findIndex((c) => c.id === line.id);
+        if (at < 0) throw new InfraFailure("tools.jsonl has no answer for the parallel calls");
+        const [c] = open.splice(at, 1);
+        out.push({ index: c!.index, answer: answer(c!.id) });
       }
-      const { id: _, ...answer } = line;
-      return answer;
+      return out;
+    },
+    detached(step) {
+      const due: unknown[] = [];
+      for (let i = 0; i < detached.length; ) {
+        const line = detached[i]!;
+        if ((line.step as number) <= step) {
+          const { step: _, ...result } = line;
+          due.push(result);
+          detached.splice(i, 1);
+        } else i += 1;
+      }
+      return due;
+    },
+    async waitDetached() {
+      return detached.splice(0).map(({ step: _, ...result }) => result);
+    },
+    hostText() {
+      // The next line's text; none when the file has no more lines (the engine writes "").
+      const line = hostTexts.shift();
+      if (line === undefined) return null;
+      if (typeof line.text !== "string") throw new InfraFailure("a host_text.jsonl line has no text");
+      return line.text;
     },
     interrupts(step) {
       const due: Interrupt[] = [];
@@ -69,7 +117,10 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
       return due;
     },
     hostValues() {
-      return hostValues;
+      // The values from host_values.json, then those of every host_values.jsonl line whose step has come.
+      const now = { ...hostValues };
+      for (const line of valueSteps) if ((line.step as number) <= requests.length) Object.assign(now, line.values);
+      return now;
     },
     harness(step) {
       const line = reloads[0];

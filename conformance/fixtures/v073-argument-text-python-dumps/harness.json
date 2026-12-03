@@ -1,0 +1,31 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "python-dumps",
+ "prompt": "P.",
+ "argument_text": "python_dumps",
+ "tools": {
+  "run": {
+   "description": "Run.",
+   "input": {
+    "type": "object"
+   }
+  },
+  "strict": {
+   "description": "Needs n.",
+   "input": {
+    "type": "object",
+    "required": [
+     "n"
+    ],
+    "properties": {
+     "n": {
+      "type": "integer"
+     }
+    }
+   }
+  }
+ },
+ "texts": {
+  "invalid_arguments": "{reasons} | {args} | {args_indented}"
+ }
+}

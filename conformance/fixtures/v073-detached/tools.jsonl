@@ -1,0 +1,5 @@
+{"id": "dispatch", "ok": true, "result": "Started sub-agent."}
+{"id": "summarize", "ok": true, "result": {"decision": "allow"}}
+{"id": "apply_summary", "ok": true, "result": {"decision": "add_context", "text": "Applied: Summary A", "wrap": false}}
+{"id": "apply_summary", "ok": true, "result": {"decision": "allow"}}
+{"id": "apply_summary", "ok": true, "result": {"decision": "allow"}}

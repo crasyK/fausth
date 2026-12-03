@@ -1,0 +1,32 @@
+spec: harness/0.7.3
+name: v073-features
+prompt: "Rules: ${RULES}"
+argument_text: python_dumps
+check_arguments: required
+name_match: normalized
+name_shown: model
+tool_concurrency: parallel
+request: { max_tokens: 16384, reasoning_effort: low, tool_choice: auto, tools: [exec, agent] }
+host_values: [{ name: RULES, refresh: request }, { name: RG }, SESSION]
+tools:
+  exec:
+    description: Run a command.
+    input: { $schema: 'http://json-schema.org/draft-07/schema#', type: object, required: [command], properties: { command: { type: string } } }
+    check_arguments: none
+    aliases: [bash, shell]
+  search: { description: "Search with rg ${RG}.", input: { type: object }, offered: "${RG}", check_arguments: schema }
+  hidden: { description: Not offered., input: { type: object }, offered: false }
+  agent: { description: Starts a sub-agent., input: { type: object }, detach: true, deliver: next_turn }
+handlers:
+  summarize: { description: A background summary., detach: true, deliver: pending }
+  quiet: { detach: false }
+hooks:
+  - { id: session, on: session_start, run: core_context, refresh: request, with: { text: "Session ${SESSION}", message: { role: developer, group: dev } } }
+  - { id: env, on: session_start, run: core_context, with: { text: "<env/>", message: { role: user, group: env, lead: true } } }
+  - { id: details, on: user_prompt, run: core_context, with: { text: "<details/>", wrap: false, join: parts } }
+  - { id: note, on: pre_request, run: core_context, with: { text: note, wrap: false, role: developer, transient: request } }
+  - { id: lead, on: stop, run: core_context, with: { text: lead, wrap: false, lead: true, join: "\n" } }
+texts:
+  unknown_tool: "Tool {tool:json} not found.{host}"
+  invalid_arguments: "{\"error\":\"{reasons:json}\"}"
+limits: { max_hook_text: 100, max_context_text: 100000 }

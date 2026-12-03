@@ -1,0 +1,17 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "as-sent-malformed",
+ "prompt": "P.",
+ "argument_text": "as_sent",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "texts": {
+  "malformed_arguments": "Invalid arguments: {parse_error}"
+ }
+}

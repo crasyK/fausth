@@ -1,0 +1,9 @@
+{"depth":0,"harness_hash":"c4489f7fdece5635de45887629e8e0be2276fd6a2c27b06d5dbaa998f6312661","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"decision":"add_context","event":"pre_request","hook":"note","seq":4,"text":"A long reminder that is longer…[truncated]","type":"hook"}
+{"seq":5,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"l1","tool":"t"}],"type":"assistant"}
+{"call_id":"l1","decision":"deny","event":"pre_tool","hook":"no","seq":6,"text":"A deny tex…[truncated]","type":"hook"}
+{"decision":"add_context","event":"pre_request","hook":"note","seq":7,"text":"A long reminder that is longer…[truncated]","type":"hook"}
+{"seq":8,"step":2,"text":"done","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":9,"type":"run_end"}

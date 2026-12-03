@@ -1,5 +1,5 @@
 {
- "about": "Host adapters for OpenAI-compatible Chat Completions (spec 9, 13). `request` (neutral) with model `m` and extra {temperature: 0} maps to `chat`; each `answer` maps to `response` with provider `kit`, or fails as an infrastructure failure when `error` is true. `replay` (0.5.3): `replay.request` with model `m` and no extra, mapped with each `reasoning_replay`: `none` sends no logged reasoning back, `turn` that of the assistant messages after the last user message, `all` all of it, as `reasoning_content`; `reasoning_opaque` is never sent back by this adapter, and any other value is an error. With no value given, an adapter maps it as `turn` (`replay.default`, 0.5.5). 0.6: a tool call goes back with its `args_text` when it has one, else the canonical form of its `args` (spec 9.4); an answer's tool-call `id` (a non-empty string) becomes the call's `call_id`, `arguments` that are JSON text give `args` and, as `raw`, the text itself (for a harness whose argument text is `sorted_ascii`, 9.4), `arguments` that are not JSON become `malformed`, and the body's `usage` object becomes `usage`. 0.7.2: the request opens with context messages (a `system` one, a `developer` one of two parts, a `user` one); each goes as a message of its role with `text` as its content, `developer` as `system`.",
+ "about": "Host adapters for OpenAI-compatible Chat Completions (spec 9, 13). `request` (neutral) with model `m` and extra {temperature: 0} maps to `chat`; each `answer` maps to `response` with provider `kit`, or fails as an infrastructure failure when `error` is true. `replay` (0.5.3): `replay.request` with model `m` and no extra, mapped with each `reasoning_replay`: `none` sends no logged reasoning back, `turn` that of the assistant messages after the last user message, `all` all of it, as `reasoning_content`; `reasoning_opaque` is never sent back by this adapter, and any other value is an error. With no value given, an adapter maps it as `turn` (`replay.default`, 0.5.5). 0.6: a tool call goes back with its `args_text` when it has one, else the canonical form of its `args` (spec 9.4); an answer's tool-call `id` (a non-empty string) becomes the call's `call_id`, `arguments` that are JSON text give `args` and, as `raw`, the text itself (for a harness whose argument text is `sorted_ascii`, 9.4), `arguments` that are not JSON become `malformed`, and the body's `usage` object becomes `usage`. 0.7.2: the request opens with context messages (a `system` one, a `developer` one of two parts, a `user` one); each goes as a message of its role with `text` as its content, `developer` as `system`. `params` (0.7.3): a request with parameters (§9.5), a user message of parts, developer and system messages in the conversation and a failed tool message: the parameters under their names, the host's extras (`temperature`) after them.",
  "request": {
   "system": "You are playing chess.",
   "tools": [
@@ -825,5 +825,116 @@
    "None"
   ],
   "default": "turn"
+ },
+ "params": {
+  "request": {
+   "system": "S.",
+   "tools": [
+    {
+     "name": "t",
+     "description": "T.",
+     "input": {
+      "type": "object"
+     }
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "text": "a\n\nb",
+     "parts": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "role": "developer",
+     "text": "Note."
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "{\"error\":\"x\"}",
+     "ok": false
+    },
+    {
+     "role": "system",
+     "text": "Return text."
+    }
+   ],
+   "params": {
+    "max_tokens": 64000,
+    "reasoning_effort": "low",
+    "tool_choice": "required"
+   }
+  },
+  "chat": {
+   "model": "m",
+   "messages": [
+    {
+     "role": "system",
+     "content": "S."
+    },
+    {
+     "role": "user",
+     "content": "a\n\nb"
+    },
+    {
+     "role": "system",
+     "content": "Note."
+    },
+    {
+     "role": "assistant",
+     "content": null,
+     "tool_calls": [
+      {
+       "id": "c1",
+       "type": "function",
+       "function": {
+        "name": "t",
+        "arguments": "{}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "c1",
+     "content": "{\"error\":\"x\"}"
+    },
+    {
+     "role": "system",
+     "content": "Return text."
+    }
+   ],
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "t",
+      "description": "T.",
+      "parameters": {
+       "type": "object"
+      }
+     }
+    }
+   ],
+   "max_tokens": 64000,
+   "reasoning_effort": "low",
+   "tool_choice": "required",
+   "temperature": 0
+  }
  }
 }

@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "t", "malformed": "{\"cmd\": \"echo", "parse_error": "unexpected end", "call_id": "m1"}, {"tool": "t", "args": {}, "raw": "", "call_id": "m2"}, {"tool": "t", "args": {"cmd": "ls"}, "raw": "{\"cmd\":  \"ls\"}", "call_id": "m3"}]}
+{"text": "done"}

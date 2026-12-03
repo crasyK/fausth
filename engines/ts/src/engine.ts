@@ -1,12 +1,14 @@
 // The run loop (spec §8), hooks (§5, §6) and child runs (§10).
 import {
-  SPAWN_INPUT, TEXTS, TURN, fill, fillWith, harnessErrors, harnessHash, withHasPlaceholders, type Event, type Harness,
-  type Hook, type TextName,
+  SPAWN_INPUT, TEXTS, TURN, fill, fillWith, harnessErrors, harnessHash, liveNames, refreshNames, resolveTool,
+  withHasPlaceholders, type Event, type Harness, type Hook, type RequestParams, type TextName,
 } from "./harness.js";
 import { Log, TOP, callId, inScope, view, type Scope, type ViewEntry } from "./log.js";
-import { argsText, hookWrapper, render, renderParts, type ListItem, type LoggedCall, type Request } from "./render.js";
-import { argumentReasons, compileSchema, type Check } from "./schema.js";
-import { argumentText, canonical, excerpt, sortedAsciiText, type Json } from "./values.js";
+import {
+  argsText, hookWrapper, render, renderParts, valuesOf, type ListItem, type LoggedCall, type Request,
+} from "./render.js";
+import { argumentReasons, compileSchema, requiredReasons, type Check } from "./schema.js";
+import { argumentText, canonical, excerpt, pythonDumpsText, sortedAsciiText, type Json } from "./values.js";
 
 /** A tool call as the model response gives it (§14): its arguments, with the model's text for them (`raw`), or
  * the text that wasn't JSON. */
@@ -23,6 +25,8 @@ export interface ModelResponse {
   finish?: string;
   /** The response failed: the provider rejected the request or the answer broke off (§14). */
   failure?: string;
+  /** The requests the host abandoned or sent again before this response, in its words (§7 `attempt`). */
+  attempts?: string[];
 }
 export type Answer = { ok: true; result: Json } | { ok: false; error: string };
 export interface Interrupt { source: string; text: string }
@@ -42,27 +46,41 @@ export interface Host {
   /** Optional: the reasons text for arguments that failed a tool's input schema, from the host's own validator,
    * or null for the engine's (§8.1). After a pre_check `modify`, `args` are the modified ones. */
   reasons?(tool: string, args: Json): string | null | undefined;
-  /** Optional: the host's values at this moment, for the strings of a hook's `with` when the hook fires (§2.1). A
-   * host without it has none. */
+  /** Optional: the host's values at this moment, for the strings of a hook's `with` when the hook fires and for the
+   * refreshed names before every request (§2.1). A host without it has none. */
   hostValues?(): Record<string, unknown>;
+  /** Optional: the host's part of an engine text, `{host}` (§8.2): for `unknown_tool`, from the name the model
+   * called and its argument text; null or undefined for "". */
+  hostText?(text: TextName, tool: string, args: string): string | null | undefined;
+  /** Optional: results of detached runs (§13.2) that finished since the last call, `{id, text}` in the order they
+   * finished. Asked at every top-level step boundary and before the next user message. */
+  detached?(step: number): unknown[];
+  /** Optional: asked when the conversation has no user message left: wait for the detached runs still running
+   * whose results go to the next turn, and return their results (`[]` when none runs). */
+  waitDetached?(): Promise<unknown[]>;
+  /** Optional: run a reply's calls together (`tool_concurrency: parallel`, §8): the answers with the index of their
+   * call, in the order they finished. A host without it calls them one after another. */
+  callParallel?(calls: { id: string; input: Json }[]): Promise<{ index: number; answer: unknown }[]>;
 }
 
 export class InfraFailure extends Error {}
 /** Thrown by a host to end the run (its user left, `timeout_ms` passed): `host_end` (§12.2). */
 export class HostEnd extends Error {}
 
-type LimitName = "max_steps" | "max_tool_calls" | "max_depth" | "max_continues" | "max_hook_text";
+type LimitName = "max_steps" | "max_tool_calls" | "max_depth" | "max_continues" | "max_hook_text" | "max_context_text";
 type Effective = Record<LimitName, number>;
-const LIMITS: LimitName[] = ["max_steps", "max_tool_calls", "max_depth", "max_continues", "max_hook_text"];
-const DEFAULTS: Effective = { max_steps: 1000, max_tool_calls: 1000, max_depth: 1, max_continues: 3, max_hook_text: 4000 };
+const LIMITS: LimitName[] = ["max_steps", "max_tool_calls", "max_depth", "max_continues", "max_hook_text", "max_context_text"];
+const DEFAULTS: Omit<Effective, "max_context_text"> = {
+  max_steps: 1000, max_tool_calls: 1000, max_depth: 1, max_continues: 3, max_hook_text: 4000,
+};
 
 /** Decisions each event allows besides `allow` (§4), and what a failed built-in check becomes (§6). */
 const ALLOWED: Record<Event, string[]> = {
   session_start: ["add_context"],
   user_prompt: ["deny", "replace", "add_context"],
-  pre_request: ["replace_context", "add_context"],
+  pre_request: ["replace_context", "add_context", "rewrite", "end"],
   post_response: ["modify", "retry", "end"],
-  pre_check: ["modify"],
+  pre_check: ["modify", "reject"],
   pre_tool: ["deny", "modify", "add_context"],
   post_tool: ["replace", "add_context", "end"],
   stop: ["continue", "add_context"],
@@ -71,24 +89,30 @@ const ALLOWED: Record<Event, string[]> = {
 const PUSH_BACK: Partial<Record<Event, string>> = {
   pre_tool: "deny", user_prompt: "deny", interrupt: "deny", stop: "continue", post_tool: "add_context",
 };
-const ENDS_CHAIN = new Set(["deny", "continue", "replace_context", "retry", "end"]);
+const ENDS_CHAIN = new Set(["deny", "continue", "replace_context", "retry", "end", "reject"]);
 /** The members a `hook` entry logs when its decision has them (§7). */
 const LOGGED = [
   "text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply", "replace_context",
+  "role", "join", "lead", "transient", "request", "sticky", "results",
 ] as const;
+/** The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays. */
+const PLACEMENT = ["role", "join", "lead", "transient"] as const;
 /** The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too. */
 const WRAPS = new Set<Event>(["user_prompt", "pre_request", "stop"]);
 /** What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14). */
 const RESPONSE_EXTRAS = ["reasoning", "reasoning_opaque", "usage", "finish", "failure"] as const;
 
-type CallChange = { call_id: string; tool: string };
-type ContextMessage = { role: "system" | "developer" | "user"; group?: string };
+type CallChange = { call_id: string; tool: string; transient?: Transient };
+type Transient = "request" | "until_tool";
+type ContextMessage = { role: "system" | "developer" | "user"; group?: string; lead?: boolean };
 /** A `replace_context`'s members (§5.4): `text` (with `keep`, `wrap`) or `messages`, and `system`. */
 interface Replacement { text?: string; keep?: number; wrap?: boolean; messages?: ListItem[]; system?: string }
 interface Decision extends Replacement {
   hook: Hook; decision: string; args?: Json; message?: ContextMessage;
   shown?: "model" | "modified"; args_text?: string; calls?: CallChange[]; keep_reply?: boolean;
   replace_context?: Replacement;
+  role?: string; join?: string; lead?: boolean; transient?: Json; request?: RequestParams; sticky?: boolean;
+  results?: { call_id: string; text: string }[];
   /** A pre_check hook's own `args_text`, as it gave it (not logged as such). */
   given?: string;
 }
@@ -97,9 +121,12 @@ interface Reply { text: string; tool_calls: ReplyCall[]; [k: string]: Json | und
 interface Members {
   call?: { tool: string; args: Json; raw?: string; malformed?: string }; result?: Answer; message?: string;
   interrupt?: Interrupt; continued?: number; reply?: Reply; context?: Json[];
-  /** How many of `context`'s first messages are context messages (§9.3). */
+  /** How many of `context`'s first messages are context messages (§9.3), and their groups. */
   head?: number;
+  groups?: string[];
 }
+/** A call ready to run: the tool it resolves to, its arguments; `spawn`, the answer of a `core_spawn` call. */
+interface Ready { call: LoggedCall; id: string; args: Json; spawn?: Answer | null }
 /** A hook with the run whose harness declared it (inherited hooks keep their harness, §10). */
 interface Owned { hook: Hook; owner: Run }
 type Reason = "stop" | "limit" | "infra_failure" | "host_end" | "harness_end";
@@ -118,7 +145,9 @@ export async function run(harness: Harness, host: Host): Promise<Log> {
 }
 
 function topLimits(harness: Harness): Effective {
-  return Object.fromEntries(LIMITS.map((n) => [n, harness.limits?.[n] ?? DEFAULTS[n]])) as Effective;
+  const limits = Object.fromEntries(LIMITS.map((n) => [n, harness.limits?.[n] ?? (DEFAULTS as Effective)[n]])) as Effective;
+  limits.max_context_text = harness.limits?.max_context_text ?? limits.max_hook_text;
+  return limits;
 }
 
 const SOURCE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -133,6 +162,10 @@ class Run {
   /** The step at which this run's latest user message was admitted (§5.3). */
   turn = 0;
   schemas = new Map<string, Check>();
+  /** Detached results to deliver as the next user messages (§13.2), in the order they finished. */
+  held: { id: string; text: string }[] = [];
+  /** The current reply as logged and modified, for `post_tool` hooks (§5.3). */
+  reply: Reply | undefined;
 
   constructor(
     public harness: Harness,
@@ -167,7 +200,10 @@ class Run {
   /** A call's argument text in this run's harness's form (§9.4), compact or indented. */
   argumentText(call: { args: Json; raw?: string }, indented = false): string {
     const form = this.harness.argument_text ?? "model_order";
-    if (form === "sorted_ascii") return sortedAsciiText(call.raw ?? argumentText(call.args), indented);
+    // An empty `raw` reads as {} (§14): only `as_sent` keeps it.
+    const raw = call.raw === "" ? undefined : call.raw;
+    if (form === "sorted_ascii") return sortedAsciiText(raw ?? argumentText(call.args), indented);
+    if (form === "python_dumps") return pythonDumpsText(raw ?? argumentText(call.args), indented);
     if (form === "as_sent" && !indented && call.raw !== undefined) return call.raw;
     return argumentText(call.args, indented);
   }
@@ -184,6 +220,17 @@ class Run {
     return fill(this.harness.texts?.[name] ?? TEXTS[name].default!, values);
   }
 
+  /** The name a call shows (§8.3): the model's, or with `name_shown: resolved` the tool it resolves to. */
+  shownName(name: string): string {
+    if (this.harness.name_shown === "model") return name;
+    return resolveTool(this.harness, name) ?? name;
+  }
+
+  /** The view of this run (§5.3), its calls under the tools they resolve to (§8.3). */
+  view(): ViewEntry[] {
+    return view(this.log.entries, this.scope, (name) => resolveTool(this.harness, name) ?? name);
+  }
+
   get hooks(): Owned[] {
     return [...this.inherited, ...(this.harness.hooks ?? []).map((hook) => ({ hook, owner: this as Run }))];
   }
@@ -197,17 +244,33 @@ class Run {
     this.append("run_start", { harness_hash: await harnessHash(this.harness), depth: this.scope.depth });
     let reason: Reason;
     try {
+      if (!this.parent) this.refresh(true);
       await this.start();
       let pending = task;
       for (;;) {
-        const text = this.parent ? pending : await this.host.user();
+        let text: unknown;
+        let from: string | undefined;
+        if (this.parent) text = pending;
+        else {
+          // Detached results for the next turn come first (§13.2); then the user; then the runs still running.
+          this.takeDetached(this.host.detached?.(this.step) ?? []);
+          if (this.held.length === 0) {
+            text = await this.host.user();
+            if (text === null) this.takeDetached((await this.host.waitDetached?.()) ?? []);
+          }
+          if (this.held.length > 0 && (text === null || text === undefined)) {
+            const next = this.held.shift()!;
+            text = next.text;
+            from = next.id;
+          }
+        }
         pending = null;
         if (text === null) throw new Ended("stop");
         if (typeof text !== "string" || !isJson(text)) throw new InfraFailure("malformed user message");
         const decisions = await this.chain("user_prompt", { message: text });
         if (decisions.some((d) => d.decision === "deny")) continue;
         const replaced = decisions.filter((d) => d.decision === "replace").at(-1)?.text;
-        this.append("user", { text: replaced ?? text });
+        this.append("user", { text: replaced ?? text, ...(from !== undefined && { detached: from }) });
         this.turn = this.step;
         await this.takeTurn();
       }
@@ -239,6 +302,7 @@ class Run {
       this.limits = topLimits(this.harness);
       this.compile();
       this.append("harness_changed", { harness_hash: await harnessHash(this.harness) });
+      this.refresh(true);
       await this.start();
       if (this.stepsUsed >= this.limits.max_steps) throw new Ended("limit");
     }
@@ -252,18 +316,56 @@ class Run {
       if (decisions.some((d) => d.decision === "deny")) continue;
       this.append("interrupt", { source, text, step: this.step });
     }
+    this.takeDetached(this.host.detached?.(this.step) ?? []);
+  }
+
+  /** Results of detached runs (§13.2): a `pending` one is logged now (and in the view from then on), a `next_turn`
+   * one waits for the next user message. Anything else than `{id, text}` of a detached tool or handler of this
+   * harness is an infrastructure failure. */
+  private takeDetached(results: unknown[]): void {
+    if (!Array.isArray(results)) throw new InfraFailure("malformed detached results");
+    for (const r of results) {
+      const id = isObject(r) ? r.id : undefined;
+      const declared = typeof id === "string"
+        ? (Object.hasOwn(this.harness.tools ?? {}, id) ? this.harness.tools![id] : this.harness.handlers?.[id]) : undefined;
+      if (!isObject(r) || Object.keys(r).length !== 2 || typeof r.text !== "string" || !isJson(r.text)
+        || !declared || declared.detach !== true) throw new InfraFailure("malformed detached result");
+      if (declared.deliver === "pending") this.append("detached", { id: id as string, text: r.text, step: this.step });
+      else this.held.push({ id: id as string, text: r.text });
+    }
+  }
+
+  /** The values of the refreshed names (§2.1): at the start, every name the live texts use; before each request,
+   * the refreshed ones whose values changed, each logged in a `values` entry. */
+  private refresh(start: boolean): void {
+    const names = start ? liveNames(this.harness) : [...refreshNames(this.harness)].sort();
+    if (names.length === 0) return;
+    const now = this.host.hostValues?.() ?? {};
+    const known = valuesOf(this.log.entries, this.scope);
+    const changed: { [k: string]: Json } = {};
+    for (const name of names) {
+      const v = now[name];
+      if (!Object.hasOwn(now, name) || typeof v !== "string" || !isJson(v)) throw new InfraFailure(`no value for \${${name}}`);
+      if (known[name] !== v) changed[name] = v;
+    }
+    if (Object.keys(changed).length > 0) this.append("values", { values: changed });
   }
 
   private async takeTurn(): Promise<void> {
     let continued = 0;
     for (;;) {
       if (this.stepsUsed >= this.limits.max_steps) throw new Ended("limit");
-      if (!this.parent) await this.boundary();
-      await this.chain("pre_request", {});
-      const { request, head } = renderParts(this.harness, this.log.entries, this.scope);
+      if (!this.parent) {
+        await this.boundary();
+        this.refresh(false);
+      }
+      const pre = await this.chain("pre_request", {});
+      if (pre.some((d) => d.decision === "end")) throw new Ended("harness_end");
+      const { request, head, groups } = renderParts(this.harness, this.log.entries, this.scope);
       const response = checkResponse(await this.host.model(request));
       this.counter.step += 1;
       for (let r: Run | undefined = this; r; r = r.parent) r.stepsUsed += 1;
+      for (const text of response.attempts ?? []) this.append("attempt", { step: this.step, text });
       const given = response.tool_calls ?? [];
       const calls = this.loggedCalls(given);
       this.lastText = response.text ?? "";
@@ -277,18 +379,22 @@ class Run {
         tool_calls: calls.map((c, i) => { const raw = (given[i] as { raw?: string }).raw; return raw === undefined ? c : { ...c, raw }; }),
         ...replyExtras,
       };
-      const decisions = await this.chain("post_response", { reply, context: request.messages as Json[], head });
+      const decisions = await this.chain("post_response", { reply, context: request.messages as Json[], head, groups });
       if (decisions.some((d) => d.decision === "end")) throw new Ended("harness_end");
       if (decisions.some((d) => d.decision === "retry")) continue;
       if (response.failure !== undefined) throw new InfraFailure("the model response failed and no post_response hook answered it");
       let pairs = calls.map((c, i) => [c, given[i]!] as const);
       const modified = decisions.filter((d) => d.decision === "modify").at(-1)?.calls;
+      this.reply = reply;
       if (modified) {
         // Only the listed calls run, in that order, under their names (§5.4).
         const byId = new Map(pairs.map((p) => [p[0].call_id, p]));
         pairs = modified.map((m) => { const [c, r] = byId.get(m.call_id)!; return [{ ...c, tool: m.tool }, r] as const; });
+        const originals = new Map(reply.tool_calls.map((c) => [c.call_id, c]));
+        this.reply = { ...reply, tool_calls: modified.map((m) => ({ ...originals.get(m.call_id)!, tool: m.tool })) };
       }
-      for (const [call, r] of pairs) await this.toolCall(call, r);
+      if (this.harness.tool_concurrency === "parallel") await this.parallel(pairs);
+      else for (const [call, r] of pairs) await this.toolCall(call, r);
       if (pairs.length > 0) continue;
       if (continued < this.limits.max_continues) {
         const decisions = await this.chain("stop", { message: this.lastText, continued });
@@ -314,8 +420,9 @@ class Run {
       const id = given && !used.has(given) && !ENGINE_ID.test(given) ? given : callId(seq, i);
       used.add(id);
       if ("malformed" in c) {
-        // Its arguments go back as {} (§9.4).
-        return { call_id: id, tool: c.tool, args: {}, malformed: c.malformed };
+        // Its arguments go back as {} (§9.4), or with `as_sent` as the model wrote them.
+        const shown = this.harness.argument_text === "as_sent" ? { args_text: c.malformed } : {};
+        return { call_id: id, tool: c.tool, args: {}, malformed: c.malformed, ...shown };
       }
       const text = this.argumentText(c); // written now, in the form of the harness that runs the call (§9.4)
       return { call_id: id, tool: c.tool, args: c.args, ...(text !== canonical(c.args) && { args_text: text }) };
@@ -323,55 +430,123 @@ class Run {
   }
 
   private async toolCall(call: LoggedCall, response: ResponseCall): Promise<void> {
+    const ready = await this.prepare(call, response);
+    if (ready === null) return;
+    const answer = ready.spawn ?? checkAnswer(await this.host.call(ready.id, ready.args), this.schemas.get(`tools.${ready.id}.output`));
+    if (answer === null) return;
+    await this.finish(ready, answer);
+  }
+
+  /** A reply's calls run together (`tool_concurrency: parallel`, §8): each call up to its execution in order, then the
+   * bindings together, their results logged in the order they finished, each followed by its `post_tool` hooks. */
+  private async parallel(pairs: (readonly [LoggedCall, ResponseCall])[]): Promise<void> {
+    const ready: Ready[] = [];
+    for (const [call, r] of pairs) {
+      const p = await this.prepare(call, r);
+      if (p === null) continue;
+      if (p.spawn !== undefined) {
+        if (p.spawn !== null) await this.finish(p, p.spawn);
+        continue;
+      }
+      ready.push(p);
+    }
+    if (ready.length === 0) return;
+    const inputs = ready.map((p) => ({ id: p.id, input: p.args }));
+    let answers: { index: number; answer: unknown }[];
+    if (this.host.callParallel) answers = await this.host.callParallel(inputs);
+    else {
+      answers = [];
+      for (const [index, c] of inputs.entries()) answers.push({ index, answer: await this.host.call(c.id, c.input) });
+    }
+    const seen = new Set<number>();
+    if (!Array.isArray(answers) || answers.length !== ready.length) throw new InfraFailure("malformed parallel answers");
+    for (const a of answers) {
+      if (!isObject(a) || !Number.isInteger(a.index) || a.index < 0 || a.index >= ready.length || seen.has(a.index)) {
+        throw new InfraFailure("malformed parallel answers");
+      }
+      seen.add(a.index);
+      const p = ready[a.index]!;
+      await this.finish(p, checkAnswer(a.answer, this.schemas.get(`tools.${p.id}.output`)));
+    }
+  }
+
+  /** A call up to its execution (§8 step 5): the limit, the tool it resolves to, `pre_check`, the argument check,
+   * `pre_tool`. Null when the call is over (its result or deny is logged); a `core_spawn` call has run. */
+  private async prepare(call: LoggedCall, response: ResponseCall): Promise<Ready | null> {
     if (this.toolCallsUsed >= this.limits.max_tool_calls) throw new Ended("limit");
     for (let r: Run | undefined = this; r; r = r.parent) r.toolCallsUsed += 1;
-    // the tool as the model named it, or as a post_response `modify` renamed it
+    // the tool as the model named it (or as a post_response `modify` renamed it), shown as §8.3 says
+    const name = this.shownName(call.tool);
     let shown = () => ({
-      tool: call.tool, args: argsText(call),
+      tool: name, args: argsText(call),
       args_indented: this.argumentText("malformed" in response ? call : response, true),
     });
-    if (!Object.hasOwn(this.harness.tools ?? {}, call.tool)) {
-      this.result(call, { ok: false, error: this.text("unknown_tool", shown()) });
-      return;
+    const id = resolveTool(this.harness, call.tool);
+    if (id === undefined) {
+      const values = { ...shown(), host: this.hostText("unknown_tool", call.tool, argsText(call)) };
+      this.result(call, call.tool, { ok: false, error: this.text("unknown_tool", values) });
+      return null;
     }
     // Repair before the check (§5.4): the hooks see the model's text; the last `modify` gives the arguments.
     const raw = "raw" in response ? response.raw : undefined;
     const before = {
-      tool: call.tool, args: call.args, ...(raw !== undefined && { raw }), ...(call.malformed !== undefined && { malformed: call.malformed }),
+      tool: id, args: call.args, ...(raw !== undefined && { raw }), ...(call.malformed !== undefined && { malformed: call.malformed }),
     };
-    const repair = (await this.chain("pre_check", { call: before }, call)).filter((d) => d.decision === "modify").at(-1);
+    const checks = await this.chain("pre_check", { call: before }, call, id);
+    const rejected = checks.find((d) => d.decision === "reject");
+    if (rejected) {
+      this.result(call, id, { ok: false, error: rejected.text! });
+      return null;
+    }
+    const repair = checks.filter((d) => d.decision === "modify").at(-1);
     let args = repair ? repair.args! : call.args;
     if (repair) {
       // The texts show the checked arguments, as `shown: modified` would (§8.2).
-      const values = { tool: call.tool, args: this.modifiedText(args, repair.given), args_indented: this.modifiedText(args, repair.given, true) };
+      const values = { tool: name, args: this.modifiedText(args, repair.given), args_indented: this.modifiedText(args, repair.given, true) };
       shown = () => values;
     } else if (call.malformed !== undefined) {
       const parseError = ("parse_error" in response && response.parse_error) || "";
-      this.result(call, { ok: false, error: this.text("malformed_arguments", { tool: call.tool, text: call.malformed, parse_error: parseError }) });
-      return;
+      this.result(call, id, { ok: false, error: this.text("malformed_arguments", { tool: name, text: call.malformed, parse_error: parseError }) });
+      return null;
     }
-    if (!this.schemas.get(`tools.${call.tool}.input`)!(args)) {
-      const schema = call.tool === "core_spawn" ? SPAWN_INPUT : this.harness.tools![call.tool]!.input;
-      const own = this.host.reasons?.(call.tool, args);
+    const level = id === "core_spawn" ? "schema" : this.harness.tools![id]!.check_arguments ?? this.harness.check_arguments ?? "schema";
+    const schema = id === "core_spawn" ? SPAWN_INPUT : this.harness.tools![id]!.input;
+    const fails = level === "schema" ? !this.schemas.get(`tools.${id}.input`)!(args)
+      : level === "required" ? requiredReasons(schema, args).length > 0 : false;
+    if (fails) {
+      const own = this.host.reasons?.(id, args);
       if (own !== undefined && own !== null && (typeof own !== "string" || !isJson(own))) throw new InfraFailure("malformed reasons from the host");
-      const reasons = own ?? argumentReasons(schema, args);
-      this.result(call, { ok: false, error: this.text("invalid_arguments", { ...shown(), reasons }) });
-      return;
+      const reasons = own ?? (level === "schema" ? argumentReasons(schema, args) : requiredReasons(schema, args).join("; "));
+      this.result(call, id, { ok: false, error: this.text("invalid_arguments", { ...shown(), reasons }) });
+      return null;
     }
-    const pre = await this.chain("pre_tool", { call: { tool: call.tool, args } }, call);
-    if (pre.some((d) => d.decision === "deny")) return;
+    const pre = await this.chain("pre_tool", { call: { tool: id, args } }, call, id);
+    if (pre.some((d) => d.decision === "deny")) return null;
     args = pre.filter((d) => d.decision === "modify").at(-1)?.args ?? args;
-    const answer = call.tool === "core_spawn"
-      ? await this.spawn(call, args as unknown as { harness: Harness; task: string })
-      : checkAnswer(await this.host.call(call.tool, args), this.schemas.get(`tools.${call.tool}.output`));
-    if (answer === null) return;
-    this.result(call, answer);
-    const post = await this.chain("post_tool", { call: { tool: call.tool, args }, result: answer }, call);
+    if (id === "core_spawn") {
+      const spawn = await this.spawn(call, args as unknown as { harness: Harness; task: string });
+      return spawn === null ? null : { call, id, args, spawn };
+    }
+    return { call, id, args };
+  }
+
+  /** A call's answer logged, then its `post_tool` hooks (§8 step 5). */
+  private async finish(p: Ready, answer: Answer): Promise<void> {
+    this.result(p.call, p.id, answer);
+    const post = await this.chain("post_tool", { call: { tool: p.id, args: p.args }, result: answer }, p.call, p.id);
     if (post.some((d) => d.decision === "end")) throw new Ended("harness_end"); // the reply's later calls don't run (§5.4)
   }
 
-  private result(call: LoggedCall, answer: Answer): void {
-    this.append("tool_result", { call_id: call.call_id, tool: call.tool, ...answer });
+  /** The host's part of an engine text (§8.2): a string, or "" when the host has none. */
+  private hostText(name: TextName, tool: string, args: string): string {
+    const own = this.host.hostText?.(name, tool, args);
+    if (own === undefined || own === null) return "";
+    if (typeof own !== "string" || !isJson(own)) throw new InfraFailure("malformed host text");
+    return own;
+  }
+
+  private result(call: LoggedCall, tool: string, answer: Answer): void {
+    this.append("tool_result", { call_id: call.call_id, tool, ...answer });
   }
 
   /** `core_spawn` (§10): the narrowing check, then the child run. Null if the check denied it. */
@@ -426,13 +601,13 @@ class Run {
   }
 
   /** Run the hooks of an event in order (§5.2), log each decision, and return the ones that act. */
-  private async chain(event: Event, members: Members, call?: LoggedCall): Promise<Decision[]> {
+  private async chain(event: Event, members: Members, call?: LoggedCall, tool?: string): Promise<Decision[]> {
     const acting: Decision[] = [];
     let current = members.call;
     let replaced: string | undefined;
     let message = members.message;
     let reply = members.reply;
-    const key = call?.tool ?? members.interrupt?.source;
+    const key = tool ?? call?.tool ?? members.interrupt?.source;
     for (const { hook, owner } of this.hooks) {
       if (hook.on !== event || !matches(hook.match, key)) continue;
       // The strings of `with`, filled with the host's values now (§2.1).
@@ -445,7 +620,7 @@ class Run {
         }
       }
       const input: { [k: string]: Json } = {
-        event, hook: hook.id, with: w, step: this.step, turn: this.turn, view: view(this.log.entries, this.scope) as Json,
+        event, hook: hook.id, with: w, step: this.step, turn: this.turn, view: this.view() as Json,
       };
       if (current) input.call = current;
       if (members.result) input.result = members.result;
@@ -454,13 +629,16 @@ class Run {
       if (members.interrupt) input.interrupt = { ...members.interrupt };
       if (members.continued !== undefined) input.continued = members.continued;
       if (reply) input.reply = reply as unknown as Json;
+      if (event === "post_tool" && this.reply) input.reply = this.reply as unknown as Json;
       // The request's messages as they would be rendered now (§5.3), on pre_request with its system prompt and tools;
       // on post_response, the request the response answers.
       let head = members.head ?? 0;
-      if (event === "pre_request" || event === "stop") {
+      let groups = members.groups ?? [];
+      if (event === "pre_request" || event === "stop" || event === "post_tool") {
         const parts = renderParts(this.harness, this.log.entries, this.scope);
         input.context = parts.request.messages as Json;
         head = parts.head;
+        groups = parts.groups;
         if (event === "pre_request") {
           input.system = parts.request.system;
           input.tools = parts.request.tools as unknown as Json;
@@ -474,7 +652,7 @@ class Run {
       }
 
       const ids = event === "post_response" ? members.reply!.tool_calls.map((c) => c.call_id) : undefined;
-      const d = await this.decide(hook, owner, event, input, w, head, current?.tool, ids);
+      const d = await this.decide(hook, owner, event, input, w, head, groups, current?.tool, ids);
       const where: { [k: string]: Json } = call ? { call_id: call.call_id } : {};
       if (d === null) {
         this.append("hook", { hook: hook.id, event, decision: "failed", ...where });
@@ -501,19 +679,19 @@ class Run {
 
   /** One hook's decision (§5.4), or null if the hook failed. */
   private async decide(
-    hook: Hook, owner: Run, event: Event, input: { [k: string]: Json }, w: { [k: string]: Json }, head: number, tool?: string,
-    ids?: string[],
+    hook: Hook, owner: Run, event: Event, input: { [k: string]: Json }, w: { [k: string]: Json }, head: number,
+    groups: string[], tool?: string, ids?: string[],
   ): Promise<Decision | null> {
     const cap = (text: string) => excerpt(text, this.limits.max_hook_text);
+    const capContext = (text: string) => excerpt(text, this.limits.max_context_text);
+    const context = () => (input.context as Json[]).length;
     if (hook.run.startsWith("core_")) {
       if (hook.run === "core_context") {
         // An unwrapped text or a context message is whole (§5.4).
         const whole = w.wrap === false || w.message !== undefined;
-        return {
-          hook, decision: "add_context", text: whole ? (w.text as string) : cap(w.text as string),
-          ...(w.wrap !== undefined && { wrap: w.wrap as boolean }),
-          ...(w.message !== undefined && { message: w.message as unknown as ContextMessage }),
-        };
+        const d: Decision = { hook, decision: "add_context", text: whole ? (w.text as string) : capContext(w.text as string) };
+        for (const k of ["wrap", "message", ...PLACEMENT] as const) if (w[k] !== undefined) (d as unknown as Record<string, Json>)[k] = w[k]!;
+        return d;
       }
       const failure = check(hook.run, w, this.step, this.turn, input.view as ViewEntry[]);
       return failure === null ? { hook, decision: "allow" } : { hook, decision: PUSH_BACK[event]!, text: cap(failure) };
@@ -532,15 +710,22 @@ class Run {
     const decision = out.decision;
     if (typeof decision !== "string" || (decision !== "allow" && !ALLOWED[event].includes(decision))) return null;
     const members = Object.keys(out).filter((k) => k !== "decision").sort().join(",");
+    const names = members === "" ? [] : members.split(",");
     if (decision === "allow") return members === "" ? { hook, decision } : null;
     if (decision === "modify" && event === "pre_check") return this.repair(hook, out, members);
     if (decision === "modify" && event === "post_response") return changedCalls(hook, out, members, ids ?? []);
-    if (decision === "retry") return retry(hook, out, (input.context as Json[]).length, head, cap);
+    if (decision === "retry") return this.retry(hook, out, context(), head, groups, cap);
     if (decision === "end") {
       if (members !== "" && members !== "text") return null;
       if (out.text !== undefined && (typeof out.text !== "string" || !isJson(out.text))) return null;
       return { hook, decision, ...(out.text !== undefined && { text: cap(out.text as string) }) };
     }
+    if (decision === "reject") {
+      // The call's result, whole (§5.4).
+      if (members !== "text" || typeof out.text !== "string" || !isJson(out.text)) return null;
+      return { hook, decision, text: out.text };
+    }
+    if (decision === "rewrite") return rewrite(hook, out, names, input.context as Json[]);
     if (decision === "replace" && event === "user_prompt") {
       // The admitted message, whole (§5.4).
       if (members !== "text" || typeof out.text !== "string" || !isJson(out.text)) return null;
@@ -553,25 +738,145 @@ class Run {
       return { hook, decision, args: out.args as Json, ...(out.text !== undefined && { text: cap(out.text as string) }) };
     }
     if (decision === "replace_context") {
-      const rc = replacement(out, (input.context as Json[]).length, head, cap);
+      const rc = this.replacement(out, context(), head, groups, cap);
       return rc && { hook, decision, ...rc };
     }
     if (decision === "add_context" || decision === "continue") {
-      // Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole.
-      const names = members.split(",");
-      if (!names.includes("text") || names.some((m) => m !== "text" && m !== "wrap" && m !== "message")) return null;
+      // Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole. An unwrapped
+      // text takes its placement (`role`, `join`, `lead`, `transient`), a `continue` request parameters.
+      const allowed = ["text", "wrap", "message", ...PLACEMENT, ...(decision === "continue" ? ["request", "sticky"] : [])];
+      if (!names.includes("text") || names.some((m) => !allowed.includes(m))) return null;
       if (typeof out.text !== "string" || !isJson(out.text)) return null;
       if (out.wrap !== undefined && (typeof out.wrap !== "boolean" || !(decision === "continue" || WRAPS.has(event)))) return null;
       const message = out.message;
       if (message !== undefined && (event !== "session_start" || !isContextMessage(message))) return null;
+      const placement = this.placement(out, out.wrap === false);
+      if (placement === null) return null;
+      const params = this.params(out);
+      if (params === null) return null;
       const whole = out.wrap === false || message !== undefined;
       return {
-        hook, decision, text: whole ? out.text : cap(out.text), ...(out.wrap !== undefined && { wrap: out.wrap as boolean }),
-        ...(message !== undefined && { message: message as ContextMessage }),
+        hook, decision, text: whole ? out.text : decision === "add_context" ? capContext(out.text) : cap(out.text),
+        ...(out.wrap !== undefined && { wrap: out.wrap as boolean }),
+        ...(message !== undefined && { message: message as ContextMessage }), ...placement, ...params,
       };
     }
     if (members !== "text" || typeof out.text !== "string" || !isJson(out.text)) return null;
     return { hook, decision, text: cap(out.text) };
+  }
+
+  /** The placement members of a decision's text (§5.4): `role` (user, developer, system), `join` ("parts" or a
+   * separator), `lead` and `transient` (request, until_tool), only on an unwrapped text; `transient` neither with
+   * `join` nor with `lead`. Null if they are wrong. */
+  private placement(out: { [k: string]: unknown }, unwrapped: boolean): Partial<Decision> | null {
+    const d: Partial<Decision> = {};
+    if (PLACEMENT.every((k) => out[k] === undefined)) return d;
+    if (!unwrapped) return null;
+    if (out.role !== undefined) {
+      if (!["user", "developer", "system"].includes(out.role as string)) return null;
+      d.role = out.role as string;
+    }
+    if (out.join !== undefined) {
+      if (typeof out.join !== "string" || !isJson(out.join)) return null;
+      d.join = out.join;
+    }
+    if (out.lead !== undefined) {
+      if (typeof out.lead !== "boolean") return null;
+      d.lead = out.lead;
+    }
+    if (out.transient !== undefined) {
+      if (out.transient !== "request" && out.transient !== "until_tool") return null;
+      if (out.join !== undefined || out.lead !== undefined) return null;
+      d.transient = out.transient;
+    }
+    return d;
+  }
+
+  /** A decision's request parameters (§9.5): `request` and `sticky`. Null if they are wrong. */
+  private params(out: { [k: string]: unknown }): Partial<Decision> | null {
+    if (out.request === undefined) return out.sticky === undefined ? {} : null;
+    const request = requestParams(out.request, this.harness);
+    if (request === null) return null;
+    if (out.sticky !== undefined && typeof out.sticky !== "boolean") return null;
+    return { request, ...(out.sticky !== undefined && { sticky: out.sticky as boolean }) };
+  }
+
+  /** A `retry` (§5.4): optional `text`, `wrap`, `keep_reply`, a `replace_context` in that decision's shape, the
+   * placement of its text (its `transient` also for the kept reply) and request parameters. */
+  private retry(
+    hook: Hook, out: { [k: string]: unknown }, context: number, head: number, groups: string[], cap: (text: string) => string,
+  ): Decision | null {
+    const names = Object.keys(out).filter((k) => k !== "decision");
+    if (names.some((k) => !["text", "wrap", "keep_reply", "replace_context", ...PLACEMENT, "request", "sticky"].includes(k))) return null;
+    if ((out.wrap !== undefined && typeof out.wrap !== "boolean") || (out.keep_reply !== undefined && typeof out.keep_reply !== "boolean")) return null;
+    if (out.text !== undefined && (typeof out.text !== "string" || !isJson(out.text))) return null;
+    // Without a text, only `transient` applies (to the kept reply); with one, the text must be unwrapped.
+    const unwrapped = out.text === undefined ? PLACEMENT.every((k) => k === "transient" || out[k] === undefined) : out.wrap === false;
+    const placement = this.placement(out, unwrapped);
+    if (placement === null) return null;
+    const params = this.params(out);
+    if (params === null) return null;
+    const d: Decision = { hook, decision: "retry", ...placement, ...params };
+    if (out.text !== undefined) d.text = out.wrap === false ? (out.text as string) : cap(out.text as string);
+    if (out.wrap !== undefined) d.wrap = out.wrap as boolean;
+    if (out.keep_reply !== undefined) d.keep_reply = out.keep_reply as boolean;
+    if (out.replace_context !== undefined) {
+      if (!isObject(out.replace_context)) return null;
+      const rc = this.replacement(out.replace_context, context, head, groups, cap);
+      if (!rc) return null;
+      d.replace_context = rc;
+    }
+    return d;
+  }
+
+  /** A `replace_context`'s members (§5.4), on `pre_request` or inside a `retry`: `text` with optional `keep` (at most
+   * the conversation's messages) and `wrap`, or a `messages` list; either with an optional `system`. `context` is the
+   * number of the hook input's context messages, `head` how many of them are context messages and `groups` their
+   * groups. Unwrapped texts, the list's and `system` are whole. */
+  private replacement(
+    out: { [k: string]: unknown }, context: number, head: number, groups: string[], cap: (text: string) => string,
+  ): Replacement | null {
+    const names = Object.keys(out).filter((k) => k !== "decision");
+    if (names.some((k) => !["text", "keep", "wrap", "messages", "system"].includes(k))) return null;
+    if (out.system !== undefined && (typeof out.system !== "string" || !isJson(out.system))) return null;
+    const system = out.system !== undefined ? { system: out.system as string } : {};
+    if (out.messages !== undefined) {
+      if (out.text !== undefined || out.keep !== undefined || out.wrap !== undefined || !Array.isArray(out.messages)) return null;
+      const seen = new Set<number>();
+      const named = new Set<string>();
+      const messages: ListItem[] = [];
+      for (const m of out.messages as unknown[]) {
+        if (!isObject(m)) return null;
+        const keys = Object.keys(m).sort().join(",");
+        if (keys === "keep") {
+          const i = m.keep;
+          if (!Number.isInteger(i) || (i as number) < head || (i as number) >= context || seen.has(i as number)) return null;
+          seen.add(i as number);
+          messages.push({ keep: i as number });
+        } else if (keys === "context") {
+          // A group of context messages moves here (§5.4).
+          if (typeof m.context !== "string" || !groups.includes(m.context) || named.has(m.context)) return null;
+          named.add(m.context);
+          messages.push({ context: m.context });
+        } else {
+          const extra = Object.keys(m).filter((k) => k !== "role" && k !== "text");
+          if (!["user", "assistant", "developer", "system"].includes(m.role as string) || typeof m.text !== "string" || !isJson(m.text)) return null;
+          if (extra.some((k) => !(PLACEMENT as readonly string[]).includes(k) || k === "role")) return null;
+          const placement = this.placement({ ...m, role: undefined }, true);
+          if (placement === null || (m.role === "assistant" && (m.join !== undefined || m.lead !== undefined))) return null;
+          messages.push({ role: m.role as "user", text: m.text, ...placement } as ListItem);
+        }
+      }
+      return { messages, ...system };
+    }
+    if (typeof out.text !== "string" || !isJson(out.text)) return null;
+    const keep = out.keep;
+    if (keep !== undefined && !(Number.isInteger(keep) && (keep as number) >= 0 && (keep as number) <= context - head)) return null;
+    if (out.wrap !== undefined && typeof out.wrap !== "boolean") return null;
+    return {
+      text: out.wrap === false ? out.text : cap(out.text),
+      ...(keep !== undefined && { keep: keep as number }), ...(out.wrap !== undefined && { wrap: out.wrap as boolean }), ...system,
+    };
   }
 
   /** A `pre_check` `modify` (§5.4): `args`, `shown` and, with `shown: modified`, an optional `args_text` that reads as
@@ -597,74 +902,58 @@ function changedCalls(hook: Hook, out: { [k: string]: unknown }, members: string
   if (members !== "calls" || !Array.isArray(calls) || !isJson(calls)) return null;
   const seen = new Set<string>();
   for (const c of calls) {
-    if (!isObject(c) || Object.keys(c).sort().join(",") !== "call_id,tool" || typeof c.tool !== "string"
+    const keys = Object.keys(c ?? {}).sort().join(",");
+    if (!isObject(c) || (keys !== "call_id,tool" && keys !== "call_id,tool,transient") || typeof c.tool !== "string"
       || typeof c.call_id !== "string" || !ids.includes(c.call_id) || seen.has(c.call_id)) return null;
+    if (c.transient !== undefined && c.transient !== "request" && c.transient !== "until_tool") return null;
     seen.add(c.call_id);
   }
-  return { hook, decision: "modify", calls: (calls as CallChange[]).map((c) => ({ call_id: c.call_id, tool: c.tool })) };
-}
-
-/** A `retry` (§5.4): optional `text`, `wrap`, `keep_reply` and a `replace_context` in that decision's shape. */
-function retry(hook: Hook, out: { [k: string]: unknown }, context: number, head: number, cap: (text: string) => string): Decision | null {
-  const names = Object.keys(out).filter((k) => k !== "decision");
-  if (names.some((k) => !["text", "wrap", "keep_reply", "replace_context"].includes(k))) return null;
-  if ((out.wrap !== undefined && typeof out.wrap !== "boolean") || (out.keep_reply !== undefined && typeof out.keep_reply !== "boolean")) return null;
-  if (out.text !== undefined && (typeof out.text !== "string" || !isJson(out.text))) return null;
-  const d: Decision = { hook, decision: "retry" };
-  if (out.text !== undefined) d.text = out.wrap === false ? (out.text as string) : cap(out.text as string);
-  if (out.wrap !== undefined) d.wrap = out.wrap as boolean;
-  if (out.keep_reply !== undefined) d.keep_reply = out.keep_reply as boolean;
-  if (out.replace_context !== undefined) {
-    if (!isObject(out.replace_context)) return null;
-    const rc = replacement(out.replace_context, context, head, cap);
-    if (!rc) return null;
-    d.replace_context = rc;
-  }
-  return d;
-}
-
-/** A `replace_context`'s members (§5.4), on `pre_request` or inside a `retry`: `text` with optional `keep` (at most the
- * conversation's messages) and `wrap`, or a `messages` list; either with an optional `system`. `context` is the
- * number of the hook input's context messages, `head` how many of them are context messages. Unwrapped texts, the
- * list's and `system` are whole. */
-function replacement(out: { [k: string]: unknown }, context: number, head: number, cap: (text: string) => string): Replacement | null {
-  const names = Object.keys(out).filter((k) => k !== "decision");
-  if (names.some((k) => !["text", "keep", "wrap", "messages", "system"].includes(k))) return null;
-  if (out.system !== undefined && (typeof out.system !== "string" || !isJson(out.system))) return null;
-  const system = out.system !== undefined ? { system: out.system as string } : {};
-  if (out.messages !== undefined) {
-    if (out.text !== undefined || out.keep !== undefined || out.wrap !== undefined || !Array.isArray(out.messages)) return null;
-    const seen = new Set<number>();
-    const messages: ListItem[] = [];
-    for (const m of out.messages as unknown[]) {
-      if (!isObject(m)) return null;
-      const keys = Object.keys(m).sort().join(",");
-      if (keys === "keep") {
-        const i = m.keep;
-        if (!Number.isInteger(i) || (i as number) < head || (i as number) >= context || seen.has(i as number)) return null;
-        seen.add(i as number);
-        messages.push({ keep: i as number });
-      } else if (keys === "role,text") {
-        if ((m.role !== "user" && m.role !== "assistant") || typeof m.text !== "string" || !isJson(m.text)) return null;
-        messages.push({ role: m.role, text: m.text });
-      } else return null;
-    }
-    return { messages, ...system };
-  }
-  if (typeof out.text !== "string" || !isJson(out.text)) return null;
-  const keep = out.keep;
-  if (keep !== undefined && !(Number.isInteger(keep) && (keep as number) >= 0 && (keep as number) <= context - head)) return null;
-  if (out.wrap !== undefined && typeof out.wrap !== "boolean") return null;
   return {
-    text: out.wrap === false ? out.text : cap(out.text),
-    ...(keep !== undefined && { keep: keep as number }), ...(out.wrap !== undefined && { wrap: out.wrap as boolean }), ...system,
+    hook, decision: "modify",
+    calls: (calls as CallChange[]).map((c) => ({ call_id: c.call_id, tool: c.tool, ...(c.transient !== undefined && { transient: c.transient }) })),
   };
 }
 
-/** A context message's `message` (§5.4): `role` system, developer or user, and an optional string `group`. */
+/** A `rewrite` (§5.4, `pre_request`): `results`, a non-empty list of `{call_id, text}` naming tool messages of the
+ * hook input's `context`, none twice; optional `transient: true`. */
+function rewrite(hook: Hook, out: { [k: string]: unknown }, names: string[], context: Json[]): Decision | null {
+  if (!names.includes("results") || names.some((k) => k !== "results" && k !== "transient")) return null;
+  if (out.transient !== undefined && typeof out.transient !== "boolean") return null;
+  const results = out.results;
+  if (!Array.isArray(results) || results.length === 0) return null;
+  const tools = new Set(context.flatMap((m) => (isObject(m) && m.role === "tool" ? [m.call_id as string] : [])));
+  const seen = new Set<string>();
+  for (const r of results) {
+    if (!isObject(r) || Object.keys(r).sort().join(",") !== "call_id,text" || typeof r.call_id !== "string"
+      || typeof r.text !== "string" || !isJson(r.text) || !tools.has(r.call_id) || seen.has(r.call_id)) return null;
+    seen.add(r.call_id);
+  }
+  const d: Decision = { hook, decision: "rewrite", results: (results as { call_id: string; text: string }[]).map((r) => ({ call_id: r.call_id, text: r.text })) };
+  if (out.transient !== undefined) d.transient = out.transient as boolean;
+  return d;
+}
+
+/** Request parameters (§9.5): `max_tokens` (a non-negative integer), `reasoning_effort` (a string), `tool_choice`
+ * (`auto`, `none`, `required`) and `tools` (distinct declared tool ids). Null if they are wrong. */
+export function requestParams(v: unknown, harness: Harness): RequestParams | null {
+  if (!isObject(v) || !isJson(v)) return null;
+  for (const [k, x] of Object.entries(v)) {
+    if (k === "max_tokens" && Number.isInteger(x) && (x as number) >= 0) continue;
+    if (k === "reasoning_effort" && typeof x === "string") continue;
+    if (k === "tool_choice" && (x === "auto" || x === "none" || x === "required")) continue;
+    if (k === "tools" && Array.isArray(x) && new Set(x).size === x.length
+      && x.every((t) => typeof t === "string" && Object.hasOwn(harness.tools ?? {}, t))) continue;
+    return null;
+  }
+  return v as RequestParams;
+}
+
+/** A context message's `message` (§5.4): `role` system, developer or user, an optional string `group` and an optional
+ * boolean `lead`. */
 function isContextMessage(m: unknown): boolean {
   if (!isObject(m) || !["system", "developer", "user"].includes(m.role as string)) return false;
-  return Object.keys(m).every((k) => k === "role" || (k === "group" && typeof m.group === "string" && isJson(m.group)));
+  return Object.keys(m).every((k) => k === "role" || (k === "group" && typeof m.group === "string" && isJson(m.group))
+    || (k === "lead" && typeof m.lead === "boolean"));
 }
 
 function matches(match: string | string[] | undefined, key: string | undefined): boolean {
@@ -724,7 +1013,9 @@ function isResponseCall(c: unknown): boolean {
   if ("malformed" in c) {
     return typeof c.malformed === "string" && (c.parse_error === undefined || typeof c.parse_error === "string") && c.raw === undefined;
   }
-  return c.parse_error === undefined && (c.raw === undefined || (typeof c.raw === "string" && reads(c.raw, c.args)));
+  // An empty `raw` is an argument text a provider reads as no arguments: `args` is {} (§14).
+  const empty = c.raw === "" && isObject(c.args) && Object.keys(c.args).length === 0;
+  return c.parse_error === undefined && (c.raw === undefined || empty || (typeof c.raw === "string" && reads(c.raw, c.args)));
 }
 
 /** `raw` is JSON text whose value (read as §1 reads numbers) is `args`. */
@@ -746,7 +1037,8 @@ function checkResponse(v: unknown): ModelResponse {
     && (v.usage === undefined || isObject(v.usage))
     && (v.finish === undefined || typeof v.finish === "string")
     && (v.failure === undefined || typeof v.failure === "string")
-    && (v.tool_calls === undefined || (Array.isArray(v.tool_calls) && v.tool_calls.every(isResponseCall)));
+    && (v.tool_calls === undefined || (Array.isArray(v.tool_calls) && v.tool_calls.every(isResponseCall)))
+    && (v.attempts === undefined || (Array.isArray(v.attempts) && v.attempts.every((a) => typeof a === "string")));
   if (!ok || !isJson(v)) throw new InfraFailure("malformed model response");
   return v as ModelResponse;
 }

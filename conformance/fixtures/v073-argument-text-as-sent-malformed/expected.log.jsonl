@@ -1,0 +1,9 @@
+{"depth":0,"harness_hash":"1838280317cff9f0b15d96ca3b8d1da2ade35b8e77595e74232951967469e544","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{},"args_text":"{\"cmd\": \"echo","call_id":"m1","malformed":"{\"cmd\": \"echo","tool":"t"},{"args":{},"args_text":"","call_id":"m2","tool":"t"},{"args":{"cmd":"ls"},"args_text":"{\"cmd\":  \"ls\"}","call_id":"m3","tool":"t"}],"type":"assistant"}
+{"call_id":"m1","error":"Invalid arguments: unexpected end","ok":false,"seq":5,"tool":"t","type":"tool_result"}
+{"call_id":"m2","ok":true,"result":"empty ran","seq":6,"tool":"t","type":"tool_result"}
+{"call_id":"m3","ok":true,"result":"ls ran","seq":7,"tool":"t","type":"tool_result"}
+{"seq":8,"step":2,"text":"done","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":9,"type":"run_end"}

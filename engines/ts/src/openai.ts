@@ -22,7 +22,7 @@ export function toChat(request: Request, model: string, extra: Obj = {}, reasoni
   const messages: Obj[] = request.system ? [{ role: "system", content: request.system }] : [];
   for (const [i, m] of request.messages.entries()) {
     if (m.role === "user") messages.push({ role: "user", content: m.text });
-    // A context message (§9): its role, `developer` as `system`, and its text (the parts joined).
+    // A system or developer message (§9): `developer` as `system`, and its text (the parts joined).
     else if (m.role === "system" || m.role === "developer") messages.push({ role: "system", content: m.text });
     else if (m.role === "assistant") {
       const message: Obj = { role: "assistant", content: m.text || m.tool_calls.length === 0 ? m.text : null };
@@ -41,6 +41,8 @@ export function toChat(request: Request, model: string, extra: Obj = {}, reasoni
       type: "function", function: { name: t.name, description: t.description, parameters: t.input },
     }));
   }
+  // The request parameters (§9.5) under Chat Completions' names; the host's own extras come after.
+  for (const [k, v] of Object.entries(request.params ?? {})) body[k] = v as Json;
   return { ...body, ...extra };
 }
 

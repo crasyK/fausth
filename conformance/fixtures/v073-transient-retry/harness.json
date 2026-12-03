@@ -1,0 +1,23 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "transient-retry",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "reask": {}
+ },
+ "hooks": [
+  {
+   "id": "reask",
+   "on": "post_response",
+   "run": "reask"
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "aliases-shown-model",
+ "prompt": "P.",
+ "name_shown": "model",
+ "tools": {
+  "exec": {
+   "description": "Run a command.",
+   "input": {
+    "type": "object",
+    "required": [
+     "command"
+    ],
+    "properties": {
+     "command": {
+      "type": "string"
+     }
+    }
+   },
+   "aliases": [
+    "bash"
+   ]
+  }
+ },
+ "texts": {
+  "invalid_arguments": "{tool}: {reasons}"
+ }
+}

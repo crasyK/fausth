@@ -1,0 +1,2 @@
+{"messages":[{"role":"user","text":"Go."}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"}]}
+{"messages":[{"role":"user","text":"Go."},{"role":"assistant","text":"Two calls.","tool_calls":[{"args":{"i":1},"call_id":"u1","tool":"t"},{"args":{"i":2},"call_id":"u2","tool":"t"}]},{"call_id":"u1","role":"tool","text":"one","tool":"t"},{"call_id":"u2","role":"tool","text":"two","tool":"t"}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"}]}

@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","text":"Go."}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"}]}

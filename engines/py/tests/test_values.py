@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from fausth.values import argument_text, canonical, excerpt, hash, parse_json, sorted_ascii_text
+from fausth.values import argument_text, canonical, excerpt, hash, json_escaped, parse_json, python_dumps_text, sorted_ascii_text
 
 VECTORS = json.loads((Path(__file__).resolve().parents[3] / "conformance" / "values.json").read_text("utf-8"))
 
@@ -55,3 +55,14 @@ def test_the_argument_text_needs_a_canonical_form():
 def test_canonical_rejects_values_that_are_not_json(value):
     with pytest.raises(ValueError):
         canonical(value)
+
+
+@pytest.mark.parametrize("case", VECTORS["python_dumps"], ids=lambda c: c["name"])
+def test_python_dumps(case):
+    assert python_dumps_text(case["raw"]) == case["text"]
+    assert python_dumps_text(case["raw"], True) == case["indented"]
+
+
+def test_json_escaped():
+    """0.7.3: a string as inside a JSON string, without its quotes (`{name:json}`, `${NAME:json}`)."""
+    assert json_escaped('a "b"\n\\ é\u0001') == 'a \\"b\\"\\n\\\\ é\\u0001'

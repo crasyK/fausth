@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"149a78e59416f679e205d5ccd9410e1ba4b8a79cd1b083c50ffb70456e5c293c","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"5452d5be764da5b3dc971c90292d2a0985398e6c6cfaf718221b5577941b4a56","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"dev","message":{"role":"developer"},"seq":2,"text":"Developer context.","type":"hook"}
 {"seq":3,"text":"P","type":"system"}
 {"seq":4,"text":"task","type":"user"}
@@ -6,7 +6,7 @@
 {"decision":"allow","event":"pre_request","hook":"bad-keep-twice","seq":6,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-out-of-range","seq":7,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-text-and-messages","seq":8,"type":"hook"}
-{"decision":"allow","event":"pre_request","hook":"bad-system-role","seq":9,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-role","seq":9,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-with-text","seq":10,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":11,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-with-messages","seq":12,"type":"hook"}
@@ -19,7 +19,7 @@
 {"decision":"allow","event":"pre_request","hook":"bad-keep-twice","seq":19,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-out-of-range","seq":20,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-text-and-messages","seq":21,"type":"hook"}
-{"decision":"allow","event":"pre_request","hook":"bad-system-role","seq":22,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-role","seq":22,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-with-text","seq":23,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":24,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-with-messages","seq":25,"type":"hook"}
@@ -32,7 +32,7 @@
 {"decision":"failed","event":"pre_request","hook":"bad-keep-twice","seq":32,"type":"hook"}
 {"decision":"failed","event":"pre_request","hook":"bad-keep-out-of-range","seq":33,"type":"hook"}
 {"decision":"failed","event":"pre_request","hook":"bad-text-and-messages","seq":34,"type":"hook"}
-{"decision":"failed","event":"pre_request","hook":"bad-system-role","seq":35,"type":"hook"}
+{"decision":"failed","event":"pre_request","hook":"bad-role","seq":35,"type":"hook"}
 {"decision":"failed","event":"pre_request","hook":"bad-keep-with-text","seq":36,"type":"hook"}
 {"decision":"failed","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":37,"type":"hook"}
 {"decision":"failed","event":"pre_request","hook":"bad-keep-with-messages","seq":38,"type":"hook"}
@@ -44,7 +44,7 @@
 {"decision":"allow","event":"pre_request","hook":"bad-keep-twice","seq":44,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-out-of-range","seq":45,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-text-and-messages","seq":46,"type":"hook"}
-{"decision":"allow","event":"pre_request","hook":"bad-system-role","seq":47,"type":"hook"}
+{"decision":"allow","event":"pre_request","hook":"bad-role","seq":47,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-with-text","seq":48,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-beyond-conversation","seq":49,"type":"hook"}
 {"decision":"allow","event":"pre_request","hook":"bad-keep-with-messages","seq":50,"type":"hook"}

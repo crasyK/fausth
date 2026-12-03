@@ -1,5 +1,5 @@
 {
- "spec": "harness/0.7.2",
+ "spec": "harness/0.7.3",
  "name": "messages",
  "prompt": "P",
  "tools": {
@@ -79,7 +79,7 @@
    "on_failure": "skip"
   },
   {
-   "id": "bad-system-role",
+   "id": "bad-role",
    "on": "pre_request",
    "run": "bad",
    "on_failure": "skip"

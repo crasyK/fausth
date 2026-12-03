@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "bash", "args": {"command": "ls"}, "call_id": "n1"}, {"tool": "BASH", "args": {"command": "ls"}, "call_id": "n2"}, {"tool": "bash", "args": {}, "call_id": "n3"}]}
+{"text": "done"}

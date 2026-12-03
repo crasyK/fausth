@@ -28,6 +28,15 @@ def replay(directory: str | Path) -> tuple[str, str]:
     requests: list[str] = []
     values_file = d / "host_values.json"  # the host's values when a hook fires (§2.1, §14)
     values = json.loads(values_file.read_text("utf-8")) if values_file.exists() else {}
+    value_steps = _lines(d / "host_values.jsonl")  # `{step, values}`: values that hold from that step on
+    detached = _lines(d / "detached.jsonl")  # `{step, id, text}`: results of detached runs (§13.2)
+    host_texts = _lines(d / "host_text.jsonl")  # `{text}`: the host's part of each engine text that asks (§8.2)
+
+    def answer(id: str) -> Any:
+        line = tools.pop(0) if tools else None
+        if line is None or line.get("id") != id or line.get("unreachable") is True:
+            raise InfraFailure(f"tools.jsonl has no answer for {id}")
+        return {k: v for k, v in line.items() if k != "id"}
 
     class _Host:
         def user(self) -> str | None:
@@ -52,10 +61,38 @@ def replay(directory: str | Path) -> tuple[str, str]:
             return line
 
         def call(self, id: str, input: Any) -> Any:
-            line = tools.pop(0) if tools else None
-            if line is None or line.get("id") != id or line.get("unreachable") is True:
-                raise InfraFailure(f"tools.jsonl has no answer for {id}")
-            return {k: v for k, v in line.items() if k != "id"}
+            return answer(id)
+
+        def call_parallel(self, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            # The calls finish in the order of their lines: each line answers the first call of its id not answered.
+            out = []
+            open_calls = [{**c, "index": i} for i, c in enumerate(calls)]
+            while open_calls:
+                at = next((i for i, c in enumerate(open_calls) if tools and c["id"] == tools[0].get("id")), -1)
+                if at < 0:
+                    raise InfraFailure("tools.jsonl has no answer for the parallel calls")
+                c = open_calls.pop(at)
+                out.append({"index": c["index"], "answer": answer(c["id"])})
+            return out
+
+        def detached(self, step: int) -> list[dict[str, Any]]:
+            due = [line for line in detached if line["step"] <= step]
+            detached[:] = [line for line in detached if line["step"] > step]
+            return [{k: v for k, v in line.items() if k != "step"} for line in due]
+
+        def wait_detached(self) -> list[dict[str, Any]]:
+            due = list(detached)
+            detached.clear()
+            return [{k: v for k, v in line.items() if k != "step"} for line in due]
+
+        def host_text(self, name: str, tool: str, args: str) -> str | None:
+            # The next line's text; none when the file has no more lines (the engine writes "").
+            if not host_texts:
+                return None
+            line = host_texts.pop(0)
+            if not isinstance(line.get("text"), str):
+                raise InfraFailure("a host_text.jsonl line has no text")
+            return line["text"]
 
         def interrupts(self, step: int) -> list[dict[str, str]]:
             due = [line for line in pending if line["step"] <= step]
@@ -63,7 +100,12 @@ def replay(directory: str | Path) -> tuple[str, str]:
             return [{"source": line.get("source"), "text": line.get("text")} for line in due]
 
         def host_values(self) -> dict[str, Any]:
-            return values
+            # The values from host_values.json, then those of every host_values.jsonl line whose step has come.
+            now = dict(values)
+            for line in value_steps:
+                if line["step"] <= len(requests):
+                    now.update(line["values"])
+            return now
 
         def harness(self, step: int) -> Any:
             if not reloads or reloads[0]["step"] > step:

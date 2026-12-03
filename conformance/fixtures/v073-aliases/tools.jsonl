@@ -1,0 +1,6 @@
+{"id": "exec", "ok": true, "result": "files"}
+{"id": "see", "ok": true, "result": {"decision": "allow"}}
+{"id": "apply_patch", "ok": true, "result": "patched"}
+{"id": "read", "ok": true, "result": "content"}
+{"id": "exec", "ok": true, "result": "/"}
+{"id": "see", "ok": true, "result": {"decision": "allow"}}

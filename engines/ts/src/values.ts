@@ -60,8 +60,8 @@ export function argumentText(value: unknown, indented = false): string {
 }
 
 /** How a call's arguments go back to the model (§9.4): a harness's `argument_text`. */
-export type ArgumentForm = "model_order" | "sorted_ascii" | "as_sent";
-export const ARGUMENT_FORMS: readonly ArgumentForm[] = ["model_order", "sorted_ascii", "as_sent"];
+export type ArgumentForm = "model_order" | "sorted_ascii" | "as_sent" | "python_dumps";
+export const ARGUMENT_FORMS: readonly ArgumentForm[] = ["model_order", "sorted_ascii", "as_sent", "python_dumps"];
 
 /** A JSON value as Python's `json.loads` reads it: an integer token stays exact (its digits), any other number is a
  * double; a name that occurs twice keeps its last value. */
@@ -182,23 +182,26 @@ function byCodePoint(a: string, b: string): number {
   return x.length - y.length;
 }
 
-function writePython(v: PyValue, newline: string | null): string {
+/** Python's `json.dumps` of a value `json.loads` read: `sorted` sorts members by code point; compact (no `newline`)
+ * with `item` and `key` as separators, else indented by two spaces per level with `,` and `: `. */
+function writePython(v: PyValue, newline: string | null, sorted: boolean, item: string, key: string): string {
+  const w = (x: PyValue, n: string | null) => writePython(x, n, sorted, item, key);
   if (v === null) return "null";
   if (v === true) return "true";
   if (v === false) return "false";
   if (typeof v === "string") return asciiQuote(v);
   if (Array.isArray(v)) {
     if (v.length === 0) return "[]";
-    if (newline === null) return `[${v.map((x) => writePython(x, null)).join(",")}]`;
+    if (newline === null) return `[${v.map((x) => w(x, null)).join(item)}]`;
     const inner = `${newline}  `;
-    return `[${inner}${v.map((x) => writePython(x, inner)).join(`,${inner}`)}${newline}]`;
+    return `[${inner}${v.map((x) => w(x, inner)).join(`,${inner}`)}${newline}]`;
   }
   if (v instanceof Map) {
     if (v.size === 0) return "{}";
-    const names = [...v.keys()].sort(byCodePoint);
-    if (newline === null) return `{${names.map((k) => `${asciiQuote(k)}:${writePython(v.get(k)!, null)}`).join(",")}}`;
+    const names = sorted ? [...v.keys()].sort(byCodePoint) : [...v.keys()];
+    if (newline === null) return `{${names.map((k) => `${asciiQuote(k)}${key}${w(v.get(k)!, null)}`).join(item)}}`;
     const inner = `${newline}  `;
-    return `{${inner}${names.map((k) => `${asciiQuote(k)}: ${writePython(v.get(k)!, inner)}`).join(`,${inner}`)}${newline}}`;
+    return `{${inner}${names.map((k) => `${asciiQuote(k)}: ${w(v.get(k)!, inner)}`).join(`,${inner}`)}${newline}}`;
   }
   return "int" in v ? v.int : pythonFloat(v.float);
 }
@@ -210,5 +213,21 @@ function writePython(v: PyValue, newline: string | null): string {
  */
 export function sortedAsciiText(raw: string, indented = false): string {
   canonical(JSON.parse(raw));
-  return writePython(readTokens(raw), indented ? "\n" : null);
+  return writePython(readTokens(raw), indented ? "\n" : null, true, ",", ":");
+}
+
+/**
+ * The argument text in the form `python_dumps` (§9.4), from the model's argument text `raw`: what Python writes with
+ * `json.dumps(json.loads(raw))`, its default separators `", "` and `": "`, members in the model's order (a repeated
+ * name keeps its first place and its last value); with `indented`, `json.dumps(json.loads(raw), indent=2)`.
+ */
+export function pythonDumpsText(raw: string, indented = false): string {
+  canonical(JSON.parse(raw));
+  return writePython(readTokens(raw), indented ? "\n" : null, false, ", ", ": ");
+}
+
+/** A string escaped as inside a JSON string, without its quotes (`{name:json}`, `${NAME:json}`): `"`, `\\` and
+ * the characters below U+0020 escaped as in canonical form (§1), every other character as it is. */
+export function jsonEscaped(s: string): string {
+  return JSON.stringify(s).slice(1, -1);
 }

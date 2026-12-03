@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","text":"Go.\n\n<hook event=\"user_prompt\" id=\"note\" decision=\"add_context\">turn note</hook>"}],"system":"P.","tools":[{"description":"Starts a sub-agent; its report comes as a later turn.","input":{"type":"object"},"name":"dispatch"},{"description":"A tool.","input":{"type":"object"},"name":"plain"}]}

@@ -1,0 +1,77 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "context-move",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "bad": {},
+  "compact": {}
+ },
+ "hooks": [
+  {
+   "id": "r1",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "R1",
+    "message": {
+     "role": "user",
+     "group": "reminders"
+    }
+   }
+  },
+  {
+   "id": "r2",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "R2",
+    "message": {
+     "role": "user",
+     "group": "reminders"
+    }
+   }
+  },
+  {
+   "id": "git",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "git snapshot",
+    "message": {
+     "role": "user",
+     "group": "git"
+    }
+   }
+  },
+  {
+   "id": "dev",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "Dev.",
+    "message": {
+     "role": "developer"
+    }
+   }
+  },
+  {
+   "id": "bad",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "compact",
+   "on": "pre_request",
+   "run": "compact"
+  }
+ ]
+}

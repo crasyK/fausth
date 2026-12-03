@@ -1,0 +1,46 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "parallel",
+ "prompt": "P.",
+ "tool_concurrency": "parallel",
+ "tools": {
+  "slow": {
+   "description": "Slow.",
+   "input": {
+    "type": "object"
+   }
+  },
+  "fast": {
+   "description": "Fast.",
+   "input": {
+    "type": "object"
+   }
+  },
+  "x": {
+   "description": "Denied.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "no-x",
+   "on": "pre_tool",
+   "match": "x",
+   "run": "core_deny",
+   "with": {
+    "text": "x is off"
+   }
+  },
+  {
+   "id": "fast-note",
+   "on": "post_tool",
+   "match": "fast",
+   "run": "core_context",
+   "with": {
+    "text": "fast finished first"
+   }
+  }
+ ]
+}

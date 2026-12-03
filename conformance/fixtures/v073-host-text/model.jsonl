@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "Bash\"x", "args": {}, "call_id": "h1"}, {"tool": "run", "args": {"n": "five"}, "raw": "{\"n\": \"five\"}", "call_id": "h2"}, {"tool": "run", "malformed": "{\"n\": ", "parse_error": "Error: EOF while parsing at line 1 column 6\nThe arguments end early.", "call_id": "h3"}]}
+{"text": "done"}

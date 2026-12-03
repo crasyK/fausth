@@ -1,0 +1,36 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "max-context-text",
+ "prompt": "P.",
+ "limits": {
+  "max_hook_text": 10,
+  "max_context_text": 30
+ },
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "note",
+   "on": "pre_request",
+   "run": "core_context",
+   "with": {
+    "text": "A long reminder that is longer than thirty code points."
+   }
+  },
+  {
+   "id": "no",
+   "on": "pre_tool",
+   "match": "t",
+   "run": "core_deny",
+   "with": {
+    "text": "A deny text longer than ten code points."
+   }
+  }
+ ]
+}

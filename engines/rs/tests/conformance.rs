@@ -6,7 +6,10 @@ use fausth::log::{call_id, view, Log, Scope};
 use fausth::openai::{from_chat, to_chat, ReasoningReplay};
 use fausth::render::Request;
 use fausth::replay::replay_dir;
-use fausth::value::{argument_text, canon, canonical, excerpt, hash, parse_json, sorted_ascii_text, Map, Value};
+use fausth::value::{
+    argument_text, canon, canonical, excerpt, hash, json_escaped, parse_json, python_dumps_text, sorted_ascii_text,
+    Map, Value,
+};
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -119,6 +122,28 @@ fn values_sorted_ascii() {
     f.done(cases.len() + 7);
 }
 
+#[test]
+fn values_python_dumps() {
+    let v = vectors("values.json");
+    let mut f = Failures::default();
+    let cases = list(&v, "python_dumps");
+    for c in cases {
+        let name = str_of(c, "name");
+        let raw = str_of(c, "raw");
+        let text = python_dumps_text(raw, false).unwrap();
+        let indented = python_dumps_text(raw, true).unwrap();
+        f.check(text == str_of(c, "text"), || format!("python_dumps {name}: {text}"));
+        f.check(indented == str_of(c, "indented"), || format!("python_dumps indented {name}: {indented}"));
+    }
+    f.done(cases.len());
+}
+
+#[test]
+fn values_json_escaped() {
+    // 0.7.3: a string as inside a JSON string, without its quotes (`{name:json}`, `${NAME:json}`).
+    assert_eq!(json_escaped("a \"b\"\n\\ é\u{1}"), "a \\\"b\\\"\\n\\\\ é\\u0001");
+}
+
 fn harness_files(sub: &str) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("harnesses").join(sub))
         .unwrap()
@@ -191,10 +216,11 @@ fn harness_tool_order_hash_and_fill() {
         ))
         .unwrap()
     };
-    let h = Harness::new(ordered("harness/0.7.2"));
+    let h = Harness::new(ordered("harness/0.7.3"));
     assert_eq!(h.tool_ids(), ["2", "10", "zeta", "Alpha", "007"]);
     assert!(fausth::harness_errors(h.value()).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.6")).is_empty());
+    assert!(!fausth::harness_errors(&ordered("harness/0.7.2")).is_empty());
     let ids = Value::Array(["2", "10", "zeta", "Alpha", "007"].map(Value::from).to_vec());
     assert_eq!(h.hash(), hash(&Value::Array(vec![h.value().clone(), ids])).unwrap());
 
@@ -237,9 +263,20 @@ fn log_text_views_and_call_ids() {
         assert_eq!(call_id(n(0), n(1)), c[2].as_str().unwrap());
     }
     let types: Vec<&str> = list(&v, "appends").iter().map(|a| str_of(a, "type")).collect();
-    for t in
-        ["run_start", "system", "user", "assistant", "hook", "tool_result", "interrupt", "harness_changed", "run_end"]
-    {
+    for t in [
+        "run_start",
+        "system",
+        "user",
+        "assistant",
+        "hook",
+        "tool_result",
+        "interrupt",
+        "harness_changed",
+        "run_end",
+        "values",
+        "attempt",
+        "detached",
+    ] {
         assert!(types.contains(&t), "{t}");
     }
 }
@@ -285,6 +322,13 @@ fn openai_mapping() {
         let bad = bad.as_str().unwrap();
         f.check(ReasoningReplay::parse(bad).is_err(), || format!("reasoning_replay {bad:?} accepted"));
     }
+    // 0.7.3: request parameters, a user message of parts, developer and system messages, a failed tool message.
+    let params = v.get("params").unwrap();
+    let request = Request::from_value(params.get("request").unwrap()).unwrap();
+    total += 2;
+    f.check(canon(&request.to_value()) == canon(params.get("request").unwrap()), || "params: the request again".into());
+    let got = to_chat(&request, "m", &extra, ReasoningReplay::default());
+    f.check(canon(&got) == canon(params.get("chat").unwrap()), || format!("params: {}", canon(&got)));
     f.done(total);
 }
 

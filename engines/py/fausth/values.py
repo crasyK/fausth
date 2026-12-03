@@ -107,7 +107,8 @@ def member_names(obj: dict[str, Any]) -> list[str]:
     return sorted((k for k in obj if index(k)), key=int) + [k for k in obj if not index(k)]
 
 
-ARGUMENT_FORMS = ("model_order", "sorted_ascii")  # how a call's arguments go back to the model (§9.4)
+# how a call's arguments go back to the model (§9.4)
+ARGUMENT_FORMS = ("model_order", "sorted_ascii", "as_sent", "python_dumps")
 
 
 def argument_text(value: Any, indented: bool = False) -> str:
@@ -144,6 +145,22 @@ def sorted_ascii_text(raw: str, indented: bool = False) -> str:
     if indented:
         return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=True)
     return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=True)
+
+
+def python_dumps_text(raw: str, indented: bool = False) -> str:
+    """The argument text in the form `python_dumps` (§9.4), from the model's argument text `raw`: exactly what
+    `json.dumps(json.loads(raw))` writes, its default separators `", "` and `": "`, members in the model's order (with
+    `indented`, `json.dumps(json.loads(raw), indent=2)`). Raises ValueError if `raw` isn't JSON with a canonical form
+    (§1)."""
+    canonical(parse_json(raw))
+    value = json.loads(raw, parse_constant=_not_json)
+    return json.dumps(value, indent=2, ensure_ascii=True) if indented else json.dumps(value, ensure_ascii=True)
+
+
+def json_escaped(s: str) -> str:
+    """A string escaped as inside a JSON string, without its quotes (`{name:json}`, `${NAME:json}`): `"`, `\\` and
+    the characters below U+0020 escaped as in canonical form (§1), every other character as it is."""
+    return _quote(s)[1:-1]
 
 
 def hash(value: Any) -> str:  # noqa: A001 (the spec's name)

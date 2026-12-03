@@ -37,3 +37,9 @@ def test_an_unknown_reasoning_replay_is_an_error(value):
 def test_the_default_sends_the_current_turns_reasoning_back():
     case = next(c for c in VECTORS["replay"]["cases"] if c["reasoning_replay"] == VECTORS["replay"]["default"])
     assert to_chat(VECTORS["replay"]["request"], "m") == case["chat"]
+
+
+def test_params_parts_and_roles():
+    """0.7.3: request parameters, a user message of parts, developer and system messages, a failed tool message."""
+    v = VECTORS["params"]
+    assert to_chat(v["request"], "m", {"temperature": 0}) == v["chat"]

@@ -1,0 +1,57 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "post-tool-context",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "see": {
+   "input": {
+    "type": "object",
+    "required": [
+     "context",
+     "reply"
+    ],
+    "properties": {
+     "reply": {
+      "type": "object",
+      "required": [
+       "text",
+       "tool_calls"
+      ],
+      "properties": {
+       "text": {
+        "const": "Two calls."
+       },
+       "tool_calls": {
+        "minItems": 2,
+        "maxItems": 2
+       }
+      }
+     },
+     "context": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+       "type": "object"
+      }
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "see",
+   "on": "post_tool",
+   "match": "t",
+   "run": "see"
+  }
+ ]
+}

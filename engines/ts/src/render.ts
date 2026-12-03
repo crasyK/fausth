@@ -1,5 +1,5 @@
 // Rendering (spec §9): the provider-neutral request, a function of the harness and the log.
-import { fill, shownTool, toolIds, type Harness } from "./harness.js";
+import { fill, fillFrom, isLive, resolveTool, shownTool, toolIds, type Harness, type RequestParams } from "./harness.js";
 import { inScope, type Entry, type Scope } from "./log.js";
 import { canonical, type Json } from "./values.js";
 
@@ -8,14 +8,15 @@ export type ToolCall = { call_id: string; tool: string; args: Json; args_text?: 
 /** A tool call as the log holds it (§7): also `malformed`, the model's text when it wasn't JSON. */
 export type LoggedCall = ToolCall & { malformed?: string };
 export type Message =
-  | { role: "user"; text: string; parts?: string[] }
-  | { role: "system" | "developer"; text: string; parts?: string[] }
+  | { role: "user" | "system" | "developer"; text: string; parts?: string[] }
   | { role: "assistant"; text: string; tool_calls: ToolCall[]; reasoning?: string; reasoning_opaque?: Json }
-  | { role: "tool"; call_id: string; tool: string; text: string };
+  | { role: "tool"; call_id: string; tool: string; text: string; ok?: false };
 export interface Request {
   system: string;
   tools: { name: string; description: string; input: Json }[];
   messages: Message[];
+  /** The request parameters (§9.5) other than `tools`, when there are any. */
+  params?: Omit<RequestParams, "tools">;
 }
 
 /** The wrapper of a hook decision (§9.2). */
@@ -48,73 +49,155 @@ interface Slot {
   denied?: string;
   replaced?: string;
   contexts: string[];
+  ok: boolean;
+  /** The assistant item of its reply, and whether it has finished (its result or deny logged). */
+  reply: AssistantItem;
+  finished: boolean;
 }
-type AssistantItem = { role: "assistant"; text: string; tool_calls: ToolCall[]; reasoning?: string; reasoning_opaque?: Json };
-type ToolItem = { role: "tool"; slot: Slot };
-/** A message so far, or a tool message still being read. `kept`: a message a `replace_context` kept, which
- * stays as it was (it never merges into the message before it, §9.3). `alone`: a message of its own (the unwrapped
- * text of a `retry`, an `add_context` or a `continue`, a new user message of a `messages` list), which merges with
- * neither neighbour. */
-type Item = ({ role: "user"; text: string }
+type Transient = "request" | "until_tool";
+/** How a message is placed (§5.4, §9.3). `kept`: a message a `replace_context` kept, which stays as it was (it never
+ * merges into the message before it). `alone`: a message of its own, which merges with neither neighbour. `join`: it
+ * joins the message before it ("parts" or a separator); `lead`: it leads the message after it. `transient`: it leaves
+ * the conversation after the next request, or once a call of a declared tool has run. */
+type Flags = { kept?: boolean; alone?: boolean; join?: string; lead?: boolean; transient?: Transient };
+type UserRole = "user" | "system" | "developer";
+type AssistantItem = {
+  role: "assistant"; text: string; tool_calls: ToolCall[]; reasoning?: string; reasoning_opaque?: Json;
+  /** Calls a `post_response` `modify` made transient, and whether all of them are. */
+  transientCalls?: Map<string, Transient>;
+} & Flags;
+type ToolItem = { role: "tool"; slot: Slot } & Flags;
+type Item = ({ role: UserRole; text: string; parts?: string[]; hooks?: (string | undefined)[] }
   | AssistantItem
   | ToolItem
-  | { role: "tool"; call_id: string; tool: string; text: string }) & { kept?: boolean; alone?: boolean };
-type Built = Message & { kept?: boolean; alone?: boolean };
+  | { role: "tool"; call_id: string; tool: string; text: string; ok?: false }) & Flags;
+type Built = Message & Flags & { transientCalls?: Map<string, Transient> };
 
 const joined = (parts: string[]) => parts.map((p) => `\n\n${p}`).join("");
+const isUserRole = (role: string): role is UserRole => role === "user" || role === "system" || role === "developer";
 
-/** The messages the items make (§9.3): tool messages built, user contributions in a row merged. */
+/** A text added to a message: a new part, or after a separator (into its last part). */
+function append(m: { text: string; parts?: string[] }, text: string, join: string): void {
+  if (join === "parts") {
+    m.parts = [...(m.parts ?? [m.text]), text];
+    m.text = m.parts.join("\n\n");
+  } else if (m.parts) {
+    m.parts = [...m.parts.slice(0, -1), m.parts.at(-1)! + join + text];
+    m.text = m.parts.join("\n\n");
+  } else m.text += join + text;
+}
+
+/** Texts that lead a message: its first parts (each part of a leading message one of them), or before it with a
+ * separator. */
+function prepend(m: { text: string; parts?: string[] }, leading: { text: string; parts?: string[]; join: string }[]): void {
+  for (const l of [...leading].reverse()) {
+    if (l.join === "parts") {
+      m.parts = [...(l.parts ?? [l.text]), ...(m.parts ?? [m.text])];
+      m.text = m.parts.join("\n\n");
+    } else if (m.parts) {
+      m.parts = [l.text + l.join + m.parts[0]!, ...m.parts.slice(1)];
+      m.text = m.parts.join("\n\n");
+    } else m.text = l.text + l.join + m.text;
+  }
+}
+
+/** The messages the items make (§9.3): tool messages built, user contributions in a row merged, joined and leading
+ * texts placed. */
 function messagesOf(items: Item[]): Built[] {
   const messages: Built[] = [];
+  let leading: Built[] = [];
   for (const item of items) {
     let message: Built;
     if (item.role === "tool" && "slot" in item) {
       const s = item.slot;
       const body = s.denied ?? s.replaced ?? s.result;
       if (body === undefined) continue; // the call never finished
-      message = { role: "tool", call_id: s.call_id, tool: s.tool, text: s.modifies.map((m) => `${m}\n`).join("") + body + joined(s.contexts) };
-    } else message = { ...item } as Built;
+      message = {
+        role: "tool", call_id: s.call_id, tool: s.tool, text: s.modifies.map((m) => `${m}\n`).join("") + body + joined(s.contexts),
+        ...(!s.ok && { ok: false as const }), ...(item.transient && { transient: item.transient }),
+      };
+    } else {
+      message = { ...item } as Built;
+      if ("parts" in message && message.parts) message.parts = [...message.parts];
+      if (message.role === "assistant") message.tool_calls = message.tool_calls.map((c) => ({ ...c }));
+    }
+    if (message.lead) {
+      leading.push(message);
+      continue;
+    }
+    if (leading.length > 0) {
+      if (isUserRole(message.role) && leading.every((l) => l.role === message.role)) {
+        prepend(message as { text: string; parts?: string[] }, leading.map((l) => ({
+          text: l.text, ...("parts" in l && l.parts && { parts: l.parts }), join: l.join ?? "parts",
+        })));
+      } else messages.push(...leading.map(({ lead: _, ...l }) => l as Built));
+      leading = [];
+    }
     const last = messages.at(-1);
-    if (message.role === "user" && last?.role === "user" && !message.kept && !message.alone && !last.alone) last.text += `\n\n${message.text}`;
-    else messages.push(message);
+    if (message.join !== undefined && last && isUserRole(message.role) && last.role === message.role) {
+      append(last as { text: string; parts?: string[] }, message.text, message.join);
+      continue;
+    }
+    if (message.role === "user" && last?.role === "user" && !message.kept && !message.alone && !last.alone && message.join === undefined) {
+      append(last, message.text, "\n\n");
+    } else messages.push(message);
   }
+  messages.push(...leading.map(({ lead: _, ...l }) => l as Built));
   return messages;
 }
 
 /** The items after a `replace_context`: one user message, then the newest `keep` messages as they were (§9.3). */
-function replaced(items: Item[], text: string, keep: number): Item[] {
-  const kept = keep > 0 ? messagesOf(items).slice(-keep).map((m) => ({ ...m, kept: true }) as Item) : [];
+function replaced(items: Item[], text: string, keep: number, base?: Built[]): Item[] {
+  const kept = keep > 0 ? (base ?? messagesOf(items)).slice(-keep).map((m) => ({ ...m, kept: true }) as Item) : [];
   return [{ role: "user", text }, ...kept];
 }
 
-/** A context message (§9): from a `session_start` `add_context` with `message`. */
-type ContextMessage = { role: "system" | "developer" | "user"; text: string; parts?: string[] };
+/** A context message (§9): from a `session_start` `add_context` with `message`; `hooks`, the hook of each part. */
+type ContextMessage = { role: UserRole; text: string; parts?: string[]; group?: string; lead?: boolean; hooks: string[] };
 
 /** An item of a `replace_context` `messages` list (§5.4). */
-export type ListItem = { keep: number } | { role: "user" | "assistant"; text: string };
+export type ListItem = { keep: number } | { context: string }
+  | { role: "user" | "assistant" | "developer" | "system"; text: string; join?: string; lead?: boolean; transient?: Transient };
 
-/** The items after a `replace_context` with `messages` (§5.4): kept messages of the conversation by their index in
- * the context (whose first `head` messages are the context messages), new ones as their text. */
-function listed(items: Item[], list: ListItem[], head: number): Item[] {
-  const conversation = messagesOf(items);
-  return list.map((m): Item => {
-    if ("keep" in m) return { ...conversation[m.keep - head]!, kept: true } as Item;
-    if (m.role === "assistant") return { role: "assistant", text: m.text, tool_calls: [] };
-    return { role: "user", text: m.text, alone: true };
-  });
-}
+/** A context message as an item. */
+const contextItem = (m: ContextMessage): Item => ({
+  role: m.role, text: m.text, ...(m.parts && { parts: [...m.parts] }), hooks: [...m.hooks],
+  ...(m.lead ? { lead: true } : { alone: true }),
+});
 
 /** A `replace_context` (also one inside a `retry`) applied to the items (§5.4, §9.3). */
 type Replacement = { text?: string; keep?: number; wrap?: boolean; messages?: ListItem[]; system?: string };
+
+/** The values the run's `values` entries have given so far (§2.1, §7): the latest of each name. */
+export function valuesOf(entries: readonly Entry[], scope: Scope): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const e of entries) if (e.type === "values" && inScope(e, scope)) Object.assign(values, e.values);
+  return values;
+}
+
+/** A live text filled with the run's values (§2.1); a text that isn't live stays as it is. */
+function live(harness: Harness, text: string, values: Record<string, string>): string {
+  if (!isLive(harness, text)) return text;
+  try {
+    return fillFrom(text, values);
+  } catch {
+    return text;
+  }
+}
 
 export function render(harness: Harness, entries: readonly Entry[], scope: Scope): Request {
   return renderParts(harness, entries, scope).request;
 }
 
-/** The request (§9), and how many of its first messages are the context messages (§9.3). */
-export function renderParts(harness: Harness, entries: readonly Entry[], scope: Scope): { request: Request; head: number } {
+/** The request (§9), how many of its first messages are the context messages (§9.3), and their groups. */
+export function renderParts(
+  harness: Harness, entries: readonly Entry[], scope: Scope,
+): { request: Request; head: number; groups: string[] } {
   const toolError = harness.texts?.tool_error;
+  const values = valuesOf(entries, scope);
   let system = "";
+  /** Whether `system` is the `system` entry's, whose prompt is filled with the run's values (§2.1). */
+  let fromEntry = false;
   let items: Item[] = [];
   /** The context messages (§9.3): those of the latest `session_start` chain; `pending` collects the next chain's. */
   let head: ContextMessage[] = [];
@@ -126,17 +209,77 @@ export function renderParts(harness: Harness, entries: readonly Entry[], scope: 
   /** The last assistant item and its tool items, for `post_response` (§5.4). */
   let reply: { item: AssistantItem; tools: ToolItem[] } | undefined;
   let userContexts: Item[] = [];
-  const apply = (rc: Replacement, wrapper: () => string) => {
-    if (rc.messages) items = listed(items, rc.messages, head.length);
-    else items = replaced(items, rc.wrap === false ? rc.text! : wrapper(), rc.keep ?? 0);
-    if (rc.system !== undefined) system = rc.system;
-  };
   let interruptContexts: string[] = [];
+  /** Rewritten tool messages by call id (§5.4 `rewrite`), and those for the next request only. */
+  const rewritten = new Map<string, string>();
+  let rewrittenOnce = new Map<string, string>();
+  /** Request parameters (§9.5): the file's, the sticky ones, those for the next request only. */
+  let sticky: RequestParams = {};
+  let once: RequestParams = {};
+
+  /** The context messages in front now (§9.3): those without `lead`, then the leading ones unless the conversation's
+   * first message takes them as its first parts (`taken`). */
+  const front = (): { messages: Built[]; leading: Item[]; taken: boolean } => {
+    const kept = head.map(contextItem);
+    const leading = kept.filter((m) => m.lead);
+    const first = messagesOf(items)[0];
+    const taken = leading.length > 0 && first !== undefined && isUserRole(first.role) && leading.every((l) => l.role === first.role);
+    const own = taken ? [] : leading.map((l) => ({ ...l, lead: false, alone: true }));
+    return { messages: messagesOf([...kept.filter((m) => !m.lead), ...own]), leading, taken };
+  };
+  const listed = (list: ListItem[], base?: Built[]): Item[] => {
+    const n = front().messages.length;
+    const conversation = base ?? messagesOf(items);
+    return list.flatMap((m): Item[] => {
+      if ("keep" in m) return [{ ...conversation[m.keep - n]!, kept: true } as Item];
+      if ("context" in m) {
+        // The group's context messages leave the front and stand here (§5.4).
+        const moved = head.filter((c) => c.group === m.context);
+        head = head.filter((c) => c.group !== m.context);
+        return moved.map((c) => ({ ...contextItem(c), kept: true }));
+      }
+      const flags: Flags = {
+        ...(m.join !== undefined && { join: m.join }), ...(m.lead && { lead: true }), ...(m.transient && { transient: m.transient }),
+      };
+      if (m.role === "assistant") return [{ role: "assistant", text: m.text, tool_calls: [], ...flags }];
+      return [{ role: m.role, text: m.text, alone: true, ...flags }];
+    });
+  };
+  /** The conversation a reply answered, when messages left it at the reply's `assistant` entry (`transient`): a
+   * `retry`'s `replace_context` indexes that request's context (§5.4). */
+  let answered: Built[] | undefined;
+  const apply = (rc: Replacement, wrapper: () => string, base?: Built[]) => {
+    if (rc.messages) items = listed(rc.messages, base);
+    else items = replaced(items, rc.wrap === false ? rc.text! : wrapper(), rc.keep ?? 0, base);
+    if (rc.system !== undefined) {
+      system = rc.system;
+      fromEntry = false;
+    }
+  };
+  /** An unwrapped text's item with its placement (§5.4). */
+  const own = (e: Entry, text: string): Item => ({
+    role: ((e.role as UserRole | undefined) ?? "user"), text, alone: true,
+    ...(e.join !== undefined && { join: e.join as string }), ...(e.lead === true && { lead: true }),
+    ...(e.transient !== undefined && { transient: e.transient as Transient }),
+  });
+  /** Transient messages and calls leave (§5.4): `request` ones after the next request, `until_tool` ones once a call
+   * of a declared tool has run. */
+  const leave = (kind: Transient) => {
+    items = items.filter((it) => it.transient !== kind);
+    for (const it of items) {
+      if (it.role !== "assistant" || !it.transientCalls) continue;
+      const gone = new Set([...it.transientCalls].filter(([, k]) => k === kind).map(([id]) => id));
+      if (gone.size === 0) continue;
+      it.tool_calls = it.tool_calls.filter((c) => !gone.has(c.call_id));
+      for (const id of gone) it.transientCalls.delete(id);
+    }
+  };
 
   for (const e of entries) {
     if (!inScope(e, scope)) continue;
     if (e.type === "system") {
       system = e.text as string;
+      fromEntry = true;
       head = pending;
       pending = [];
       groups.clear();
@@ -148,6 +291,10 @@ export function renderParts(harness: Harness, entries: readonly Entry[], scope: 
       items.push({ role: "user", text: interruptWrapper(e.source as string, e.text as string) + joined(interruptContexts) });
       interruptContexts = [];
     } else if (e.type === "assistant") {
+      answered = items.some((it) => it.transient === "request") ? messagesOf(items) : undefined;
+      leave("request");
+      rewrittenOnce = new Map();
+      once = {};
       // A call's `malformed` text is the log's record; the request carries what goes back (§9.4).
       const shown = (e.tool_calls as LoggedCall[]).map(({ malformed: _, ...call }) => call);
       const item: AssistantItem = { // the adapter decides whether the reasoning goes back (§9)
@@ -157,7 +304,7 @@ export function renderParts(harness: Harness, entries: readonly Entry[], scope: 
       };
       const toolItems: ToolItem[] = [];
       for (const c of shown) {
-        const slot: Slot = { call_id: c.call_id, tool: c.tool, modifies: [], contexts: [] };
+        const slot: Slot = { call_id: c.call_id, tool: c.tool, modifies: [], contexts: [], ok: true, reply: item, finished: false };
         slots.set(c.call_id, slot);
         calls.set(c.call_id, { call: c, model: { args: c.args, ...(c.args_text !== undefined && { args_text: c.args_text }) } });
         toolItems.push({ role: "tool", slot });
@@ -166,25 +313,41 @@ export function renderParts(harness: Harness, entries: readonly Entry[], scope: 
       reply = { item, tools: toolItems };
     } else if (e.type === "tool_result") {
       const slot = slots.get(e.call_id as string);
-      if (slot) slot.result = e.ok ? resultText(true, e.result as Json) : resultText(false, e.error as Json, toolError);
+      if (slot) {
+        slot.result = e.ok ? resultText(true, e.result as Json) : resultText(false, e.error as Json, toolError);
+        slot.ok = e.ok === true;
+        finished(slot);
+        // A call of a declared tool that isn't itself transient ends the `until_tool` messages (§5.4).
+        const transientCall = slot.reply.transientCalls?.has(slot.call_id) ?? false;
+        if (Object.hasOwn(harness.tools ?? {}, e.tool as string) && !transientCall) leave("until_tool");
+      }
     } else if (e.type === "hook") {
       const event = e.event as string;
       const decision = e.decision as string;
       const text = decision === "modify" ? ((e.text as string | undefined) ?? "args changed") : (e.text as string);
       const wrapper = text === undefined ? "" : e.wrap === false ? text : hookWrapper(event, e.hook as string, decision, text);
+      if (e.request !== undefined) {
+        if (e.sticky === true) sticky = { ...sticky, ...(e.request as RequestParams) };
+        else once = { ...(e.request as RequestParams) };
+      }
       if (event === "session_start") {
         // A context message (§5.4): the texts of one role and group are the parts of one message.
-        const message = e.message as { role: "system" | "developer" | "user"; group?: string } | undefined;
+        const message = e.message as { role: UserRole; group?: string; lead?: boolean } | undefined;
         if (decision !== "add_context" || !message) continue;
-        if (message.group === undefined) pending.push({ role: message.role, text: text! });
-        else {
+        const hook = e.hook as string;
+        if (message.group === undefined) {
+          pending.push({ role: message.role, text: text!, hooks: [hook], ...(message.lead && { lead: true }) });
+        } else {
           const key = `${message.role}\u0000${message.group}`;
           const known = groups.get(key);
           if (known) {
             known.parts!.push(text!);
+            known.hooks.push(hook);
             known.text = known.parts!.join("\n\n");
           } else {
-            const m: ContextMessage = { role: message.role, text: text!, parts: [text!] };
+            const m: ContextMessage = {
+              role: message.role, text: text!, parts: [text!], group: message.group, hooks: [hook], ...(message.lead && { lead: true }),
+            };
             groups.set(key, m);
             pending.push(m);
           }
@@ -213,23 +376,38 @@ export function renderParts(harness: Harness, entries: readonly Entry[], scope: 
           const start = items.indexOf(item);
           const newCalls: ToolCall[] = [];
           const newTools: ToolItem[] = [];
-          for (const m of e.calls as { call_id: string; tool: string }[]) {
+          const listed = e.calls as { call_id: string; tool: string; transient?: Transient }[];
+          for (const m of listed) {
             const { call, tool } = byId.get(m.call_id)!;
             call.tool = m.tool;
             tool.slot.tool = m.tool;
             newCalls.push(call);
             newTools.push(tool);
+            if (m.transient !== undefined) {
+              item.transientCalls ??= new Map();
+              item.transientCalls.set(m.call_id, m.transient);
+              tool.transient = m.transient;
+            }
           }
           item.tool_calls = newCalls;
+          // A reply all of whose calls leave, leaves with them, when it has no text of its own.
+          const kinds = new Set(listed.map((m) => m.transient));
+          if (listed.length > 0 && kinds.size === 1 && !kinds.has(undefined) && item.text === "") item.transient = [...kinds][0];
           items.splice(start + 1, tools.length, ...newTools);
           reply.tools = newTools;
         } else if (reply && decision === "retry") {
           const { item, tools } = reply;
           items.splice(items.indexOf(item), 1 + tools.length);
           const rc = e.replace_context as Replacement | undefined;
-          if (rc) apply(rc, () => hookWrapper(event, e.hook as string, "replace_context", rc.text!));
-          if (e.keep_reply === true) items.push(item, ...tools);
-          if (e.text !== undefined) items.push({ role: "user", text: wrapper, ...(e.wrap === false && { alone: true }) });
+          if (rc) apply(rc, () => hookWrapper(event, e.hook as string, "replace_context", rc.text!), answered);
+          if (e.keep_reply === true) {
+            if (e.transient !== undefined) {
+              item.transient = e.transient as Transient;
+              for (const t of tools) t.transient = e.transient as Transient;
+            }
+            items.push(item, ...tools);
+          }
+          if (e.text !== undefined) items.push(e.wrap === false ? own(e, wrapper) : { role: "user", text: wrapper });
           reply = undefined;
         }
         continue;
@@ -237,12 +415,15 @@ export function renderParts(harness: Harness, entries: readonly Entry[], scope: 
       const slot = typeof e.call_id === "string" ? slots.get(e.call_id) : undefined;
       if (slot) {
         if (decision === "modify") slot.modifies.push(wrapper);
-        else if (decision === "deny") slot.denied = wrapper;
-        else if (decision === "replace") slot.replaced = wrapper;
+        else if (decision === "deny") {
+          slot.denied = wrapper;
+          slot.ok = false;
+          finished(slot);
+        } else if (decision === "replace") slot.replaced = wrapper;
         else if (decision === "add_context") slot.contexts.push(wrapper);
       } else if (event === "user_prompt") {
         // A `replace` is in the `user` entry already.
-        if (decision === "add_context") userContexts.push({ role: "user", text: wrapper, ...(e.wrap === false && { alone: true }) });
+        if (decision === "add_context") userContexts.push(e.wrap === false ? own(e, wrapper) : { role: "user", text: wrapper });
         if (decision === "deny") userContexts = [];
       } else if (event === "interrupt") {
         if (decision === "add_context") interruptContexts.push(wrapper);
@@ -250,17 +431,80 @@ export function renderParts(harness: Harness, entries: readonly Entry[], scope: 
       } else if (event === "pre_request" && decision === "replace_context") {
         // The newest `keep` messages stay as they were and the text replaces the ones before them; or the list.
         apply(e as unknown as Replacement, () => wrapper);
+      } else if (event === "pre_request" && decision === "rewrite") {
+        const target = e.transient === true ? rewrittenOnce : rewritten;
+        for (const r of e.results as { call_id: string; text: string }[]) {
+          target.set(r.call_id, r.text);
+          if (e.transient !== true) rewrittenOnce.delete(r.call_id);
+        }
       } else if ((event === "pre_request" || event === "stop") && (decision === "add_context" || decision === "continue")) {
-        items.push({ role: "user", text: wrapper, ...(e.wrap === false && { alone: true }) });
+        items.push(e.wrap === false ? own(e, wrapper) : { role: "user", text: wrapper });
       }
     }
   }
 
-  const messages: Message[] = [
-    ...head.map((m) => ({ ...m, ...(m.parts && { parts: [...m.parts] }) })),
-    ...messagesOf(items).map(({ kept: _, alone: __, ...m }) => m as Message),
-  ];
+  /** A finished call's tool message moves behind those of its reply that finished before it (§9.3: log order). */
+  function finished(slot: Slot): void {
+    if (slot.finished) return;
+    slot.finished = true;
+    const at = items.findIndex((it) => it.role === "tool" && "slot" in it && it.slot === slot);
+    const start = items.indexOf(slot.reply);
+    if (at < 0 || start < 0) return;
+    const [item] = items.splice(at, 1);
+    let to = start + 1;
+    while (to < items.length && items[to]!.role === "tool" && "slot" in items[to]! && (items[to] as ToolItem).slot.finished) to += 1;
+    items.splice(to, 0, item!);
+  }
+
+  // The context messages in front, a refreshed one filled again (§2.1); then the conversation.
+  const hooks = new Map((harness.hooks ?? []).map((h) => [h.id, h]));
+  for (const m of head) {
+    const texts = (m.parts ?? [m.text]).map((t, i) => {
+      const hook = hooks.get(m.hooks[i]!);
+      return hook?.refresh === "request" && typeof hook.with?.text === "string" ? fillOr(hook.with.text, values, t) : t;
+    });
+    if (m.parts) {
+      m.parts = texts;
+      m.text = texts.join("\n\n");
+    } else m.text = texts[0]!;
+  }
+  const { messages: inFront, leading, taken } = front();
+  const conversation = messagesOf([...(taken ? leading : []), ...items]);
+  const name = (n: string) => (harness.name_shown === "model" ? n : resolveTool(harness, n) ?? n);
+  const messages: Message[] = [...inFront, ...conversation].map((m) => {
+    const { kept: _, alone: __, join: ___, lead: ____, transient: _____, transientCalls: ______, hooks: _______, ...out } =
+      m as Built & { hooks?: unknown };
+    if (out.role === "assistant") return { ...out, tool_calls: out.tool_calls.map((c) => ({ ...c, tool: name(c.tool) })) };
+    if (out.role === "tool") {
+      const text = rewrittenOnce.get(out.call_id) ?? rewritten.get(out.call_id) ?? out.text;
+      return { ...out, tool: name(out.tool), text };
+    }
+    return out;
+  });
+  if (fromEntry && isLive(harness, harness.prompt) && system.startsWith(harness.prompt)) {
+    system = live(harness, harness.prompt, values) + system.slice(harness.prompt.length);
+  }
+  const params: RequestParams = { ...(harness.request ?? {}), ...sticky, ...once };
   const declared = harness.tools ?? {};
-  const tools = toolIds(harness).map((name) => ({ name, ...shownTool(name, declared[name]!) }));
-  return { request: { system, tools, messages }, head: head.length };
+  const tools = toolIds(harness).filter((id) => {
+    const offered = declared[id]!.offered;
+    if (offered === false || (typeof offered === "string" && live(harness, offered, values) === "")) return false;
+    return params.tools === undefined || params.tools.includes(id);
+  }).map((id) => {
+    const t = shownTool(id, declared[id]!);
+    return { name: id, ...t, description: live(harness, t.description, values) };
+  });
+  const { tools: _, ...rest } = params;
+  const request: Request = { system, tools, messages, ...(Object.keys(rest).length > 0 && { params: rest }) };
+  const front_groups = [...new Set(head.filter((m) => m.group !== undefined).map((m) => m.group!))];
+  return { request, head: inFront.length, groups: front_groups };
+}
+
+/** A refreshed text filled with the values, or the logged text when it can't be. */
+function fillOr(text: string, values: Record<string, string>, logged: string): string {
+  try {
+    return fillFrom(text, values);
+  } catch {
+    return logged;
+  }
 }

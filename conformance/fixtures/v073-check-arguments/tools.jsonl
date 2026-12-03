@@ -1,0 +1,7 @@
+{"id": "free", "ok": true, "result": "freed"}
+{"id": "named", "ok": true, "result": "named"}
+{"id": "refuse", "ok": true, "result": {"decision": "reject", "text": "Error: guarded refuses x"}}
+{"id": "refuse", "ok": true, "result": {"decision": "reject", "text": "t", "args": {}}}
+{"id": "after", "ok": true, "result": {"decision": "allow"}}
+{"id": "guarded", "ok": true, "result": "guarded y"}
+{"id": "refuse", "ok": true, "result": {"decision": "reject", "text": "Error: the arguments are not JSON"}}

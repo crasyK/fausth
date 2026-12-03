@@ -1,0 +1,19 @@
+{"depth":0,"harness_hash":"555aa0f5a108f04b1d37b25ac8e182c0ae3c20aba7f14fd570c417ce88d96807","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"extra":1,"path":5},"args_text":"{\"path\":5,\"extra\":1}","call_id":"a1","tool":"free"},{"args":{"path":5},"call_id":"a2","tool":"named"},{"args":{},"call_id":"a3","tool":"named"},{"args":[1],"call_id":"a4","tool":"named"},{"args":{"path":5},"call_id":"a5","tool":"strict"},{"args":{"path":"x"},"call_id":"a6","tool":"guarded"},{"args":{"path":"y"},"call_id":"a7","tool":"guarded"},{"args":{},"call_id":"a8","malformed":"{\"path\": ","tool":"guarded"},{"args":{},"call_id":"a9","malformed":"{","tool":"free"}],"type":"assistant"}
+{"call_id":"a1","ok":true,"result":"freed","seq":5,"tool":"free","type":"tool_result"}
+{"call_id":"a2","ok":true,"result":"named","seq":6,"tool":"named","type":"tool_result"}
+{"call_id":"a3","error":"invalid arguments: missing required member path","ok":false,"seq":7,"tool":"named","type":"tool_result"}
+{"call_id":"a4","error":"invalid arguments: the arguments must be a JSON object","ok":false,"seq":8,"tool":"named","type":"tool_result"}
+{"call_id":"a5","error":"invalid arguments: path: must be a string","ok":false,"seq":9,"tool":"strict","type":"tool_result"}
+{"call_id":"a6","decision":"reject","event":"pre_check","hook":"refuse","seq":10,"text":"Error: guarded refuses x","type":"hook"}
+{"call_id":"a6","error":"Error: guarded refuses x","ok":false,"seq":11,"tool":"guarded","type":"tool_result"}
+{"call_id":"a7","decision":"failed","event":"pre_check","hook":"refuse","seq":12,"type":"hook"}
+{"call_id":"a7","decision":"allow","event":"pre_check","hook":"after","seq":13,"type":"hook"}
+{"call_id":"a7","ok":true,"result":"guarded y","seq":14,"tool":"guarded","type":"tool_result"}
+{"call_id":"a8","decision":"reject","event":"pre_check","hook":"refuse","seq":15,"text":"Error: the arguments are not JSON","type":"hook"}
+{"call_id":"a8","error":"Error: the arguments are not JSON","ok":false,"seq":16,"tool":"guarded","type":"tool_result"}
+{"call_id":"a9","error":"invalid arguments: the arguments must be a JSON object","ok":false,"seq":17,"tool":"free","type":"tool_result"}
+{"seq":18,"step":2,"text":"done","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":19,"type":"run_end"}

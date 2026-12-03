@@ -1,0 +1,21 @@
+{"depth":0,"harness_hash":"60277efdf509bc1f3c267e7c5037a08f0631ee9c6d8b93b2c583dad903181927","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"finish":"length","seq":4,"step":1,"text":"partial","tool_calls":[],"type":"assistant"}
+{"decision":"failed","event":"post_response","hook":"bad-retry","seq":5,"type":"hook"}
+{"decision":"retry","event":"post_response","hook":"cutter","keep_reply":true,"request":{"max_tokens":64000},"seq":6,"sticky":true,"text":"Continue.","type":"hook","wrap":false}
+{"finish":"stop","seq":7,"step":2,"text":"answer","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"bad-retry","seq":8,"type":"hook"}
+{"decision":"allow","event":"post_response","hook":"cutter","seq":9,"type":"hook"}
+{"decision":"failed","event":"stop","hook":"bad-stop","seq":10,"type":"hook"}
+{"decision":"continue","event":"stop","hook":"nudge","request":{"tool_choice":"required","tools":["a"]},"seq":11,"text":"Call a tool.","type":"hook","wrap":false}
+{"finish":"tool_calls","seq":12,"step":3,"text":"","tool_calls":[{"args":{},"call_id":"r1","tool":"a"}],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"bad-retry","seq":13,"type":"hook"}
+{"decision":"allow","event":"post_response","hook":"cutter","seq":14,"type":"hook"}
+{"call_id":"r1","ok":true,"result":"a ran","seq":15,"tool":"a","type":"tool_result"}
+{"finish":"stop","seq":16,"step":4,"text":"done","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"bad-retry","seq":17,"type":"hook"}
+{"decision":"allow","event":"post_response","hook":"cutter","seq":18,"type":"hook"}
+{"decision":"failed","event":"stop","hook":"bad-stop","seq":19,"type":"hook"}
+{"decision":"allow","event":"stop","hook":"nudge","seq":20,"type":"hook"}
+{"reason":"stop","seq":21,"type":"run_end"}

@@ -1,5 +1,5 @@
 %YAML 1.1
 ---
-spec: harness/0.7.2
+spec: harness/0.7.3
 name: base
 prompt: p

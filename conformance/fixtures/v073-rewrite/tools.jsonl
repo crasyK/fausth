@@ -1,0 +1,16 @@
+{"id": "bad", "ok": true, "result": {"decision": "rewrite", "results": [{"call_id": "nope", "text": "x"}]}}
+{"id": "prune", "ok": true, "result": {"decision": "allow"}}
+{"id": "after", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "long output one"}
+{"id": "t", "ok": true, "result": "long output two"}
+{"id": "bad", "ok": true, "result": {"decision": "rewrite", "results": []}}
+{"id": "prune", "ok": true, "result": {"decision": "rewrite", "results": [{"call_id": "c1", "text": "[Old tool result content cleared]"}]}}
+{"id": "after", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "three"}
+{"id": "bad", "ok": true, "result": {"decision": "rewrite", "results": [{"call_id": "c1", "text": "a"}, {"call_id": "c1", "text": "b"}]}}
+{"id": "prune", "ok": true, "result": {"decision": "rewrite", "results": [{"call_id": "c2", "text": "[elided for this request]"}], "transient": true}}
+{"id": "after", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "four"}
+{"id": "bad", "ok": true, "result": {"decision": "rewrite", "results": [{"call_id": "c3", "text": "x"}], "transient": "yes"}}
+{"id": "prune", "ok": true, "result": {"decision": "allow"}}
+{"id": "after", "ok": true, "result": {"decision": "allow"}}

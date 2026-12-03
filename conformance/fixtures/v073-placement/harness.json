@@ -1,0 +1,95 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "placement",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "bad_place": {},
+  "step": {},
+  "retry": {},
+  "bad_stop": {},
+  "stop": {}
+ },
+ "hooks": [
+  {
+   "id": "env",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "<env>cwd</env>",
+    "message": {
+     "role": "user",
+     "group": "env",
+     "lead": true
+    }
+   }
+  },
+  {
+   "id": "date",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "<date>today</date>",
+    "message": {
+     "role": "user",
+     "group": "env",
+     "lead": true
+    }
+   }
+  },
+  {
+   "id": "details",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "<details>t</details>",
+    "wrap": false,
+    "join": "parts"
+   }
+  },
+  {
+   "id": "joined",
+   "on": "user_prompt",
+   "run": "core_context",
+   "with": {
+    "text": "(joined)",
+    "wrap": false,
+    "join": "\n"
+   }
+  },
+  {
+   "id": "bad-place",
+   "on": "user_prompt",
+   "run": "bad_place",
+   "on_failure": "skip"
+  },
+  {
+   "id": "step",
+   "on": "pre_request",
+   "run": "step"
+  },
+  {
+   "id": "retry",
+   "on": "post_response",
+   "run": "retry"
+  },
+  {
+   "id": "bad-stop",
+   "on": "stop",
+   "run": "bad_stop",
+   "on_failure": "skip"
+  },
+  {
+   "id": "stop",
+   "on": "stop",
+   "run": "stop"
+  }
+ ]
+}

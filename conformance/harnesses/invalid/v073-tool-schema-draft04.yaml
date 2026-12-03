@@ -1,0 +1,5 @@
+spec: harness/0.7.3
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { $schema: 'http://json-schema.org/draft-04/schema#', type: object } }

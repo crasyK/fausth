@@ -72,8 +72,14 @@ pub fn in_scope(e: &Entry, scope: &Scope) -> bool {
     depth == scope.depth && e.get("parent_call").and_then(Value::as_str) == scope.parent_call.as_deref()
 }
 
-/// The view of the run in `scope` (§5.3): its finished tool calls and delivered interrupts, in order.
+/// The view of the run in `scope` (§5.3): its finished tool calls, delivered interrupts and the results of detached
+/// runs it was handed (§13.2), in order.
 pub fn view(entries: &[Entry], scope: &Scope) -> Vec<Value> {
+    view_resolved(entries, scope, &|n: &str| n.to_owned())
+}
+
+/// The view, each call under the tool its name resolves to (§8.3).
+pub fn view_resolved(entries: &[Entry], scope: &Scope, resolve: &dyn Fn(&str) -> String) -> Vec<Value> {
     let mut calls: HashMap<String, (Value, String, Value)> = HashMap::new(); // call_id → (step, tool, args)
     let mut out = Vec::new();
     let call = |step: &Value, tool: &str, args: &Value| {
@@ -89,7 +95,7 @@ pub fn view(entries: &[Entry], scope: &Scope) -> Vec<Value> {
                 let step = e.get("step").cloned().unwrap_or(Value::Null);
                 for c in e.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
                     let id = c.get_str("call_id").unwrap_or_default().to_owned();
-                    let tool = c.get_str("tool").unwrap_or_default().to_owned();
+                    let tool = resolve(c.get_str("tool").unwrap_or_default());
                     calls.insert(id, (step.clone(), tool, c.get("args").cloned().unwrap_or(Value::Null)));
                 }
             }
@@ -97,7 +103,7 @@ pub fn view(entries: &[Entry], scope: &Scope) -> Vec<Value> {
                 // A renamed call runs under its new name (§5.4).
                 for m in e.get("calls").and_then(Value::as_array).into_iter().flatten() {
                     if let Some(c) = calls.get_mut(m.get_str("call_id").unwrap_or_default()) {
-                        c.1 = m.get_str("tool").unwrap_or_default().to_owned();
+                        c.1 = resolve(m.get_str("tool").unwrap_or_default());
                     }
                 }
             }
@@ -134,6 +140,15 @@ pub fn view(entries: &[Entry], scope: &Scope) -> Vec<Value> {
                 let mut m = Map::new();
                 m.insert("step", e.get("step").cloned().unwrap_or(Value::Null));
                 m.insert("interrupt", Value::Object(i));
+                out.push(Value::Object(m));
+            }
+            "detached" => {
+                let mut d = Map::new();
+                d.insert("id", e.get("id").cloned().unwrap_or(Value::Null));
+                d.insert("text", e.get("text").cloned().unwrap_or(Value::Null));
+                let mut m = Map::new();
+                m.insert("step", e.get("step").cloned().unwrap_or(Value::Null));
+                m.insert("detached", Value::Object(d));
                 out.push(Value::Object(m));
             }
             _ => {}

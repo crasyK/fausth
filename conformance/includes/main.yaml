@@ -1,0 +1,14 @@
+spec: harness/0.7.3
+name: main
+prompt: Work.
+handlers:
+  make_title: { description: Launches the harness it is handed (§13.1). }
+hooks:
+  - id: title
+    on: stop
+    run: make_title
+    on_failure: skip
+    with:
+      harness: { $include: agents/title.yaml }
+      tags: [{ $include: agents/tag.json }, { $include: agents/tag.json }]
+      literal: { $include: agents/title.yaml, note: "not an include: it has another member" }

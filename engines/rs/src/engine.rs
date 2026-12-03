@@ -1,13 +1,15 @@
 //! The run loop (spec §8), hooks (§5, §6) and child runs (§10).
 
 use crate::harness::{
-    fill, fill_with, harness_errors, spawn_input, with_has_placeholders, Event, Harness, Hook, TEXTS, TURN,
+    fill, fill_with, harness_errors, live_names, refresh_names, spawn_input, with_has_placeholders, Event, Harness,
+    Hook, TEXTS, TURN,
 };
-use crate::log::{call_id, in_scope, kind, view, Log, Scope};
-use crate::render::{render_parts, ToolCall};
-use crate::schema::{argument_reasons, compile_schema, Check};
+use crate::log::{call_id, in_scope, kind, view_resolved, Log, Scope};
+use crate::render::{render_parts, values_of, ToolCall};
+use crate::schema::{argument_reasons, compile_schema, required_reasons, Check};
 use crate::value::{
-    argument_text, canon, canonical, excerpt, is_json, parse_json, sorted_ascii_text, ArgumentForm, Map, Value,
+    argument_text, canon, canonical, excerpt, is_json, parse_json, python_dumps_text, sorted_ascii_text, ArgumentForm,
+    Map, Value,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -56,10 +58,30 @@ pub trait Host {
     fn reasons(&mut self, _tool: &str, _args: &Value) -> Option<Value> {
         None
     }
-    /// The host's values at this moment, for the strings of a hook's `with` when the hook fires (§2.1); `None` for a
-    /// host without any.
+    /// The host's values at this moment, for the strings of a hook's `with` when the hook fires and for the refreshed
+    /// names before every request (§2.1); `None` for a host without any.
     fn host_values(&mut self) -> Option<Map> {
         None
+    }
+    /// The host's part of an engine text, `{host}` (§8.2): for `unknown_tool`, from the name the model called and its
+    /// argument text; `None` or `null` for "", anything else but a string an infrastructure failure.
+    fn host_text(&mut self, _text: &str, _tool: &str, _args: &str) -> Option<Value> {
+        None
+    }
+    /// Results of detached runs (§13.2) that finished since the last call, `{id, text}` in the order they finished.
+    /// Asked at every top-level step boundary and before the next user message.
+    fn detached(&mut self, _step: u64) -> Vec<Value> {
+        Vec::new()
+    }
+    /// Asked when the conversation has no user message left: wait for the detached runs still running whose results
+    /// go to the next turn, and return their results (none when none runs).
+    fn wait_detached(&mut self) -> Vec<Value> {
+        Vec::new()
+    }
+    /// Run a reply's calls together (`tool_concurrency: parallel`, §8): the answers with the index of their call
+    /// (`(id, input)`), in the order they finished. By default one after another.
+    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
+        calls.iter().enumerate().map(|(i, (id, input))| self.call(id, input).map(|a| (i, a))).collect()
     }
 }
 
@@ -85,6 +107,18 @@ impl<H: Host + ?Sized> Host for &mut H {
     fn reasons(&mut self, tool: &str, args: &Value) -> Option<Value> {
         (**self).reasons(tool, args)
     }
+    fn host_text(&mut self, text: &str, tool: &str, args: &str) -> Option<Value> {
+        (**self).host_text(text, tool, args)
+    }
+    fn detached(&mut self, step: u64) -> Vec<Value> {
+        (**self).detached(step)
+    }
+    fn wait_detached(&mut self) -> Vec<Value> {
+        (**self).wait_detached()
+    }
+    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
+        (**self).call_parallel(calls)
+    }
 }
 
 impl<H: Host + ?Sized> Host for Box<H> {
@@ -108,6 +142,18 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn reasons(&mut self, tool: &str, args: &Value) -> Option<Value> {
         (**self).reasons(tool, args)
+    }
+    fn host_text(&mut self, text: &str, tool: &str, args: &str) -> Option<Value> {
+        (**self).host_text(text, tool, args)
+    }
+    fn detached(&mut self, step: u64) -> Vec<Value> {
+        (**self).detached(step)
+    }
+    fn wait_detached(&mut self) -> Vec<Value> {
+        (**self).wait_detached()
+    }
+    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
+        (**self).call_parallel(calls)
     }
 }
 
@@ -151,12 +197,14 @@ impl From<HostError> for Halt {
 
 type Step<T> = Result<T, Halt>;
 
-const LIMITS: [&str; 5] = ["max_steps", "max_tool_calls", "max_depth", "max_continues", "max_hook_text"];
-const DEFAULTS: [f64; 5] = [1000.0, 1000.0, 1.0, 3.0, 4000.0];
+const LIMITS: [&str; 6] =
+    ["max_steps", "max_tool_calls", "max_depth", "max_continues", "max_hook_text", "max_context_text"];
+/// The defaults (§12.1); `max_context_text`'s is the run's `max_hook_text`.
+const DEFAULTS: [f64; 6] = [1000.0, 1000.0, 1.0, 3.0, 4000.0, 4000.0];
 
 /// The limits a run has (§12.1), in the order of `LIMITS`.
 #[derive(Clone, Copy, Debug)]
-struct Limits([f64; 5]);
+struct Limits([f64; 6]);
 
 impl Limits {
     fn top(harness: &Harness) -> Limits {
@@ -166,7 +214,14 @@ impl Limits {
                 l[i] = v;
             }
         }
+        if harness.limit("max_context_text").is_none() {
+            l[5] = l[4];
+        }
         Limits(l)
+    }
+
+    fn context_text(&self) -> usize {
+        self.get("max_context_text") as usize
     }
 
     fn get(&self, name: &str) -> f64 {
@@ -183,9 +238,9 @@ fn allowed(event: Event) -> &'static [&'static str] {
     match event {
         Event::SessionStart => &["add_context"],
         Event::UserPrompt => &["deny", "replace", "add_context"],
-        Event::PreRequest => &["replace_context", "add_context"],
+        Event::PreRequest => &["replace_context", "add_context", "rewrite", "end"],
         Event::PostResponse => &["modify", "retry", "end"],
-        Event::PreCheck => &["modify"],
+        Event::PreCheck => &["modify", "reject"],
         Event::PreTool => &["deny", "modify", "add_context"],
         Event::PostTool => &["replace", "add_context", "end"],
         Event::Stop => &["continue", "add_context"],
@@ -203,7 +258,9 @@ fn push_back(event: Event) -> &'static str {
     }
 }
 
-const ENDS_CHAIN: [&str; 5] = ["deny", "continue", "replace_context", "retry", "end"];
+const ENDS_CHAIN: [&str; 6] = ["deny", "continue", "replace_context", "retry", "end", "reject"];
+/// The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays.
+const PLACEMENT: [&str; 4] = ["role", "join", "lead", "transient"];
 /// What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14).
 const RESPONSE_EXTRAS: [&str; 5] = ["reasoning", "reasoning_opaque", "usage", "finish", "failure"];
 
@@ -229,6 +286,8 @@ struct Decision {
     message: Option<Value>,
     messages: Option<Value>,
     system: Option<String>,
+    /// 0.7.3's members, logged as given: `role`, `join`, `lead`, `transient`, `request`, `sticky`, `results`.
+    extra: Map,
 }
 
 impl Decision {
@@ -249,6 +308,7 @@ impl Decision {
             message: None,
             messages: None,
             system: None,
+            extra: Map::new(),
         }
     }
 
@@ -280,8 +340,9 @@ struct Members {
     /// `post_response`: the reply and the messages of the request it answers.
     reply: Option<Value>,
     context: Option<Value>,
-    /// How many of `context`'s first messages are context messages (§9.3).
+    /// How many of `context`'s first messages are context messages (§9.3), and their groups.
     head: usize,
+    groups: Vec<String>,
 }
 
 /// One run: the top level or a child (§10). Runs are kept on a stack; a child's ancestors are below it.
@@ -298,6 +359,10 @@ struct Run {
     schemas: HashMap<String, Check>,
     /// The parent's hooks, each with the index of the run whose harness declared it (§10).
     inherited: Vec<(Hook, usize)>,
+    /// Detached results to deliver as the next user messages (§13.2), `(id, text)` in the order they finished.
+    held: Vec<(String, String)>,
+    /// The current reply as logged and modified, for `post_tool` hooks (§5.3).
+    reply: Option<Value>,
 }
 
 fn compile(harness: &Harness) -> HashMap<String, Check> {
@@ -337,23 +402,25 @@ impl Run {
             turn: 0,
             schemas,
             inherited,
+            held: Vec::new(),
+            reply: None,
         }
     }
 
     /// A call's argument text in this run's harness's form (§9.4), compact or indented.
     fn argument_text(&self, args: &Value, raw: Option<&str>, indented: bool) -> String {
+        // An empty `raw` reads as {} (§14): only `as_sent` keeps it.
+        let model = raw.filter(|r| !r.is_empty());
+        let own = || argument_text(args, false).expect("checked arguments");
         match self.harness.argument_form() {
             ArgumentForm::ModelOrder => argument_text(args, indented).expect("checked arguments"),
             ArgumentForm::SortedAscii => {
-                let own;
-                let raw = match raw {
-                    Some(r) => r,
-                    None => {
-                        own = argument_text(args, false).expect("checked arguments");
-                        &own
-                    }
-                };
-                sorted_ascii_text(raw, indented).expect("checked arguments")
+                let raw = model.map_or_else(own, str::to_owned);
+                sorted_ascii_text(&raw, indented).expect("checked arguments")
+            }
+            ArgumentForm::PythonDumps => {
+                let raw = model.map_or_else(own, str::to_owned);
+                python_dumps_text(&raw, indented).expect("checked arguments")
             }
             ArgumentForm::AsSent => match raw {
                 Some(r) if !indented => r.to_owned(),
@@ -379,7 +446,16 @@ impl Run {
     }
 }
 
+/// A call ready to run: the tool it resolves to, its arguments; `spawn`, the answer of a `core_spawn` call.
+struct Ready {
+    call: Call,
+    id: String,
+    args: Value,
+    spawn: Option<(bool, Value)>,
+}
+
 /// A tool call of the response as the log holds it (§7), with what the response gave for it.
+#[derive(Clone)]
 struct Call {
     logged: Value,
     id: String,
@@ -470,10 +546,34 @@ impl Engine<'_> {
     }
 
     fn body(&mut self, task: Option<String>) -> Step<()> {
+        if !self.is_child() {
+            self.refresh(true)?;
+        }
         self.start()?;
         let mut pending = task;
         loop {
-            let text = if self.is_child() { pending.take() } else { self.host.user()? };
+            let mut source = None;
+            let text = if self.is_child() {
+                pending.take()
+            } else {
+                // Detached results for the next turn come first (§13.2); then the user; then the runs still running.
+                let results = self.host.detached(self.step);
+                self.take_detached(results)?;
+                let mut text = None;
+                if self.cur().held.is_empty() {
+                    text = self.host.user()?;
+                    if text.is_none() {
+                        let results = self.host.wait_detached();
+                        self.take_detached(results)?;
+                    }
+                }
+                if text.is_none() && !self.cur().held.is_empty() {
+                    let (id, held) = self.cur_mut().held.remove(0);
+                    source = Some(id);
+                    text = Some(held);
+                }
+                text
+            };
             let Some(text) = text else { return Err(Halt::Ended(Reason::Stop)) };
             let decisions =
                 self.chain(Event::UserPrompt, Members { message: Some(text.clone()), ..Members::default() }, None)?;
@@ -481,7 +581,11 @@ impl Engine<'_> {
                 continue;
             }
             let replaced = decisions.iter().rev().find(|d| d.decision == "replace").and_then(|d| d.text.clone());
-            self.append("user", obj(vec![("text", Value::from(replaced.unwrap_or(text)))]));
+            let mut members = obj(vec![("text", Value::from(replaced.unwrap_or(text)))]);
+            if let Some(id) = source {
+                members.insert("detached", Value::from(id));
+            }
+            self.append("user", members);
             let step = self.step;
             self.cur_mut().turn = step;
             self.take_turn()?;
@@ -519,6 +623,7 @@ impl Engine<'_> {
             run.harness = harness;
             let hash = self.cur().harness.hash();
             self.append("harness_changed", obj(vec![("harness_hash", Value::from(hash))]));
+            self.refresh(true)?;
             self.start()?;
             if self.cur().steps_used as f64 >= self.cur().limits.get("max_steps") {
                 return Err(Halt::Ended(Reason::Limit));
@@ -542,6 +647,57 @@ impl Engine<'_> {
                 obj(vec![("source", source.into()), ("text", text.into()), ("step", step.into())]),
             );
         }
+        let results = self.host.detached(self.step);
+        self.take_detached(results)
+    }
+
+    /// Results of detached runs (§13.2): a `pending` one is logged now (and in the view from then on), a `next_turn`
+    /// one waits for the next user message. Anything else than `{id, text}` of a detached tool or handler of this
+    /// harness is an infrastructure failure.
+    fn take_detached(&mut self, results: Vec<Value>) -> Step<()> {
+        for r in results {
+            let (Some(m), Some(id), Some(text)) = (r.as_object(), r.get_str("id"), r.get_str("text")) else {
+                return Err(Halt::Infra);
+            };
+            let harness = &self.cur().harness;
+            let declared = harness.tool(id).or_else(|| harness.handlers().and_then(|h| h.get(id)));
+            let Some(declared) = declared.filter(|d| d.get("detach") == Some(&Value::Bool(true))) else {
+                return Err(Halt::Infra);
+            };
+            if m.len() != 2 {
+                return Err(Halt::Infra);
+            }
+            let (id, text) = (id.to_owned(), text.to_owned());
+            if declared.get_str("deliver") == Some("pending") {
+                let step = self.step;
+                self.append("detached", obj(vec![("id", id.into()), ("text", text.into()), ("step", step.into())]));
+            } else {
+                self.cur_mut().held.push((id, text));
+            }
+        }
+        Ok(())
+    }
+
+    /// The values of the refreshed names (§2.1): at the start, every name the live texts use; before each request,
+    /// the refreshed ones whose values changed, each logged in a `values` entry.
+    fn refresh(&mut self, start: bool) -> Step<()> {
+        let harness = &self.cur().harness.0;
+        let names = if start { live_names(harness) } else { refresh_names(harness) };
+        if names.is_empty() {
+            return Ok(());
+        }
+        let now = self.host.host_values().unwrap_or_default();
+        let known = values_of(&self.log.entries, &self.cur().scope);
+        let mut changed = Map::new();
+        for name in names {
+            let Some(Value::String(v)) = now.get(&name) else { return Err(Halt::Infra) };
+            if known.get(&name) != Some(&Value::String(v.clone())) {
+                changed.insert(name.clone(), Value::String(v.clone()));
+            }
+        }
+        if !changed.is_empty() {
+            self.append("values", obj(vec![("values", Value::Object(changed))]));
+        }
         Ok(())
     }
 
@@ -553,13 +709,21 @@ impl Engine<'_> {
             }
             if !self.is_child() {
                 self.boundary()?;
+                self.refresh(false)?;
             }
-            self.chain(Event::PreRequest, Members::default(), None)?;
-            let (request, head) = render_parts(&self.cur().harness, &self.log.entries, &self.cur().scope);
+            let pre = self.chain(Event::PreRequest, Members::default(), None)?;
+            if pre.iter().any(|d| d.decision == "end") {
+                return Err(Halt::Ended(Reason::HarnessEnd));
+            }
+            let (request, head, groups) = render_parts(&self.cur().harness, &self.log.entries, &self.cur().scope);
             let response = check_response(self.host.model(&request)?)?;
             self.step += 1;
             for run in &mut self.runs {
                 run.steps_used += 1;
+            }
+            for a in response.get("attempts").and_then(Value::as_array).cloned().unwrap_or_default() {
+                let step = self.step;
+                self.append("attempt", obj(vec![("step", step.into()), ("text", a)]));
             }
             let calls = self.logged_calls(&response);
             let text = response.get_str("text").unwrap_or("").to_owned();
@@ -593,8 +757,9 @@ impl Engine<'_> {
                 }
             }
             let context = Value::Array(request.messages.iter().map(|m| m.to_value()).collect());
+            let reply = Value::Object(reply);
             let members =
-                Members { reply: Some(Value::Object(reply)), context: Some(context), head, ..Members::default() };
+                Members { reply: Some(reply.clone()), context: Some(context), head, groups, ..Members::default() };
             let decisions = self.chain(Event::PostResponse, members, None)?;
             if decisions.iter().any(|d| d.decision == "end") {
                 return Err(Halt::Ended(Reason::HarnessEnd));
@@ -606,8 +771,24 @@ impl Engine<'_> {
                 return Err(Halt::Infra); // a failed response no post_response hook answered
             }
             let mut calls = calls;
+            self.cur_mut().reply = Some(reply.clone());
             if let Some(listed) = decisions.iter().rev().find(|d| d.decision == "modify").and_then(|d| d.calls.clone())
             {
+                let originals = reply.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+                let modified: Vec<Value> = listed
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|m| {
+                        let id = m.get_str("call_id")?;
+                        let mut c = originals.iter().find(|c| c.get_str("call_id") == Some(id))?.clone();
+                        c.as_object_mut()?.insert("tool", m.get("tool")?.clone());
+                        Some(c)
+                    })
+                    .collect();
+                let mut r = reply.as_object().cloned().unwrap_or_default();
+                r.insert("tool_calls", Value::Array(modified));
+                self.cur_mut().reply = Some(Value::Object(r));
                 // Only the listed calls run, in that order, under their names (§5.4).
                 let mut by_id: HashMap<String, Call> = calls.into_iter().map(|c| (c.id.clone(), c)).collect();
                 calls = listed
@@ -622,8 +803,12 @@ impl Engine<'_> {
                     .collect();
             }
             let had_calls = !calls.is_empty();
-            for call in calls {
-                self.tool_call(call)?;
+            if self.cur().harness.option("tool_concurrency") == Some("parallel") {
+                self.parallel(calls)?;
+            } else {
+                for call in calls {
+                    self.tool_call(call)?;
+                }
             }
             if had_calls {
                 continue;
@@ -668,19 +853,23 @@ impl Engine<'_> {
                 let tool = c.get_str("tool").unwrap_or_default().to_owned();
                 let parse_error = c.get_str("parse_error").unwrap_or("").to_owned();
                 if let Some(malformed) = c.get_str("malformed") {
-                    // Its arguments go back as {} (§9.4).
-                    let logged = obj(vec![
+                    // Its arguments go back as {} (§9.4), or with `as_sent` as the model wrote them.
+                    let mut logged = obj(vec![
                         ("call_id", id.clone().into()),
                         ("tool", tool.clone().into()),
                         ("args", Value::Object(Map::new())),
                         ("malformed", malformed.into()),
                     ]);
+                    let as_sent = run.harness.argument_form() == ArgumentForm::AsSent;
+                    if as_sent {
+                        logged.insert("args_text", malformed.into());
+                    }
                     return Call {
                         logged: Value::Object(logged),
                         id,
                         tool,
                         args: Value::Object(Map::new()),
-                        args_text: None,
+                        args_text: as_sent.then(|| malformed.to_owned()),
                         malformed: Some(malformed.to_owned()),
                         raw: None,
                         parse_error,
@@ -702,14 +891,62 @@ impl Engine<'_> {
     }
 
     fn tool_call(&mut self, call: Call) -> Step<()> {
+        let Some(ready) = self.prepare(call)? else { return Ok(()) };
+        let answer = match ready.spawn.clone() {
+            Some(a) => a,
+            None => {
+                let answer = self.host.call(&ready.id, &ready.args)?;
+                check_answer(answer, self.cur().schemas.get(&format!("tools.{}.output", ready.id)))?
+            }
+        };
+        self.finish(ready, answer)
+    }
+
+    /// A reply's calls run together (`tool_concurrency: parallel`, §8): each call up to its execution in order, then
+    /// the bindings together, their results logged in the order they finished, each followed by its `post_tool` hooks.
+    fn parallel(&mut self, calls: Vec<Call>) -> Step<()> {
+        let mut ready = Vec::new();
+        for call in calls {
+            let Some(p) = self.prepare(call)? else { continue };
+            match p.spawn.clone() {
+                Some(a) => self.finish(p, a)?,
+                None => ready.push(p),
+            }
+        }
+        if ready.is_empty() {
+            return Ok(());
+        }
+        let inputs: Vec<(String, Value)> = ready.iter().map(|p| (p.id.clone(), p.args.clone())).collect();
+        let answers = self.host.call_parallel(&inputs)?;
+        if answers.len() != ready.len() {
+            return Err(Halt::Infra);
+        }
+        let mut seen = Vec::new();
+        let mut slots: Vec<Option<Ready>> = ready.into_iter().map(Some).collect();
+        for (i, answer) in answers {
+            if i >= slots.len() || seen.contains(&i) {
+                return Err(Halt::Infra);
+            }
+            seen.push(i);
+            let p = slots[i].take().expect("a call");
+            let answer = check_answer(answer, self.cur().schemas.get(&format!("tools.{}.output", p.id)))?;
+            self.finish(p, answer)?;
+        }
+        Ok(())
+    }
+
+    /// A call up to its execution (§8 step 5): the limit, the tool it resolves to, `pre_check`, the argument check,
+    /// `pre_tool`. `None` when the call is over (its result or deny is logged); a `core_spawn` call has run.
+    fn prepare(&mut self, call: Call) -> Step<Option<Ready>> {
         if self.cur().tool_calls_used as f64 >= self.cur().limits.get("max_tool_calls") {
             return Err(Halt::Ended(Reason::Limit));
         }
         for run in &mut self.runs {
             run.tool_calls_used += 1;
         }
-        // The tool as the model named it, or as a post_response `modify` renamed it.
+        // The tool as the model named it (or as a post_response `modify` renamed it), shown as §8.3 says.
         let run = self.cur();
+        let name = run.harness.shown_name(&call.tool);
         let mut shown_args = ToolCall {
             call_id: call.id.clone(),
             tool: call.tool.clone(),
@@ -718,20 +955,31 @@ impl Engine<'_> {
         }
         .text();
         let mut indented = run.argument_text(&call.args, call.raw.as_deref(), true);
-        if run.harness.tool(&call.tool).is_none() {
-            let error =
-                run.text("unknown_tool", &[("tool", &call.tool), ("args", &shown_args), ("args_indented", &indented)]);
-            self.result(&call, false, Value::from(error));
-            return Ok(());
-        }
+        let Some(id) = run.harness.resolve_tool(&call.tool) else {
+            let host = match self.host.host_text("unknown_tool", &call.tool, &shown_args) {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(t)) => t,
+                Some(_) => return Err(Halt::Infra),
+            };
+            let error = self.cur().text(
+                "unknown_tool",
+                &[("tool", &name), ("args", &shown_args), ("args_indented", &indented), ("host", &host)],
+            );
+            self.result(&call, &call.tool, false, Value::from(error));
+            return Ok(None);
+        };
         // Repair before the check (§5.4): the hooks see the model's text; the last `modify` gives the arguments.
         let members = Members {
-            call: Some((call.tool.clone(), call.args.clone())),
+            call: Some((id.clone(), call.args.clone())),
             raw: call.raw.clone(),
             malformed: call.malformed.clone(),
             ..Members::default()
         };
         let checks = self.chain(Event::PreCheck, members, Some(&call.id))?;
+        if let Some(d) = checks.iter().find(|d| d.decision == "reject") {
+            self.result(&call, &id, false, Value::from(d.text.clone().unwrap_or_default()));
+            return Ok(None);
+        }
         let repair = checks.into_iter().rev().find(|d| d.decision == "modify");
         let mut args = call.args.clone();
         if let Some(d) = &repair {
@@ -743,66 +991,80 @@ impl Engine<'_> {
         } else if let Some(malformed) = &call.malformed {
             let error = self.cur().text(
                 "malformed_arguments",
-                &[("tool", &call.tool), ("text", malformed), ("parse_error", &call.parse_error)],
+                &[("tool", &name), ("text", malformed), ("parse_error", &call.parse_error)],
             );
-            self.result(&call, false, Value::from(error));
-            return Ok(());
+            self.result(&call, &id, false, Value::from(error));
+            return Ok(None);
         }
         let run = self.cur();
-        let input_key = format!("tools.{}.input", call.tool);
-        if !run.schemas[&input_key].is_valid(&args) {
-            let schema = if call.tool == "core_spawn" {
-                spawn_input().clone()
-            } else {
-                run.harness.tool(&call.tool).and_then(|t| t.get("input")).cloned().unwrap_or(Value::Null)
-            };
-            let reasons = match self.host.reasons(&call.tool, &args) {
-                None | Some(Value::Null) => argument_reasons(&schema, &args),
+        let schema = if id == "core_spawn" {
+            spawn_input().clone()
+        } else {
+            run.harness.tool(&id).and_then(|t| t.get("input")).cloned().unwrap_or(Value::Null)
+        };
+        let level = if id == "core_spawn" {
+            "schema".to_owned()
+        } else {
+            run.harness
+                .tool(&id)
+                .and_then(|t| t.get_str("check_arguments"))
+                .or_else(|| run.harness.option("check_arguments"))
+                .unwrap_or("schema")
+                .to_owned()
+        };
+        let fails = match level.as_str() {
+            "schema" => !run.schemas[&format!("tools.{id}.input")].is_valid(&args),
+            "required" => !required_reasons(&schema, &args).is_empty(),
+            _ => false,
+        };
+        if fails {
+            let reasons = match self.host.reasons(&id, &args) {
+                None | Some(Value::Null) if level == "schema" => argument_reasons(&schema, &args),
+                None | Some(Value::Null) => required_reasons(&schema, &args).join("; "),
                 Some(Value::String(own)) => own,
                 Some(_) => return Err(Halt::Infra),
             };
             let run = self.cur();
             let error = run.text(
                 "invalid_arguments",
-                &[("tool", &call.tool), ("args", &shown_args), ("args_indented", &indented), ("reasons", &reasons)],
+                &[("tool", &name), ("args", &shown_args), ("args_indented", &indented), ("reasons", &reasons)],
             );
-            self.result(&call, false, Value::from(error));
-            return Ok(());
+            self.result(&call, &id, false, Value::from(error));
+            return Ok(None);
         }
-        let members = Members { call: Some((call.tool.clone(), args.clone())), ..Members::default() };
+        let members = Members { call: Some((id.clone(), args.clone())), ..Members::default() };
         let pre = self.chain(Event::PreTool, members, Some(&call.id))?;
         if pre.iter().any(|d| d.decision == "deny") {
-            return Ok(());
+            return Ok(None);
         }
         let args = pre.iter().rev().find(|d| d.decision == "modify").and_then(|d| d.args.clone()).unwrap_or(args);
-        let answer = if call.tool == "core_spawn" {
-            match self.spawn(&call, &args)? {
-                Some(a) => a,
-                None => return Ok(()),
-            }
-        } else {
-            let answer = self.host.call(&call.tool, &args)?;
-            check_answer(answer, self.cur().schemas.get(&format!("tools.{}.output", call.tool)))?
-        };
+        if id == "core_spawn" {
+            return Ok(self.spawn(&call, &args)?.map(|a| Ready { call, id, args, spawn: Some(a) }));
+        }
+        Ok(Some(Ready { call, id, args, spawn: None }))
+    }
+
+    /// A call's answer logged, then its `post_tool` hooks (§8 step 5).
+    fn finish(&mut self, p: Ready, answer: (bool, Value)) -> Step<()> {
         let (ok, value) = answer;
-        self.result(&call, ok, value.clone());
+        self.result(&p.call, &p.id, ok, value.clone());
         let result = if ok {
             Value::Object(obj(vec![("ok", true.into()), ("result", value)]))
         } else {
             Value::Object(obj(vec![("ok", false.into()), ("error", value)]))
         };
-        let members = Members { call: Some((call.tool.clone(), args)), result: Some(result), ..Members::default() };
-        let post = self.chain(Event::PostTool, members, Some(&call.id))?;
+        let members = Members { call: Some((p.id.clone(), p.args)), result: Some(result), ..Members::default() };
+        let post = self.chain(Event::PostTool, members, Some(&p.call.id))?;
         if post.iter().any(|d| d.decision == "end") {
             return Err(Halt::Ended(Reason::HarnessEnd)); // the reply's later calls don't run (§5.4)
         }
         Ok(())
     }
 
-    fn result(&mut self, call: &Call, ok: bool, value: Value) {
+    fn result(&mut self, call: &Call, tool: &str, ok: bool, value: Value) {
         let members = obj(vec![
             ("call_id", call.id.clone().into()),
-            ("tool", call.tool.clone().into()),
+            ("tool", tool.into()),
             ("ok", ok.into()),
             (if ok { "result" } else { "error" }, value),
         ]);
@@ -825,7 +1087,7 @@ impl Engine<'_> {
             return Ok(None);
         }
         let child = Harness::new(child);
-        let mut limits = [0.0; 5];
+        let mut limits = [0.0; 6];
         for (i, name) in LIMITS.iter().enumerate() {
             limits[i] = child.limit(name).unwrap_or_else(|| self.allowance(name));
         }
@@ -941,13 +1203,14 @@ impl Engine<'_> {
                 hook.with.clone()
             };
             let run = self.cur();
+            let resolve = |n: &str| run.harness.resolve_tool(n).unwrap_or_else(|| n.to_owned());
             let mut input = obj(vec![
                 ("event", event.name().into()),
                 ("hook", hook.id.clone().into()),
                 ("with", with.clone()),
                 ("step", self.step.into()),
                 ("turn", run.turn.into()),
-                ("view", Value::Array(view(&self.log.entries, &run.scope))),
+                ("view", Value::Array(view_resolved(&self.log.entries, &run.scope, &resolve))),
             ]);
             if let Some((tool, args)) = &current {
                 let mut c = obj(vec![("tool", tool.clone().into()), ("args", args.clone())]);
@@ -971,6 +1234,11 @@ impl Engine<'_> {
             if let Some(r) = &reply {
                 input.insert("reply", r.clone());
             }
+            if event == Event::PostTool {
+                if let Some(r) = &run.reply {
+                    input.insert("reply", r.clone());
+                }
+            }
             if let Some((source, text)) = &members.interrupt {
                 input.insert(
                     "interrupt",
@@ -983,9 +1251,11 @@ impl Engine<'_> {
             // The request's messages as they would be rendered now (§5.3), on pre_request with its system prompt and
             // tools; on post_response, the request the response answers.
             let mut head = members.head;
-            if matches!(event, Event::PreRequest | Event::Stop) {
-                let (request, count) = render_parts(&run.harness, &self.log.entries, &run.scope);
+            let mut groups = members.groups.clone();
+            if matches!(event, Event::PreRequest | Event::Stop | Event::PostTool) {
+                let (request, count, front) = render_parts(&run.harness, &self.log.entries, &run.scope);
                 head = count;
+                groups = front;
                 if event == Event::PreRequest {
                     let whole = request.to_value();
                     input.insert("system", whole.get("system").cloned().unwrap_or(Value::Null));
@@ -1005,7 +1275,7 @@ impl Engine<'_> {
             }
             let input = Value::Object(input);
             let tool = current.as_ref().map(|(t, _)| t.clone());
-            let decision = self.decide(&hook, owner, event, &input, &with, head, tool.as_deref(), &ids)?;
+            let decision = self.decide(&hook, owner, event, &input, &with, (head, &groups), tool.as_deref(), &ids)?;
             let mut entry = obj(vec![("hook", hook.id.clone().into()), ("event", event.name().into())]);
             let Some(d) = decision else {
                 entry.insert("decision", "failed".into());
@@ -1055,6 +1325,9 @@ impl Engine<'_> {
             if let Some(r) = &d.replace_context {
                 entry.insert("replace_context", r.clone());
             }
+            for (k, v) in d.extra.iter() {
+                entry.insert(k.clone(), v.clone());
+            }
             if let Some(id) = call_id {
                 entry.insert("call_id", id.into());
             }
@@ -1095,7 +1368,8 @@ impl Engine<'_> {
         Ok(acting)
     }
 
-    /// One hook's decision (§5.4), or `None` if the hook failed. Only the host's end escapes as an error.
+    /// One hook's decision (§5.4), or `None` if the hook failed. Only the host's end escapes as an error. `head` is
+    /// how many of the context's first messages are context messages, and their groups.
     #[allow(clippy::too_many_arguments)]
     fn decide(
         &mut self,
@@ -1104,12 +1378,14 @@ impl Engine<'_> {
         event: Event,
         input: &Value,
         w: &Value,
-        head: usize,
+        head: (usize, &[String]),
         tool: Option<&str>,
         ids: &[String],
     ) -> Step<Option<Decision>> {
         let max = self.cur().limits.hook_text();
+        let max_context = self.cur().limits.context_text();
         let cap = |t: &str| excerpt(t, max);
+        let cap_context = |t: &str| excerpt(t, max_context);
         if hook.run.starts_with("core_") {
             if hook.run == "core_context" {
                 // An unwrapped text or a context message is whole (§5.4).
@@ -1117,9 +1393,15 @@ impl Engine<'_> {
                 let wrap = w.get("wrap").and_then(Value::as_bool);
                 let message = w.get("message").cloned();
                 let whole = wrap == Some(false) || message.is_some();
-                let mut d = Decision::new(hook, "add_context", Some(if whole { text.to_owned() } else { cap(text) }));
+                let mut d =
+                    Decision::new(hook, "add_context", Some(if whole { text.to_owned() } else { cap_context(text) }));
                 d.wrap = wrap;
                 d.message = message;
+                for k in PLACEMENT {
+                    if let Some(v) = w.get(k) {
+                        d.extra.insert(k, v.clone());
+                    }
+                }
                 return Ok(Some(d));
             }
             let run = self.cur();
@@ -1152,6 +1434,8 @@ impl Engine<'_> {
         names.sort();
         let members = names.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",");
         let text = out.get("text");
+        let context = input.get("context").and_then(Value::as_array);
+        let harness = self.cur().harness.clone();
         if decision == "allow" {
             return Ok((members.is_empty()).then(|| Decision::new(hook, "allow", None)));
         }
@@ -1162,8 +1446,7 @@ impl Engine<'_> {
             return Ok(changed_calls(hook, out, &members, ids));
         }
         if decision == "retry" {
-            let context = input.get("context").and_then(Value::as_array).map_or(0, Vec::len);
-            return Ok(retry(hook, out, context, head, &cap));
+            return Ok(retry(hook, out, context.map_or(0, Vec::len), head, &cap, &harness));
         }
         if decision == "end" {
             if !members.is_empty() && members != "text" {
@@ -1174,6 +1457,16 @@ impl Engine<'_> {
                 Some(Value::String(t)) => Some(Decision::new(hook, "end", Some(cap(t)))),
                 Some(_) => None,
             });
+        }
+        if decision == "reject" {
+            // The call's result, whole (§5.4).
+            return Ok(match text {
+                Some(Value::String(t)) if members == "text" => Some(Decision::new(hook, "reject", Some(t.clone()))),
+                _ => None,
+            });
+        }
+        if decision == "rewrite" {
+            return Ok(rewrite(hook, out, &names, context.map_or(&[][..], Vec::as_slice)));
         }
         if decision == "replace" && event == Event::UserPrompt {
             // The admitted message, whole (§5.4).
@@ -1199,13 +1492,19 @@ impl Engine<'_> {
             return Ok(Some(d));
         }
         if decision == "replace_context" {
-            let context = input.get("context").and_then(Value::as_array).map_or(0, Vec::len);
-            return Ok(replacement(out, context, head, &cap).map(|rc| Decision::replacing(hook, rc)));
+            return Ok(
+                replacement(out, context.map_or(0, Vec::len), head, &cap).map(|rc| Decision::replacing(hook, rc))
+            );
         }
         if decision == "add_context" || decision == "continue" {
-            // Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole.
-            if !names.iter().any(|n| *n == "text") || names.iter().any(|n| !matches!(n.as_str(), "text" | "wrap" | "message"))
-            {
+            // Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole. An
+            // unwrapped text takes its placement (`role`, `join`, `lead`, `transient`), a `continue` request parameters.
+            let allowed = |n: &str| {
+                matches!(n, "text" | "wrap" | "message")
+                    || PLACEMENT.contains(&n)
+                    || (decision == "continue" && matches!(n, "request" | "sticky"))
+            };
+            if !names.iter().any(|n| *n == "text") || names.iter().any(|n| !allowed(n)) {
                 return Ok(None);
             }
             let Some(text) = text.and_then(Value::as_str) else { return Ok(None) };
@@ -1218,10 +1517,23 @@ impl Engine<'_> {
             if message.is_some_and(|m| event != Event::SessionStart || !is_context_message(m)) {
                 return Ok(None);
             }
+            let Some(mut extra) = placement(out, wrap == Some(false)) else { return Ok(None) };
+            let Some(params) = params(out, &harness) else { return Ok(None) };
+            for (k, v) in params.iter() {
+                extra.insert(k.clone(), v.clone());
+            }
             let whole = wrap == Some(false) || message.is_some();
-            let mut d = Decision::new(hook, decision, Some(if whole { text.to_owned() } else { cap(text) }));
+            let text = if whole {
+                text.to_owned()
+            } else if decision == "add_context" {
+                cap_context(text)
+            } else {
+                cap(text)
+            };
+            let mut d = Decision::new(hook, decision, Some(text));
             d.wrap = wrap;
             d.message = message.cloned();
+            d.extra = extra;
             return Ok(Some(d));
         }
         match text {
@@ -1263,7 +1575,8 @@ impl Engine<'_> {
     }
 }
 
-/// A `post_response` `modify` (§5.4): `calls`, a list of `{call_id, tool}` naming the reply's calls, none twice.
+/// A `post_response` `modify` (§5.4): `calls`, a list of `{call_id, tool}` (optional `transient`) naming the reply's
+/// calls, none twice.
 fn changed_calls(hook: &Hook, out: &Map, members: &str, ids: &[String]) -> Option<Decision> {
     let calls = out.get("calls")?.as_array()?;
     if members != "calls" {
@@ -1274,20 +1587,144 @@ fn changed_calls(hook: &Hook, out: &Map, members: &str, ids: &[String]) -> Optio
     for c in calls {
         let m = c.as_object()?;
         let (id, tool) = (m.get_str("call_id")?, m.get_str("tool")?);
-        if m.len() != 2 || !ids.iter().any(|i| i == id) || seen.contains(&id) || !is_json(c) {
+        let transient = match m.get("transient") {
+            None => None,
+            Some(Value::String(t)) if t == "request" || t == "until_tool" => Some(t.clone()),
+            Some(_) => return None,
+        };
+        let size = 2 + usize::from(transient.is_some());
+        if m.len() != size || !ids.iter().any(|i| i == id) || seen.contains(&id) || !is_json(c) {
             return None;
         }
         seen.push(id);
-        listed.push(Value::Object(obj(vec![("call_id", id.into()), ("tool", tool.into())])));
+        let mut item = obj(vec![("call_id", id.into()), ("tool", tool.into())]);
+        if let Some(t) = transient {
+            item.insert("transient", t.into());
+        }
+        listed.push(Value::Object(item));
     }
     let mut d = Decision::new(hook, "modify", None);
     d.calls = Some(Value::Array(listed));
     Some(d)
 }
 
-/// A `retry` (§5.4): optional `text`, `wrap`, `keep_reply` and a `replace_context` in that decision's shape.
-fn retry(hook: &Hook, out: &Map, context: usize, head: usize, cap: &dyn Fn(&str) -> String) -> Option<Decision> {
-    if out.keys().any(|k| !matches!(k.as_str(), "decision" | "text" | "wrap" | "keep_reply" | "replace_context")) {
+/// The placement members of a decision's text (§5.4): `role` (user, developer, system), `join` ("parts" or a
+/// separator), `lead` and `transient` (request, until_tool), only on an unwrapped text; `transient` neither with
+/// `join` nor with `lead`. `None` if they are wrong.
+fn placement(out: &Map, unwrapped: bool) -> Option<Map> {
+    let mut d = Map::new();
+    if PLACEMENT.iter().all(|k| out.get(k).is_none()) {
+        return Some(d);
+    }
+    if !unwrapped {
+        return None;
+    }
+    if let Some(r) = out.get("role") {
+        d.insert("role", Value::from(r.as_str().filter(|r| matches!(*r, "user" | "developer" | "system"))?));
+    }
+    if let Some(j) = out.get("join") {
+        d.insert("join", Value::from(j.as_str()?));
+    }
+    if let Some(l) = out.get("lead") {
+        d.insert("lead", Value::Bool(l.as_bool()?));
+    }
+    if let Some(t) = out.get("transient") {
+        let t = t.as_str().filter(|t| matches!(*t, "request" | "until_tool"))?;
+        if out.get("join").is_some() || out.get("lead").is_some() {
+            return None;
+        }
+        d.insert("transient", Value::from(t));
+    }
+    Some(d)
+}
+
+/// A decision's request parameters (§9.5): `request` and `sticky`. `None` if they are wrong.
+fn params(out: &Map, harness: &Harness) -> Option<Map> {
+    let mut d = Map::new();
+    let Some(request) = out.get("request") else {
+        return out.get("sticky").is_none().then_some(d);
+    };
+    d.insert("request", request_params(request, harness)?);
+    if let Some(s) = out.get("sticky") {
+        d.insert("sticky", Value::Bool(s.as_bool()?));
+    }
+    Some(d)
+}
+
+/// Request parameters (§9.5): `max_tokens` (a non-negative integer), `reasoning_effort` (a string), `tool_choice`
+/// (`auto`, `none`, `required`) and `tools` (distinct declared tool ids). `None` if they are wrong.
+pub fn request_params(v: &Value, harness: &Harness) -> Option<Value> {
+    let m = v.as_object()?;
+    for (k, x) in m.iter() {
+        let ok = match k.as_str() {
+            "max_tokens" => x.as_f64().is_some_and(|n| n >= 0.0 && n.fract() == 0.0),
+            "reasoning_effort" => x.as_str().is_some(),
+            "tool_choice" => matches!(x.as_str(), Some("auto" | "none" | "required")),
+            "tools" => x.as_array().is_some_and(|ids| {
+                ids.iter()
+                    .enumerate()
+                    .all(|(i, t)| t.as_str().is_some_and(|t| harness.tool(t).is_some()) && !ids[..i].contains(t))
+            }),
+            _ => false,
+        };
+        if !ok {
+            return None;
+        }
+    }
+    Some(v.clone())
+}
+
+/// A `rewrite` (§5.4, `pre_request`): `results`, a non-empty list of `{call_id, text}` naming tool messages of the
+/// hook input's `context`, none twice; optional `transient: true`.
+fn rewrite(hook: &Hook, out: &Map, names: &[&String], context: &[Value]) -> Option<Decision> {
+    if !names.iter().any(|n| *n == "results") || names.iter().any(|n| *n != "results" && *n != "transient") {
+        return None;
+    }
+    let transient = match out.get("transient") {
+        None => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return None,
+    };
+    let results = out.get("results")?.as_array()?;
+    if results.is_empty() {
+        return None;
+    }
+    let tools: Vec<&str> =
+        context.iter().filter(|m| m.get_str("role") == Some("tool")).filter_map(|m| m.get_str("call_id")).collect();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut listed = Vec::new();
+    for r in results {
+        let m = r.as_object()?;
+        let (id, text) = (m.get_str("call_id")?, m.get_str("text")?);
+        if m.len() != 2 || !tools.contains(&id) || seen.contains(&id) {
+            return None;
+        }
+        seen.push(id);
+        listed.push(Value::Object(obj(vec![("call_id", id.into()), ("text", text.into())])));
+    }
+    let mut d = Decision::new(hook, "rewrite", None);
+    d.extra.insert("results", Value::Array(listed));
+    if let Some(t) = transient {
+        d.extra.insert("transient", Value::Bool(t));
+    }
+    Some(d)
+}
+
+/// A `retry` (§5.4): optional `text`, `wrap`, `keep_reply`, a `replace_context` in that decision's shape, the
+/// placement of its text (its `transient` also for the kept reply) and request parameters.
+fn retry(
+    hook: &Hook,
+    out: &Map,
+    context: usize,
+    head: (usize, &[String]),
+    cap: &dyn Fn(&str) -> String,
+    harness: &Harness,
+) -> Option<Decision> {
+    let known = |k: &str| {
+        matches!(k, "decision" | "text" | "wrap" | "keep_reply" | "replace_context" | "request" | "sticky")
+            || PLACEMENT.contains(&k)
+    };
+    if out.keys().any(|k| !known(k)) {
         return None;
     }
     let flag = |k: &str| match out.get(k) {
@@ -1301,9 +1738,20 @@ fn retry(hook: &Hook, out: &Map, context: usize, head: usize, cap: &dyn Fn(&str)
         Some(Value::String(t)) => Some(if wrap == Some(false) { t.clone() } else { cap(t) }),
         Some(_) => return None,
     };
+    // Without a text, only `transient` applies (to the kept reply); with one, the text must be unwrapped.
+    let unwrapped = if text.is_none() {
+        PLACEMENT.iter().all(|k| *k == "transient" || out.get(k).is_none())
+    } else {
+        wrap == Some(false)
+    };
+    let mut extra = placement(out, unwrapped)?;
+    for (k, v) in params(out, harness)?.iter() {
+        extra.insert(k.clone(), v.clone());
+    }
     let mut d = Decision::new(hook, "retry", text);
     d.wrap = wrap;
     d.keep_reply = keep_reply;
+    d.extra = extra;
     if let Some(rc) = out.get("replace_context") {
         d.replace_context = Some(Value::Object(replacement(rc.as_object()?, context, head, cap)?));
     }
@@ -1312,9 +1760,10 @@ fn retry(hook: &Hook, out: &Map, context: usize, head: usize, cap: &dyn Fn(&str)
 
 /// A `replace_context`'s members (§5.4), on `pre_request` or inside a `retry`: `text` with optional `keep` (at most
 /// the conversation's messages) and `wrap`, or a `messages` list; either with an optional `system`. `context` is the
-/// number of the hook input's context messages, `head` how many of them are context messages. Unwrapped texts, the
-/// list's and `system` are whole.
-fn replacement(out: &Map, context: usize, head: usize, cap: &dyn Fn(&str) -> String) -> Option<Map> {
+/// number of the hook input's context messages, `head` how many of them are context messages and their groups.
+/// Unwrapped texts, the list's and `system` are whole.
+fn replacement(out: &Map, context: usize, head: (usize, &[String]), cap: &dyn Fn(&str) -> String) -> Option<Map> {
+    let (head, groups) = head;
     let names: Vec<&str> = out.keys().map(String::as_str).filter(|k| *k != "decision").collect();
     if names.iter().any(|k| !matches!(*k, "text" | "keep" | "wrap" | "messages" | "system")) {
         return None;
@@ -1325,24 +1774,45 @@ fn replacement(out: &Map, context: usize, head: usize, cap: &dyn Fn(&str) -> Str
             return None;
         }
         let mut seen: Vec<usize> = Vec::new();
+        let mut named: Vec<&str> = Vec::new();
         let mut items = Vec::new();
         for m in list.as_array()? {
             let m = m.as_object()?;
             let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();
             keys.sort();
             if keys == ["keep"] {
-                let i = m.get("keep")?.as_f64().filter(|i| i.fract() == 0.0 && *i >= head as f64 && *i < context as f64)?;
+                let i =
+                    m.get("keep")?.as_f64().filter(|i| i.fract() == 0.0 && *i >= head as f64 && *i < context as f64)?;
                 if seen.contains(&(i as usize)) {
                     return None;
                 }
                 seen.push(i as usize);
                 items.push(Value::Object(obj(vec![("keep", i.into())])));
-            } else if keys == ["role", "text"] {
-                let role = m.get_str("role").filter(|r| *r == "user" || *r == "assistant")?;
-                let text = m.get_str("text")?;
-                items.push(Value::Object(obj(vec![("role", role.into()), ("text", text.into())])));
+            } else if keys == ["context"] {
+                // A group of context messages moves here (§5.4).
+                let g = m.get_str("context").filter(|g| groups.iter().any(|x| x == g) && !named.contains(g))?;
+                named.push(g);
+                items.push(Value::Object(obj(vec![("context", g.into())])));
             } else {
-                return None;
+                if !keys.contains(&"role") || !keys.contains(&"text") {
+                    return None;
+                }
+                if keys.iter().any(|k| !matches!(*k, "role" | "text") && !PLACEMENT.contains(k)) {
+                    return None;
+                }
+                let role = m.get_str("role").filter(|r| matches!(*r, "user" | "assistant" | "developer" | "system"))?;
+                let text = m.get_str("text")?;
+                let mut rest = m.clone();
+                rest.remove("role");
+                let place = placement(&rest, true)?;
+                if role == "assistant" && (m.get("join").is_some() || m.get("lead").is_some()) {
+                    return None;
+                }
+                let mut item = obj(vec![("role", role.into()), ("text", text.into())]);
+                for (k, v) in place.iter() {
+                    item.insert(k.clone(), v.clone());
+                }
+                items.push(Value::Object(item));
             }
         }
         next.insert("messages", Value::Array(items));
@@ -1370,11 +1840,14 @@ fn replacement(out: &Map, context: usize, head: usize, cap: &dyn Fn(&str) -> Str
     Some(next)
 }
 
-/// A context message's `message` (§5.4): `role` system, developer or user, and an optional string `group`.
+/// A context message's `message` (§5.4): `role` system, developer or user, an optional string `group` and an optional
+/// boolean `lead`.
 fn is_context_message(m: &Value) -> bool {
     let Some(m) = m.as_object() else { return false };
     matches!(m.get_str("role"), Some("system" | "developer" | "user"))
-        && m.iter().all(|(k, v)| k == "role" || (k == "group" && v.as_str().is_some()))
+        && m.iter().all(|(k, v)| {
+            k == "role" || (k == "group" && v.as_str().is_some()) || (k == "lead" && v.as_bool().is_some())
+        })
 }
 
 /// A built-in check (§6): `None` if it passes, else the failure text.
@@ -1471,10 +1944,13 @@ fn is_response_call(c: &Value) -> bool {
             && parse_error.is_none_or(|p| p.as_str().is_some())
             && !m.contains_key("raw");
     }
+    // An empty `raw` is an argument text a provider reads as no arguments: `args` is {} (§14).
+    let args = m.get("args").expect("args");
     parse_error.is_none()
         && match m.get("raw") {
             None => true,
-            Some(Value::String(raw)) => reads(raw, m.get("args").expect("args")),
+            Some(Value::String(raw)) if raw.is_empty() => args.as_object().is_some_and(Map::is_empty),
+            Some(Value::String(raw)) => reads(raw, args),
             Some(_) => false,
         }
 }
@@ -1502,6 +1978,7 @@ fn check_response(v: Value) -> Step<Value> {
             && opt_str("finish")
             && opt_str("failure")
             && m.get("tool_calls").is_none_or(|c| c.as_array().is_some_and(|c| c.iter().all(is_response_call)))
+            && m.get("attempts").is_none_or(|a| a.as_array().is_some_and(|a| a.iter().all(|x| x.as_str().is_some())))
     });
     if !ok || !is_json(&v) {
         return Err(Halt::Infra);

@@ -34,9 +34,20 @@ impl std::fmt::Debug for Check {
     }
 }
 
+/// The URIs of draft-07 that a schema's `$schema` may name (§3.2).
+pub const DRAFT_07: [&str; 2] = ["http://json-schema.org/draft-07/schema#", "http://json-schema.org/draft-07/schema"];
+
 /// Compile a schema. Fails if it doesn't compile (invalid against the 2020-12 meta-schema, an unresolvable `$ref`,
 /// an invalid `pattern`, …); nothing is fetched over the network.
 pub fn compile_schema(schema: &Value) -> Result<Check, String> {
+    // A draft-07 `$schema` is shown to the model as written and validated as 2020-12 (§3.2).
+    let mut schema = schema.clone();
+    if let Value::Object(m) = &mut schema {
+        if matches!(m.get_str("$schema"), Some(s) if DRAFT_07.contains(&s)) {
+            m.remove("$schema");
+        }
+    }
+    let schema = &schema;
     jsonschema::options()
         .with_draft(jsonschema::Draft::Draft202012)
         .offline()
@@ -351,4 +362,19 @@ pub fn argument_reasons(schema: &Value, args: &Value) -> String {
     } else {
         out.join("; ")
     }
+}
+
+/// Why arguments fail the check `required` (spec §8, `check_arguments`): they are not an object, or they lack required
+/// members of the input schema (§8.1 rules 1 and 2.1); empty if they pass.
+pub fn required_reasons(schema: &Value, args: &Value) -> Vec<String> {
+    let Some(args) = args.as_object() else { return vec!["the arguments must be a JSON object".into()] };
+    schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|n| !args.contains_key(n))
+        .map(|n| format!("missing required member {n}"))
+        .collect()
 }

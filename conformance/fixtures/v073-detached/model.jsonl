@@ -1,0 +1,4 @@
+{"tool_calls": [{"tool": "dispatch", "args": {"task": "x"}, "call_id": "d1"}]}
+{"text": "Waiting for the report."}
+{"text": "Report read."}
+{"text": "Done."}

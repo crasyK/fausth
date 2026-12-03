@@ -1,21 +1,27 @@
-# Conformance (spec v0.7 §14, release 0.7.2)
+# Conformance (spec v0.7 §14, release 0.7.3)
 
 Both engines must reproduce every expected file here byte for byte.
 
 | Path | What |
 |---|---|
-| `values.json` | §1 vectors: canonical form, hash, excerpt; §9.4 vectors: the argument text in its two re-serialising forms, `model_order` (`argument_text`) and `sorted_ascii`, compact and indented (`as_sent` is the model's text itself; its fixture shows it) |
-| `host-values.json` | §2.1 vectors: a harness filled with the host's values (placeholders, slots, paragraph and line blocks, `$${`, hooks' `with` strings checked but not filled), or a load error |
+| `values.json` | §1 vectors: canonical form, hash, excerpt; §9.4 vectors: the argument text in its three re-serialising forms, `model_order` (`argument_text`), `sorted_ascii` and `python_dumps` (written by CPython), compact and indented (`as_sent` is the model's text itself; its fixtures show it) |
+| `host-values.json` | §2.1 vectors: a harness filled with the host's values (placeholders, slots, paragraph and line blocks, `${else}`, `${if !NAME}`, `${NAME:json}`, `$${`, live texts left as written, hooks' `with` strings checked but not filled), or a load error |
+| `includes/` | §2's `$include`: `main.yaml` resolves to `main.yaml.expected`; a cycle and a missing file fail |
 | `harnesses/valid/`, `harnesses/invalid/` | §2–§3, §5.1, §6, §8.2: harnesses both engines accept (with the expected canonical JSON in `*.expected`) or reject |
 | `log.json` | §7 log lines and the §5.3 view |
 | `chess-tools.json` | not the engines: the chess tools both hosts bind (`fausth.chess_tools`, `hosts/web/src/chess-tools.ts`), as python-chess results that chess.js must reproduce; written by `engines/py/tests/test_chess_tools.py` with `FAUSTH_WRITE_VECTORS=1` |
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
-| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
+| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 
-Every harness here declares `spec: harness/0.7.2`: a 0.7.2 engine runs no other version (spec, Versions;
-`harnesses/invalid/v072-spec-0.7.yaml` is a 0.7.0 file it rejects). When 0.7.2 dropped 0.7.0's files, every fixture
-was moved to `harness/0.7.2`; their expected files changed only in `harness_hash` (and the spec value inside child
-harnesses), as when 0.7 dropped 0.6's. The fixtures written for 0.5 were converted when 0.6
+Every harness here declares `spec: harness/0.7.3`: a 0.7.3 engine runs no other version (spec, Versions;
+`harnesses/invalid/v073-spec-0.7.2.yaml` is a 0.7.2 file it rejects, `v072-spec-0.7.yaml` a 0.7.0 one). When 0.7.3
+dropped 0.7.2's files, every fixture was moved to `harness/0.7.3`; their expected files changed in `harness_hash` (and
+the spec value inside child harnesses), in `"ok": false` on every failed tool message of the requests (§9), and in
+three places that 0.7.3 changes: `v07-argument-text-as-sent`'s malformed call now goes back as the model's text
+(`args_text`), `tool-schema-draft07.yaml` is now valid (`harnesses/valid/v073-tool-schema-draft07.yaml`; a draft-04
+`$schema` is the invalid case), and `v072-replace-context-messages`' bad item (formerly a `system` role, now allowed)
+is a `tool` role. When 0.7.2 dropped 0.7.0's files, every fixture was moved to `harness/0.7.2`; their expected files
+changed only in `harness_hash` (and the spec value inside child harnesses), as when 0.7 dropped 0.6's. The fixtures written for 0.5 were converted when 0.6
 dropped 0.5's files; their expected files changed
 only where 0.6 differs (the hash, tool order, `args_text`), and `hook-context-rejects-reasoning`
 (formerly `hook-context-without-reasoning`) now shows a `pre_request` handler written for 0.5, whose
@@ -66,6 +72,34 @@ filled top-level string and the unfilled list and object), the prompt left as fi
 `v072-with-host-values-missing`: a value the host doesn't have ends the run with `infra_failure`. The engines' own
 tests (`fire-values.test.ts`, `test_fire_values.py`, `tests/fire_values.rs`) show values that change between
 firings, which one `host_values.json` can't.
+
+The `v073-*` fixtures cover what 0.7.3 added, one or two per candidate of the review. `v073-check-arguments`:
+`check_arguments` `none` (the file's), `required` (types pass, a missing member and a non-object fail) and `schema`;
+a `pre_check` `reject` that ends the chain, one with a member too many that fails (skipped), one for a text that isn't
+JSON; a text no hook answers. `v073-detached`: a tool with `deliver: next_turn` whose result is the next turn (and,
+once the user has none, the run waits for the last one) and a handler with `deliver: pending` whose result is in the
+view, as a `pre_request` handler's `input` schema checks (failing, skipped, until it is there);
+`v073-detached-malformed`: a result for a tool that isn't detached ends the run. `v073-request-params`: the file's
+`request`, a `retry`'s sticky `max_tokens`, a `continue`'s `tool_choice` and `tools` for one request, and three
+decisions whose parameters fail. `v073-argument-text-python-dumps` (Python's member order, numbers and escapes, a call
+without `raw`, an empty `raw`, `{args}` and `{args_indented}`) and `v073-argument-text-as-sent-malformed` (a text that
+isn't JSON and an empty one sent back as they came). `v073-placement`: a `session_start` group that leads the task's
+message (each text a part), `join: parts` and `join: "\n"` on `user_prompt`, a `retry` text as a `system` message, a
+`developer` message from `pre_request`, a `join` with nothing to join, a `continue` as `developer`, and a `messages`
+list with a leading summary, a joining text, a developer and an assistant message; two placements that fail.
+`v073-pre-request-end`. `v073-context-move`: a group moved after a summary by a `{context}` item, the others left in
+front; two lists that name no group in front or one twice. `v073-refresh-values`: a live prompt, a live tool
+description and `offered`, a refreshed context message, `values` entries when the values change
+(`host_values.jsonl`); `v073-refresh-values-missing`. `v073-rewrite`: a persistent and a transient rewrite, four that
+fail, a hook after them. `v073-transient`: a recovery prompt for one request, an unknown-tool step and a push-back
+(with its reply) that leave once a real call has run, a `messages` pair for one request, two that fail;
+`v073-transient-retry`: a `retry`'s list that keeps a transient message of the request the reply answered.
+`v073-host-text`: `{host}` from `host_text.jsonl`, `{tool:json}`, `{reasons:json}`, `{args:json}`, a host's whole
+`parse_error`, `${TASK:json}` in a hook's `with`. `v073-aliases` (aliases, `name_match: normalized`, a hidden tool
+that runs, hooks and the view under the resolved id, the request showing it) and `v073-aliases-shown-model`.
+`v073-parallel` (results and a deny in the order they finished, unknown tools first), `v073-post-tool-context`
+(`context` and `reply` on `post_tool`, checked by an `input` schema), `v073-max-context-text`, `v073-attempts`. The
+harness files `valid/v073-features.yaml` (every new file member) and `invalid/v073-*` (24) check the structure.
 
 Replay a fixture and compare (`--write` rewrites the expected files):
 

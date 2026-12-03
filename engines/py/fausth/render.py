@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from .harness import fill, shown_tool, tool_ids
+from .harness import fill, fill_from, is_live, resolve_tool, shown_tool, tool_ids
 from .log import Scope, in_scope
 from .values import canonical
 
@@ -34,12 +34,47 @@ def _joined(parts: list[str]) -> str:
     return "".join("\n\n" + p for p in parts)
 
 
+_USER_ROLES = ("user", "system", "developer")
+# What an item may carry besides its message (§5.4, §9.3): `kept` (a message a `replace_context` kept, which stays as
+# it was), `alone` (a message of its own, which merges with neither neighbour), `join` ("parts" or a separator: it
+# joins the message before it), `lead` (it leads the message after it), `transient` (it leaves the conversation after
+# the next request, or once a call of a declared tool has run), and for the renderer's own use `hooks` and
+# `transient_calls`.
+_FLAGS = ("kept", "alone", "join", "lead", "transient", "transient_calls", "hooks")
+
+
+def _append(m: dict[str, Any], text: str, join: str) -> None:
+    """A text added to a message: a new part, or after a separator (into its last part)."""
+    if join == "parts":
+        m["parts"] = [*m.get("parts", [m["text"]]), text]
+        m["text"] = "\n\n".join(m["parts"])
+    elif "parts" in m:
+        m["parts"] = [*m["parts"][:-1], m["parts"][-1] + join + text]
+        m["text"] = "\n\n".join(m["parts"])
+    else:
+        m["text"] += join + text
+
+
+def _prepend(m: dict[str, Any], leading: list[dict[str, Any]]) -> None:
+    """Texts that lead a message: its first parts (each part of a leading message one of them), or before it with a
+    separator."""
+    for lead in reversed(leading):
+        join = lead.get("join", "parts")
+        if join == "parts":
+            m["parts"] = [*lead.get("parts", [lead["text"]]), *m.get("parts", [m["text"]])]
+            m["text"] = "\n\n".join(m["parts"])
+        elif "parts" in m:
+            m["parts"] = [lead["text"] + join + m["parts"][0], *m["parts"][1:]]
+            m["text"] = "\n\n".join(m["parts"])
+        else:
+            m["text"] = lead["text"] + join + m["text"]
+
+
 def _messages(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The messages the items make (§9.3): tool messages built, user contributions in a row merged. An item marked
-    `kept` (kept by a `replace_context`) stays as it was: it never merges into the message before it. One marked
-    `alone` (a message of its own: the unwrapped text of a `retry`, an `add_context` or a `continue`, a new user
-    message of a `messages` list) merges with neither neighbour."""
+    """The messages the items make (§9.3): tool messages built, user contributions in a row merged, joined and leading
+    texts placed."""
     messages: list[dict[str, Any]] = []
+    leading: list[dict[str, Any]] = []
     for item in items:
         if "slot" in item:
             s = item["slot"]
@@ -48,46 +83,88 @@ def _messages(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 continue  # the call never finished
             message = {"role": "tool", "call_id": s["call_id"], "tool": s["tool"],
                        "text": "".join(m + "\n" for m in s["modifies"]) + body + _joined(s["contexts"])}
+            if not s["ok"]:
+                message["ok"] = False
+            if "transient" in item:
+                message["transient"] = item["transient"]
         else:
             message = dict(item)
+            if "parts" in message:
+                message["parts"] = list(message["parts"])
+            if message["role"] == "assistant":
+                message["tool_calls"] = [dict(c) for c in message["tool_calls"]]
+        if message.get("lead"):
+            leading.append(message)
+            continue
+        if leading:
+            if message["role"] in _USER_ROLES and all(lead["role"] == message["role"] for lead in leading):
+                _prepend(message, leading)
+            else:
+                messages.extend({k: v for k, v in lead.items() if k != "lead"} for lead in leading)
+            leading = []
         last = messages[-1] if messages else None
+        if "join" in message and last is not None and message["role"] in _USER_ROLES and last["role"] == message["role"]:
+            _append(last, message["text"], message["join"])
+            continue
         if (message["role"] == "user" and last is not None and last["role"] == "user" and not message.get("kept")
-                and not message.get("alone") and not last.get("alone")):
-            last["text"] += "\n\n" + message["text"]
+                and not message.get("alone") and not last.get("alone") and "join" not in message):
+            _append(last, message["text"], "\n\n")
         else:
             messages.append(message)
+    messages.extend({k: v for k, v in lead.items() if k != "lead"} for lead in leading)
     return messages
 
 
-def _replaced(items: list[dict[str, Any]], text: str, keep: int) -> list[dict[str, Any]]:
+def _replaced(items: list[dict[str, Any]], text: str, keep: int,
+              base: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """The items after a `replace_context`: one user message, then the newest `keep` messages as they were (§9.3)."""
-    kept = [{**m, "kept": True} for m in _messages(items)[-keep:]] if keep > 0 else []
+    kept = [{**m, "kept": True} for m in (base if base is not None else _messages(items))[-keep:]] if keep > 0 else []
     return [{"role": "user", "text": text}, *kept]
 
 
-def _listed(items: list[dict[str, Any]], listing: list[dict[str, Any]], head: int) -> list[dict[str, Any]]:
-    """The items after a `replace_context` with `messages` (§5.4): kept messages of the conversation by their index in
-    the context (whose first `head` messages are the context messages), new ones as their text."""
-    conversation = _messages(items)
-    out: list[dict[str, Any]] = []
-    for m in listing:
-        if "keep" in m:
-            out.append({**conversation[m["keep"] - head], "kept": True})
-        elif m["role"] == "assistant":
-            out.append({"role": "assistant", "text": m["text"], "tool_calls": []})
-        else:
-            out.append({"role": "user", "text": m["text"], "alone": True})
-    return out
+def _context_item(m: dict[str, Any]) -> dict[str, Any]:
+    """A context message (§9) as an item."""
+    item = {"role": m["role"], "text": m["text"], "hooks": list(m["hooks"])}
+    if "parts" in m:
+        item["parts"] = list(m["parts"])
+    item.update({"lead": True} if m.get("lead") else {"alone": True})
+    return item
+
+
+def values_of(entries: list[dict[str, Any]], scope: Scope) -> dict[str, str]:
+    """The values the run's `values` entries have given so far (§2.1, §7): the latest of each name."""
+    values: dict[str, str] = {}
+    for e in entries:
+        if e["type"] == "values" and in_scope(e, scope):
+            values.update(e["values"])
+    return values
+
+
+def _live(harness: dict[str, Any], text: str, values: dict[str, str]) -> str:
+    """A live text filled with the run's values (§2.1); a text that isn't live stays as it is."""
+    if not is_live(harness, text):
+        return text
+    return _fill_or(text, values, text)
+
+
+def _fill_or(text: str, values: dict[str, str], logged: str) -> str:
+    try:
+        return fill_from(text, values)
+    except ValueError:
+        return logged
 
 
 def render(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> dict[str, Any]:
     return render_parts(harness, entries, scope)[0]
 
 
-def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> tuple[dict[str, Any], int]:
-    """The request (§9), and how many of its first messages are the context messages (§9.3)."""
+def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
+                 scope: Scope) -> tuple[dict[str, Any], int, list[str]]:
+    """The request (§9), how many of its first messages are the context messages (§9.3), and their groups."""
     tool_error = harness.get("texts", {}).get("tool_error")
+    values = values_of(entries, scope)
     system = ""
+    from_entry = False  # whether `system` is the `system` entry's, whose prompt is filled with the run's values (§2.1)
     items: list[dict[str, Any]] = []
     # The context messages (§9.3): those of the latest `session_start` chain; `pending` collects the next chain's.
     head: list[dict[str, Any]] = []
@@ -98,15 +175,97 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
     reply: dict[str, Any] | None = None  # the last assistant item and its tool items, for `post_response` (§5.4)
     user_contexts: list[dict[str, Any]] = []
     interrupt_contexts: list[str] = []
+    rewritten: dict[str, str] = {}  # rewritten tool messages by call id (§5.4 `rewrite`)
+    rewritten_once: dict[str, str] = {}  # those for the next request only
+    sticky: dict[str, Any] = {}  # request parameters (§9.5): the sticky ones, those for the next request only
+    once: dict[str, Any] = {}
 
-    def apply(rc: dict[str, Any], wrapper: Callable[[], str]) -> None:
-        nonlocal items, system
+    def front() -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+        """The context messages in front now (§9.3): those without `lead`, then the leading ones unless the
+        conversation's first message takes them as its first parts."""
+        kept = [_context_item(m) for m in head]
+        leading = [m for m in kept if m.get("lead")]
+        conversation = _messages(items)
+        first = conversation[0] if conversation else None
+        taken = bool(leading) and first is not None and first["role"] in _USER_ROLES and all(
+            lead["role"] == first["role"] for lead in leading)
+        own = [] if taken else [{**{k: v for k, v in lead.items() if k != "lead"}, "alone": True} for lead in leading]
+        return _messages([m for m in kept if not m.get("lead")] + own), leading, taken
+
+    def listed(listing: list[dict[str, Any]], base: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        nonlocal head
+        n = len(front()[0])
+        conversation = base if base is not None else _messages(items)
+        out: list[dict[str, Any]] = []
+        for m in listing:
+            if "keep" in m:
+                out.append({**conversation[m["keep"] - n], "kept": True})
+            elif "context" in m:
+                # The group's context messages leave the front and stand here (§5.4).
+                out += [{**_context_item(c), "kept": True} for c in head if c.get("group") == m["context"]]
+                head = [c for c in head if c.get("group") != m["context"]]
+            else:
+                flags = {k: m[k] for k in ("join", "transient") if k in m}
+                if m.get("lead"):
+                    flags["lead"] = True
+                if m["role"] == "assistant":
+                    out.append({"role": "assistant", "text": m["text"], "tool_calls": [], **flags})
+                else:
+                    out.append({"role": m["role"], "text": m["text"], "alone": True, **flags})
+        return out
+
+    # The conversation a reply answered, when messages left it at the reply's `assistant` entry (`transient`): a
+    # `retry`'s `replace_context` indexes that request's context (§5.4).
+    answered: list[dict[str, Any]] | None = None
+
+    def apply(rc: dict[str, Any], wrapper: Callable[[], str], base: list[dict[str, Any]] | None = None) -> None:
+        nonlocal items, system, from_entry
         if "messages" in rc:
-            items = _listed(items, rc["messages"], len(head))
+            items = listed(rc["messages"], base)
         else:
-            items = _replaced(items, rc["text"] if rc.get("wrap") is False else wrapper(), rc.get("keep", 0))
+            items = _replaced(items, rc["text"] if rc.get("wrap") is False else wrapper(), rc.get("keep", 0), base)
         if "system" in rc:
             system = rc["system"]
+            from_entry = False
+
+    def own(e: dict[str, Any], text: str) -> dict[str, Any]:
+        """An unwrapped text's item with its placement (§5.4)."""
+        item = {"role": e.get("role", "user"), "text": text, "alone": True}
+        item.update({k: e[k] for k in ("join", "transient") if k in e})
+        if e.get("lead") is True:
+            item["lead"] = True
+        return item
+
+    def leave(kind: str) -> None:
+        """Transient messages and calls leave (§5.4): `request` ones after the next request, `until_tool` ones once a
+        call of a declared tool has run."""
+        nonlocal items
+        items = [it for it in items if it.get("transient") != kind]
+        for it in items:
+            tc = it.get("transient_calls")
+            if it["role"] != "assistant" or not tc:
+                continue
+            gone = {cid for cid, k in tc.items() if k == kind}
+            if not gone:
+                continue
+            it["tool_calls"] = [c for c in it["tool_calls"] if c["call_id"] not in gone]
+            for cid in gone:
+                del tc[cid]
+
+    def finished(slot: dict[str, Any]) -> None:
+        """A finished call's tool message moves behind those of its reply that finished before it (§9.3: log order)."""
+        if slot["finished"]:
+            return
+        slot["finished"] = True
+        at = next((i for i, it in enumerate(items) if it.get("slot") is slot), -1)
+        start = next((i for i, it in enumerate(items) if it is slot["reply"]), -1)
+        if at < 0 or start < 0:
+            return
+        item = items.pop(at)
+        to = start + 1
+        while to < len(items) and "slot" in items[to] and items[to]["slot"]["finished"]:
+            to += 1
+        items.insert(to, item)
 
     for e in entries:
         if not in_scope(e, scope):
@@ -114,6 +273,7 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
         t = e["type"]
         if t == "system":
             system = e["text"]
+            from_entry = True
             head, pending = pending, []
             groups.clear()
         elif t == "user":
@@ -125,13 +285,18 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
             items.append({"role": "user", "text": interrupt_wrapper(e["source"], e["text"]) + _joined(interrupt_contexts)})
             interrupt_contexts = []
         elif t == "assistant":
+            answered = _messages(items) if any(it.get("transient") == "request" for it in items) else None
+            leave("request")
+            rewritten_once = {}
+            once = {}
             # A call's `malformed` text is the log's record; the request carries what goes back (§9.4).
             shown = [{k: v for k, v in c.items() if k != "malformed"} for c in e["tool_calls"]]
             item = {"role": "assistant", "text": e["text"], "tool_calls": shown}
             item.update((k, e[k]) for k in ("reasoning", "reasoning_opaque") if k in e)  # the adapter decides (§9)
             tool_items = []
             for c in shown:
-                slot = {"call_id": c["call_id"], "tool": c["tool"], "modifies": [], "contexts": []}
+                slot = {"call_id": c["call_id"], "tool": c["tool"], "modifies": [], "contexts": [], "ok": True,
+                        "reply": item, "finished": False}
                 slots[c["call_id"]] = slot
                 calls[c["call_id"]] = (c, {k: v for k, v in c.items() if k in ("args", "args_text")})
                 tool_items.append({"role": "tool", "slot": slot})
@@ -142,6 +307,12 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
             slot = slots.get(e["call_id"])
             if slot is not None:
                 slot["result"] = result_text(True, e["result"]) if e["ok"] else result_text(False, e["error"], tool_error)
+                slot["ok"] = e["ok"] is True
+                finished(slot)
+                # A call of a declared tool that isn't itself transient ends the `until_tool` messages (§5.4).
+                transient_call = slot["call_id"] in slot["reply"].get("transient_calls", {})
+                if e["tool"] in harness.get("tools", {}) and not transient_call:
+                    leave("until_tool")
         elif t == "hook":
             event, decision = e["event"], e["decision"]
             text = e.get("text", "args changed") if decision == "modify" else e.get("text")
@@ -149,20 +320,28 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
                 wrapper = ""
             else:
                 wrapper = text if e.get("wrap") is False else hook_wrapper(event, e["hook"], decision, text)
+            if "request" in e:
+                if e.get("sticky") is True:
+                    sticky = {**sticky, **e["request"]}
+                else:
+                    once = dict(e["request"])
             if event == "session_start":
                 # A context message (§5.4): the texts of one role and group are the parts of one message.
                 message = e.get("message")
                 if decision != "add_context" or message is None:
                     continue
+                lead = {"lead": True} if message.get("lead") else {}
                 if "group" not in message:
-                    pending.append({"role": message["role"], "text": text})
+                    pending.append({"role": message["role"], "text": text, "hooks": [e["hook"]], **lead})
                 else:
                     key = (message["role"], message["group"])
                     if key in groups:
                         groups[key]["parts"].append(text)
+                        groups[key]["hooks"].append(e["hook"])
                         groups[key]["text"] = "\n\n".join(groups[key]["parts"])
                     else:
-                        groups[key] = {"role": message["role"], "text": text, "parts": [text]}
+                        groups[key] = {"role": message["role"], "text": text, "parts": [text], "group": message["group"],
+                                       "hooks": [e["hook"]], **lead}
                         pending.append(groups[key])
                 continue
             if event == "pre_check":
@@ -191,7 +370,14 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
                         ti["slot"]["tool"] = m["tool"]
                         new_calls.append(c)
                         new_tools.append(ti)
+                        if "transient" in m:
+                            item.setdefault("transient_calls", {})[m["call_id"]] = m["transient"]
+                            ti["transient"] = m["transient"]
                     item["tool_calls"] = new_calls
+                    # A reply all of whose calls leave, leaves with them, when it has no text of its own.
+                    kinds = {m.get("transient") for m in e["calls"]}
+                    if e["calls"] and len(kinds) == 1 and None not in kinds and item["text"] == "":
+                        item["transient"] = next(iter(kinds))
                     items[start + 1:start + 1 + len(tool_items)] = new_tools
                     reply["tools"] = new_tools
                 elif reply is not None and decision == "retry":
@@ -200,11 +386,15 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
                     del items[start:start + 1 + len(tool_items)]
                     if "replace_context" in e:
                         rc = e["replace_context"]
-                        apply(rc, lambda: hook_wrapper(event, e["hook"], "replace_context", rc["text"]))
+                        apply(rc, lambda: hook_wrapper(event, e["hook"], "replace_context", rc["text"]), answered)
                     if e.get("keep_reply") is True:
+                        if "transient" in e:
+                            item["transient"] = e["transient"]
+                            for ti in tool_items:
+                                ti["transient"] = e["transient"]
                         items.extend([item, *tool_items])
                     if "text" in e:
-                        items.append({"role": "user", "text": wrapper, **({"alone": True} if e.get("wrap") is False else {})})
+                        items.append(own(e, wrapper) if e.get("wrap") is False else {"role": "user", "text": wrapper})
                     reply = None
                 continue
             slot = slots.get(e["call_id"]) if "call_id" in e else None
@@ -213,6 +403,8 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
                     slot["modifies"].append(wrapper)
                 elif decision == "deny":
                     slot["denied"] = wrapper
+                    slot["ok"] = False
+                    finished(slot)
                 elif decision == "replace":
                     slot["replaced"] = wrapper
                 elif decision == "add_context":
@@ -220,7 +412,7 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
             elif event == "user_prompt":
                 # A `replace` is in the `user` entry already.
                 if decision == "add_context":
-                    user_contexts.append({"role": "user", "text": wrapper, **({"alone": True} if e.get("wrap") is False else {})})
+                    user_contexts.append(own(e, wrapper) if e.get("wrap") is False else {"role": "user", "text": wrapper})
                 if decision == "deny":
                     user_contexts = []
             elif event == "interrupt":
@@ -231,11 +423,60 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]], scope: 
             elif event == "pre_request" and decision == "replace_context":
                 # The newest `keep` messages stay as they were and the text replaces the ones before them; or the list.
                 apply(e, lambda: wrapper)
+            elif event == "pre_request" and decision == "rewrite":
+                target = rewritten_once if e.get("transient") is True else rewritten
+                for r in e["results"]:
+                    target[r["call_id"]] = r["text"]
+                    if e.get("transient") is not True:
+                        rewritten_once.pop(r["call_id"], None)
             elif event in ("pre_request", "stop") and decision in ("add_context", "continue"):
-                items.append({"role": "user", "text": wrapper, **({"alone": True} if e.get("wrap") is False else {})})
+                items.append(own(e, wrapper) if e.get("wrap") is False else {"role": "user", "text": wrapper})
 
-    messages = [{**m, **({"parts": list(m["parts"])} if "parts" in m else {})} for m in head]
-    messages += [{k: v for k, v in m.items() if k not in ("kept", "alone")} for m in _messages(items)]
+    # The context messages in front, a refreshed one filled again (§2.1); then the conversation.
+    hooks = {h["id"]: h for h in harness.get("hooks", [])}
+    for m in head:
+        texts = []
+        for i, text in enumerate(m.get("parts", [m["text"]])):
+            hook = hooks.get(m["hooks"][i])
+            refreshed = hook is not None and hook.get("refresh") == "request" and isinstance(hook.get("with", {}).get("text"), str)
+            texts.append(_fill_or(hook["with"]["text"], values, text) if refreshed else text)
+        if "parts" in m:
+            m["parts"] = texts
+            m["text"] = "\n\n".join(texts)
+        else:
+            m["text"] = texts[0]
+    in_front, leading, taken = front()
+    conversation = _messages((leading if taken else []) + items)
+
+    def name(n: str) -> str:
+        return n if harness.get("name_shown") == "model" else resolve_tool(harness, n) or n
+
+    messages = []
+    for m in in_front + conversation:
+        out = {k: v for k, v in m.items() if k not in _FLAGS}
+        if out["role"] == "assistant":
+            out["tool_calls"] = [{**c, "tool": name(c["tool"])} for c in out["tool_calls"]]
+        elif out["role"] == "tool":
+            out["tool"] = name(out["tool"])
+            out["text"] = rewritten_once.get(out["call_id"], rewritten.get(out["call_id"], out["text"]))
+        messages.append(out)
+    prompt = harness.get("prompt", "")
+    if from_entry and is_live(harness, prompt) and system.startswith(prompt):
+        system = _live(harness, prompt, values) + system[len(prompt):]
+    params = {**harness.get("request", {}), **sticky, **once}
     declared = harness.get("tools", {})
-    tools = [{"name": name, **shown_tool(name, declared[name])} for name in tool_ids(harness)]
-    return {"system": system, "tools": tools, "messages": messages}, len(head)
+    tools = []
+    for tid in tool_ids(harness):
+        offered = declared[tid].get("offered", True)
+        if offered is False or (isinstance(offered, str) and _live(harness, offered, values) == ""):
+            continue
+        if "tools" in params and tid not in params["tools"]:
+            continue
+        t = shown_tool(tid, declared[tid])
+        tools.append({"name": tid, **t, "description": _live(harness, t["description"], values)})
+    request: dict[str, Any] = {"system": system, "tools": tools, "messages": messages}
+    rest = {k: v for k, v in params.items() if k != "tools"}
+    if rest:
+        request["params"] = rest
+    front_groups = list(dict.fromkeys(m["group"] for m in head if "group" in m))
+    return request, len(in_front), front_groups

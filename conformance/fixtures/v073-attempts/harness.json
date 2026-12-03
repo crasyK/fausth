@@ -1,0 +1,13 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "attempts",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ }
+}

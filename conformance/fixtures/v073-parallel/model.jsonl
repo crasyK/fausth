@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "slow", "args": {}, "call_id": "q1"}, {"tool": "nope", "args": {}, "call_id": "q2"}, {"tool": "fast", "args": {}, "call_id": "q3"}, {"tool": "x", "args": {}, "call_id": "q4"}, {"tool": "slow", "args": {"n": 2}, "call_id": "q5"}]}
+{"text": "done"}

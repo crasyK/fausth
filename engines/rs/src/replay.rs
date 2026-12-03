@@ -17,6 +17,12 @@ pub struct FixtureFiles {
     pub reloads: Option<String>,
     /// `host_values.json`: the host's values when a hook fires (§2.1, §14).
     pub host_values: Option<String>,
+    /// `host_values.jsonl`: `{step, values}`, values that hold from that step on (§2.1 `refresh`, §14).
+    pub host_values_steps: Option<String>,
+    /// `detached.jsonl`: `{step, id, text}`, results of detached runs (§13.2, §14).
+    pub detached: Option<String>,
+    /// `host_text.jsonl`: `{text}`, the host's part of each engine text that asks for one (§8.2, §14).
+    pub host_text: Option<String>,
 }
 
 /// A recorded line: its value, or why it isn't JSON with a canonical form (a lone surrogate, §1), which the run meets
@@ -47,6 +53,9 @@ pub struct ReplayHost {
     pending: Vec<Value>,
     reloads: VecDeque<Value>,
     values: Option<crate::value::Map>,
+    value_steps: Vec<Value>,
+    detached: Vec<Value>,
+    host_texts: VecDeque<Value>,
     /// Every rendered request, one canonical line each.
     pub requests: String,
 }
@@ -68,8 +77,38 @@ impl ReplayHost {
                         .ok_or("host_values.json is not a JSON object")?,
                 ),
             },
+            value_steps: values(files.host_values_steps.as_deref())?.into(),
+            detached: values(files.detached.as_deref())?.into(),
+            host_texts: values(files.host_text.as_deref())?,
             requests: String::new(),
         })
+    }
+
+    /// The answer recorded next in tools.jsonl, which must be for `id`.
+    fn answer(&mut self, id: &str) -> Result<Value, HostError> {
+        let missing = || infra(format!("tools.jsonl has no answer for {id}"));
+        let line = self.tools.pop_front().ok_or_else(missing)?.map_err(infra)?;
+        if line.get_str("id") != Some(id) || line.get("unreachable") == Some(&Value::Bool(true)) {
+            return Err(missing());
+        }
+        let mut answer = line.as_object().cloned().unwrap_or_default();
+        answer.remove("id");
+        Ok(Value::Object(answer))
+    }
+
+    /// The results of detached.jsonl whose step has come (all of them with `None`), without their step.
+    fn due(&mut self, step: Option<u64>) -> Vec<Value> {
+        let (due, rest): (Vec<Value>, Vec<Value>) = std::mem::take(&mut self.detached).into_iter().partition(|l| {
+            step.is_none_or(|step| l.get("step").and_then(Value::as_f64).is_some_and(|s| s <= step as f64))
+        });
+        self.detached = rest;
+        due.into_iter()
+            .map(|l| {
+                let mut m = l.as_object().cloned().unwrap_or_default();
+                m.remove("step");
+                Value::Object(m)
+            })
+            .collect()
     }
 }
 
@@ -104,14 +143,40 @@ impl Host for ReplayHost {
     }
 
     fn call(&mut self, id: &str, _input: &Value) -> Result<Value, HostError> {
-        let missing = || infra(format!("tools.jsonl has no answer for {id}"));
-        let line = self.tools.pop_front().ok_or_else(missing)?.map_err(infra)?;
-        if line.get_str("id") != Some(id) || line.get("unreachable") == Some(&Value::Bool(true)) {
-            return Err(missing());
+        self.answer(id)
+    }
+
+    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
+        // The calls finish in the order of their lines: each line answers the first call of its id not answered.
+        let mut open: Vec<(usize, &String)> = calls.iter().enumerate().map(|(i, (id, _))| (i, id)).collect();
+        let mut out = Vec::new();
+        while !open.is_empty() {
+            let next =
+                self.tools.front().and_then(|l| l.as_ref().ok()).and_then(|l| l.get_str("id")).map(str::to_owned);
+            let at = next.and_then(|id| open.iter().position(|(_, c)| **c == id));
+            let Some(at) = at else { return Err(infra("tools.jsonl has no answer for the parallel calls")) };
+            let (i, id) = open.remove(at);
+            out.push((i, self.answer(id)?));
         }
-        let mut answer = line.as_object().cloned().unwrap_or_default();
-        answer.remove("id");
-        Ok(Value::Object(answer))
+        Ok(out)
+    }
+
+    fn detached(&mut self, step: u64) -> Vec<Value> {
+        self.due(Some(step))
+    }
+
+    fn wait_detached(&mut self) -> Vec<Value> {
+        self.due(None)
+    }
+
+    fn host_text(&mut self, _text: &str, _tool: &str, _args: &str) -> Option<Value> {
+        // The next line's text; none when the file has no more lines (the engine writes "").
+        // A line without a text answers with something that isn't a string: an infrastructure failure.
+        let line = self.host_texts.pop_front()?;
+        Some(match line.get("text") {
+            Some(t @ Value::String(_)) => t.clone(),
+            _ => Value::Bool(false),
+        })
     }
 
     fn interrupts(&mut self, step: u64) -> Vec<Value> {
@@ -133,7 +198,20 @@ impl Host for ReplayHost {
     }
 
     fn host_values(&mut self) -> Option<crate::value::Map> {
-        self.values.clone()
+        // The values from host_values.json, then those of every host_values.jsonl line whose step has come.
+        let step = self.requests.matches('\n').count() as f64;
+        let mut now = self.values.clone();
+        for line in &self.value_steps {
+            if line.get("step").and_then(Value::as_f64).is_some_and(|s| s <= step) {
+                let m = now.get_or_insert_with(crate::value::Map::new);
+                for (k, v) in
+                    line.get("values").and_then(Value::as_object).into_iter().flat_map(crate::value::Map::iter)
+                {
+                    m.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        now
     }
 
     fn harness(&mut self, step: u64) -> Option<Value> {
@@ -172,6 +250,9 @@ pub fn read_fixture(dir: &Path) -> Result<FixtureFiles, String> {
         interrupts: read("interrupts.jsonl"),
         reloads: read("reloads.jsonl"),
         host_values: read("host_values.json"),
+        host_values_steps: read("host_values.jsonl"),
+        detached: read("detached.jsonl"),
+        host_text: read("host_text.jsonl"),
     })
 }
 

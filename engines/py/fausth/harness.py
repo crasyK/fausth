@@ -5,6 +5,7 @@ import json
 import math
 import re
 from importlib.resources import files
+from pathlib import Path
 from typing import Any, Callable
 
 from yaml.composer import Composer
@@ -17,23 +18,50 @@ from yaml.resolver import BaseResolver
 from yaml.scanner import Scanner
 
 from .schema import compile_schema, structure_validator
-from .values import canonical, hash, member_names, number
+from .values import canonical, hash, json_escaped, member_names, number
 
-SPEC = "harness/0.7.2"  # the only spec value this engine runs (spec, Versions)
+SPEC = "harness/0.7.3"  # the only spec value this engine runs (spec, Versions)
 
 # The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3).
 TEXTS = {
-    "unknown_tool": (("tool", "args", "args_indented"), "invalid arguments: unknown tool"),
+    "unknown_tool": (("tool", "args", "args_indented", "host"), "invalid arguments: unknown tool"),
     "invalid_arguments": (("tool", "args", "args_indented", "reasons"), "invalid arguments: {reasons}"),
     "malformed_arguments": (("tool", "text", "parse_error"), "invalid arguments: the arguments must be a JSON object"),
     "tool_error": (("error",), None),
 }
-_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+_PLACEHOLDER = re.compile(r"\{([a-z_]+)(:json)?\}")
 
 
 def fill(template: str, values: dict[str, str]) -> str:
-    """A text of `texts` (or its default) with its placeholders filled in (§8.2); values are not escaped."""
-    return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+    """A text of `texts` (or its default) with its placeholders filled in (§8.2); values are not escaped, except in
+    the form `{name:json}`, which writes the value as inside a JSON string."""
+    def one(m: re.Match[str]) -> str:
+        if m.group(1) not in values:
+            return m.group(0)
+        return json_escaped(values[m.group(1)]) if m.group(2) else values[m.group(1)]
+    return _PLACEHOLDER.sub(one, template)
+
+
+def normalized_name(name: str) -> str:
+    """A name for comparison under `name_match: normalized` (§8.3): ASCII letters in lower case, `_` left out."""
+    return re.sub(r"[A-Z]", lambda m: m.group(0).lower(), name).replace("_", "")
+
+
+def resolve_tool(harness: dict[str, Any], name: str) -> str | None:
+    """The declared tool a call's name resolves to (§8.3): the id itself, else a tool with that alias, else (with
+    `name_match: normalized`) the first tool in member order whose id or an alias normalizes alike; None if none."""
+    tools = harness.get("tools", {})
+    if name in tools:
+        return name
+    for tid in member_names(tools):
+        if name in tools[tid].get("aliases", []):
+            return tid
+    if harness.get("name_match") == "normalized":
+        n = normalized_name(name)
+        for tid in member_names(tools):
+            if any(normalized_name(x) == n for x in [tid, *tools[tid].get("aliases", [])]):
+                return tid
+    return None
 
 
 def tool_ids(harness: dict[str, Any]) -> list[str]:
@@ -48,17 +76,37 @@ def harness_hash(harness: dict[str, Any]) -> str:
 
 # The standard host values (§2.1); a file declares any other name it uses in `host_values`.
 STANDARD_VALUES = ("CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER")
-_BLOCK = re.compile(r"\n\n\$\{if ([A-Z][A-Z0-9_]*)\}\n(.*?)\n\$\{end\}(?=\n\n|\Z)", re.S)
+_BLOCK = re.compile(r"\n\n\$\{if (!?)([A-Z][A-Z0-9_]*)\}\n(.*?)\n\$\{end\}(?=\n\n|\Z)", re.S)
 _SLOT = re.compile(r"\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|\Z)")
-_TOKEN = re.compile(r"\$\$\{|\$\{([A-Z][A-Z0-9_]*)\}|\$\{(?:if |end\})")
+_TOKEN = re.compile(r"\$\$\{|\$\{([A-Z][A-Z0-9_]*)(:json)?\}|\$\{(?:if |end\}|else\})")
+_NAMES = re.compile(r"\$\{(?:if !?)?([A-Z][A-Z0-9_]*)(?::json)?\}")
+_ELSE = "${else}"
 
 
-_LINE_IF = re.compile(r"\$\{if ([A-Z][A-Z0-9_]*)\}\Z")
+_LINE_IF = re.compile(r"\$\{if (!?)([A-Z][A-Z0-9_]*)\}\Z")
+
+
+def _holds(negated: str, value: str) -> bool:
+    """Whether a block's condition holds: the value isn't "" (`${if NAME}`), or is (`${if !NAME}`)."""
+    return (value != "") != (negated == "!")
+
+
+def _else_line(lines: list[str]) -> int:
+    """The index of a block's `${else}` line, skipping the line blocks inside it, or -1."""
+    i = 0
+    while i < len(lines):
+        if lines[i] == _ELSE:
+            return i
+        if _LINE_IF.match(lines[i]) and "${end}" in lines[i + 1:]:
+            i = lines.index("${end}", i + 1)
+        i += 1
+    return -1
 
 
 def _line_blocks(text: str, value: Callable[[str], str]) -> str:
-    """Line blocks (§2.1 step 2): a line `${if NAME}`, the lines after it up to the next line `${end}`, and that line;
-    the marker lines go when the value isn't "", all of the block's lines when it is."""
+    """Line blocks (§2.1 step 2): a line `${if NAME}` (or `${if !NAME}`), the lines after it up to the next line
+    `${end}`, and that line; an `${else}` line among them splits them in two. The marker lines go; the lines before
+    `${else}` stay when the condition holds, the lines after it when it doesn't."""
     lines = text.split("\n")
     out: list[str] = []
     i = 0
@@ -69,8 +117,10 @@ def _line_blocks(text: str, value: Callable[[str], str]) -> str:
             out.append(lines[i])
             i += 1
             continue
-        if value(m.group(1)) != "":
-            out.extend(lines[i + 1:end])
+        body = lines[i + 1:end]
+        e = body.index(_ELSE) if _ELSE in body else -1
+        yes, no = (body, []) if e < 0 else (body[:e], body[e + 1:])
+        out.extend(yes if _holds(m.group(1), value(m.group(2))) else no)
         i = end + 1
     return "\n".join(out)
 
@@ -81,19 +131,90 @@ def fill_text(text: str, value: Callable[[str], str]) -> str:
         if m.group(0) == "$${":
             return "${"
         if m.group(1) is None:
-            raise ValueError("${if …} or ${end} outside a block")
-        return value(m.group(1))
+            raise ValueError("${if …}, ${else} or ${end} outside a block")
+        return json_escaped(value(m.group(1))) if m.group(2) else value(m.group(1))
 
-    text = _BLOCK.sub(lambda m: "\n\n" + m.group(2) if value(m.group(1)) != "" else "", text)
+    def block(m: re.Match[str]) -> str:
+        lines = m.group(3).split("\n")
+        e = _else_line(lines)
+        yes, no = (m.group(3), None) if e < 0 else ("\n".join(lines[:e]), "\n".join(lines[e + 1:]))
+        kept = yes if _holds(m.group(1), value(m.group(2))) else no
+        return "" if kept is None else "\n\n" + kept
+
+    text = _BLOCK.sub(block, text)
     text = _line_blocks(text, value)
     text = _SLOT.sub(lambda m: m.group(0) if value(m.group(1)) != "" else "", text)
     return _TOKEN.sub(token, text)
 
 
+def names_in(text: str) -> set[str]:
+    """The names a text uses (§2.1): in placeholders and block markers."""
+    names = set()
+    for m in _NAMES.finditer(text):
+        i = m.start()
+        if i > 0 and text[i - 1] == "$" and (i < 2 or text[i - 2] != "$"):
+            continue
+        names.add(m.group(1))
+    return names
+
+
+def _declared(harness: dict[str, Any]) -> list[tuple[str, bool]]:
+    """The names a file declares in `host_values` (§2.1), each with whether it is refreshed."""
+    items = harness.get("host_values", [])
+    out = []
+    for n in items if isinstance(items, list) else []:
+        if isinstance(n, str):
+            out.append((n, False))
+        elif isinstance(n, dict) and isinstance(n.get("name"), str):
+            out.append((n["name"], n.get("refresh") == "request"))
+    return out
+
+
 def _known_names(harness: dict[str, Any]) -> set[str]:
     """The names a harness may use (§2.1): the standard ones and those it declares."""
-    declared = harness.get("host_values", [])
-    return set(STANDARD_VALUES) | {n for n in (declared if isinstance(declared, list) else []) if isinstance(n, str)}
+    return set(STANDARD_VALUES) | {n for n, _ in _declared(harness)}
+
+
+def refresh_names(harness: dict[str, Any]) -> set[str]:
+    """The declared names whose values the host gives again before every request (`refresh: request`, §2.1)."""
+    return {n for n, r in _declared(harness) if r}
+
+
+def is_live(harness: dict[str, Any], text: str) -> bool:
+    """Whether a text uses a refreshed name: a live text, filled before every request instead of at load (§2.1)."""
+    return bool(names_in(text) & refresh_names(harness))
+
+
+def live_texts(harness: dict[str, Any]) -> list[str]:
+    """The live texts of a harness (§2.1): `prompt`, tools' `description` and `offered` strings that use a refreshed
+    name, and the `with.text` of `session_start` hooks with `refresh: request`."""
+    if not refresh_names(harness):
+        return []
+    texts = []
+    if isinstance(harness.get("prompt"), str) and is_live(harness, harness["prompt"]):
+        texts.append(harness["prompt"])
+    for t in harness.get("tools", {}).values():
+        for k in ("description", "offered"):
+            if isinstance(t.get(k), str) and is_live(harness, t[k]):
+                texts.append(t[k])
+    for hook in harness.get("hooks", []):
+        if hook.get("refresh") == "request" and isinstance(hook.get("with", {}).get("text"), str):
+            texts.append(hook["with"]["text"])
+    return texts
+
+
+def live_names(harness: dict[str, Any]) -> list[str]:
+    """The names whose values a run with live texts logs (§2.1, §7 `values`): every name its live texts use."""
+    return sorted(set().union(*(names_in(t) for t in live_texts(harness))))
+
+
+def fill_from(text: str, values: dict[str, Any]) -> str:
+    """A text filled with a map of values; a missing name or a value that isn't a string raises ValueError (§2.1)."""
+    def value(name: str) -> str:
+        if not isinstance(values.get(name), str):
+            raise ValueError(f"no value for ${{{name}}}")
+        return values[name]
+    return fill_text(text, value)
 
 
 def _value_of(known: set[str], values: dict[str, Any]) -> Callable[[str], str]:
@@ -122,11 +243,17 @@ def fill_with(harness: dict[str, Any], w: dict[str, Any], values: dict[str, Any]
 
 
 def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
-    """The harness with its host values filled in (§2.1): `prompt` and every tool's `description`. Raises ValueError
-    for a load error: a name neither standard nor declared, a name without a value, a value that isn't a string, or
-    `${if …}` / `${end}` outside a block, in those texts or in hooks' `with` strings, which are checked here and filled
-    when the hook fires (`fill_with`). The harness itself is checked by `harness_errors`, not here."""
+    """The harness with its host values filled in (§2.1): `prompt` and every tool's `description` and `offered`
+    string. A live text (one that uses a refreshed name) stays as written and is filled before every request. Raises
+    ValueError for a load error: a name neither standard nor declared, a name without a value, a value that isn't a
+    string, or `${if …}`, `${else}` / `${end}` outside a block, in those texts or in hooks' `with` strings, which are
+    checked here and filled when the hook fires (`fill_with`). The harness itself is checked by `harness_errors`, not
+    here."""
     value = _value_of(_known_names(harness), values)
+
+    def filled(text: str) -> str:
+        out = fill_text(text, value)
+        return text if is_live(harness, text) else out
     for hook in harness.get("hooks", []) if isinstance(harness.get("hooks"), list) else []:
         w = hook.get("with") if isinstance(hook, dict) else None
         if isinstance(w, dict):
@@ -136,10 +263,10 @@ def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[st
 
     out = dict(harness)
     if isinstance(out.get("prompt"), str):
-        out["prompt"] = fill_text(out["prompt"], value)
+        out["prompt"] = filled(out["prompt"])
     if isinstance(out.get("tools"), dict):
-        out["tools"] = {tid: ({**t, "description": fill_text(t["description"], value)}
-                              if isinstance(t, dict) and isinstance(t.get("description"), str) else t)
+        out["tools"] = {tid: ({**t, **{k: filled(t[k]) for k in ("description", "offered") if isinstance(t.get(k), str)}}
+                              if isinstance(t, dict) else t)
                         for tid, t in out["tools"].items()}
     return out
 
@@ -367,8 +494,49 @@ def harness_errors(value: Any) -> list[str]:
                     fill_text(v, checked)
                 except ValueError as e:
                     errors.append(f"hook {hook['id']}: with.{member}: {e}")
+    # Names a call may use (§8.3): the ids and aliases, none twice; a request's `tools` names declared tools.
+    names = set(tools)
+    for tid, t in tools.items():
+        for alias in t.get("aliases", []):
+            if alias in names:
+                errors.append(f"tools.{tid}.aliases: {alias} names another tool or alias")
+            names.add(alias)
+    for tid in value.get("request", {}).get("tools", []):
+        if tid not in tools:
+            errors.append(f"request.tools: {tid} is not a declared tool")
+    declared: set[str] = set()
+    for n, _ in _declared(value):
+        if n in declared:
+            errors.append(f"host_values: {n} is declared twice")
+        declared.add(n)
     for name, template in value.get("texts", {}).items():
-        for placeholder in _PLACEHOLDER.findall(template):
+        for placeholder, _json in _PLACEHOLDER.findall(template):
             if placeholder not in TEXTS[name][0]:
                 errors.append(f"texts.{name}: {{{placeholder}}} is not one of its placeholders")
     return errors
+
+
+INCLUDE = "$include"
+
+
+def read_harness_file(path: str | Path, _seen: tuple[Path, ...] = ()) -> Any:
+    """A harness file with its includes resolved (§2): every object that is exactly `{$include: <path>}` is the
+    document at that path, relative to the including file, read as a harness file and resolved the same way. A file
+    that includes itself (directly or through others) or can't be read raises ValueError."""
+    full = Path(path).resolve()
+    if full in _seen:
+        raise ValueError(f"{path} includes itself")
+    try:
+        text = full.read_text("utf-8")
+    except OSError as e:
+        raise ValueError(str(e)) from None
+
+    def walk(v: Any) -> Any:
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            if list(v) == [INCLUDE] and isinstance(v[INCLUDE], str):
+                return read_harness_file(full.parent / v[INCLUDE], (*_seen, full))
+            return {k: walk(x) for k, x in v.items()}
+        return v
+    return walk(read_harness(text))

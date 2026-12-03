@@ -1,0 +1,7 @@
+{"id": "reask", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "one"}
+{"id": "reask", "ok": true, "result": {"decision": "retry", "replace_context": {"messages": [{"keep": 0}, {"keep": 1}, {"keep": 2}, {"role": "assistant", "text": "bad one", "transient": "request"}, {"role": "user", "text": "error one", "transient": "request"}]}}}
+{"id": "reask", "ok": true, "result": {"decision": "retry", "replace_context": {"messages": [{"keep": 0}, {"keep": 1}, {"keep": 2}, {"keep": 4}, {"role": "user", "text": "error two", "transient": "request"}]}}}
+{"id": "reask", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "two"}
+{"id": "reask", "ok": true, "result": {"decision": "allow"}}

@@ -1,0 +1,36 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "rewrite",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "bad": {},
+  "prune": {},
+  "after": {}
+ },
+ "hooks": [
+  {
+   "id": "bad",
+   "on": "pre_request",
+   "run": "bad",
+   "on_failure": "skip"
+  },
+  {
+   "id": "prune",
+   "on": "pre_request",
+   "run": "prune"
+  },
+  {
+   "id": "after",
+   "on": "pre_request",
+   "run": "after"
+  }
+ ]
+}

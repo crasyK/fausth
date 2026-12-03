@@ -1,0 +1,5 @@
+spec: harness/0.7.3
+name: bad
+prompt: p
+tools:
+  a: { description: a, input: { type: object }, deliver: pending }

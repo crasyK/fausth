@@ -1,0 +1,50 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "refresh-values",
+ "prompt": "Rules:\n${RULES}\n\nStatic ${STATIC}.",
+ "host_values": [
+  {
+   "name": "RULES",
+   "refresh": "request"
+  },
+  {
+   "name": "SESSION",
+   "refresh": "request"
+  },
+  {
+   "name": "RG",
+   "refresh": "request"
+  },
+  "STATIC"
+ ],
+ "tools": {
+  "search": {
+   "description": "Search with rg ${RG}.",
+   "input": {
+    "type": "object"
+   },
+   "offered": "${RG}"
+  },
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "session",
+   "on": "session_start",
+   "run": "core_context",
+   "refresh": "request",
+   "with": {
+    "text": "Session info\n${if SESSION}\nCurrent session name: ${SESSION}\n${end}",
+    "message": {
+     "role": "developer",
+     "group": "dev"
+    }
+   }
+  }
+ ]
+}

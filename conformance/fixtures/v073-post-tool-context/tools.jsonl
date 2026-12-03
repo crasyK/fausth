@@ -1,0 +1,4 @@
+{"id": "t", "ok": true, "result": "one"}
+{"id": "see", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "two"}
+{"id": "see", "ok": true, "result": {"decision": "allow"}}

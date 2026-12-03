@@ -38,3 +38,8 @@ test("the default sends the current turn's reasoning back", () => {
   const c = vectors.replay.cases.find((x) => x.reasoning_replay === vectors.replay.default);
   assert.deepEqual(toChat(vectors.replay.request, "m"), c?.chat);
 });
+
+test("request parameters, parts, developer and system messages, a failed tool message (0.7.3)", () => {
+  const v = (vectors as unknown as { params: { request: Request; chat: unknown } }).params;
+  assert.deepEqual(toChat(v.request, "m", { temperature: 0 }), v.chat);
+});

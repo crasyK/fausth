@@ -1,0 +1,76 @@
+{
+ "spec": "harness/0.7.3",
+ "name": "aliases",
+ "prompt": "P.",
+ "name_match": "normalized",
+ "tools": {
+  "exec": {
+   "description": "Run a command.",
+   "input": {
+    "type": "object",
+    "required": [
+     "command"
+    ],
+    "properties": {
+     "command": {
+      "type": "string"
+     }
+    }
+   },
+   "aliases": [
+    "bash",
+    "shell"
+   ]
+  },
+  "apply_patch": {
+   "description": "Apply a patch.",
+   "input": {
+    "type": "object"
+   },
+   "aliases": [
+    "apply-patch"
+   ]
+  },
+  "read": {
+   "description": "Read a file (not offered).",
+   "input": {
+    "type": "object"
+   },
+   "offered": false
+  }
+ },
+ "handlers": {
+  "see": {
+   "input": {
+    "type": "object",
+    "properties": {
+     "call": {
+      "properties": {
+       "tool": {
+        "const": "exec"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "count",
+   "on": "pre_tool",
+   "match": "exec",
+   "run": "core_count",
+   "with": {
+    "tool": "exec",
+    "max": 2
+   }
+  },
+  {
+   "id": "see",
+   "on": "post_tool",
+   "match": "exec",
+   "run": "see"
+  }
+ ]
+}

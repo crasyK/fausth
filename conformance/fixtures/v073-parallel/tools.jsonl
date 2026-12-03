@@ -1,0 +1,3 @@
+{"id": "fast", "ok": true, "result": "fast result"}
+{"id": "slow", "ok": false, "error": "slow failed"}
+{"id": "slow", "ok": true, "result": "slow result 2"}

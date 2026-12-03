@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "bash", "args": {"command": "ls"}, "call_id": "n1"}, {"tool": "Apply_Patch", "args": {}, "call_id": "n2"}, {"tool": "read", "args": {}, "call_id": "n3"}, {"tool": "SHELL", "args": {"command": "pwd"}, "call_id": "n4"}, {"tool": "exec", "args": {"command": "x"}, "call_id": "n5"}, {"tool": "nope", "args": {}, "call_id": "n6"}]}
+{"text": "done"}
