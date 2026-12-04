@@ -1,0 +1,75 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "window",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "after": {
+   "input": {
+    "type": "object",
+    "required": [
+     "cut",
+     "tokens"
+    ],
+    "properties": {
+     "cut": {
+      "const": {
+       "index": 8,
+       "keep": 3,
+       "turn_start": 7
+      }
+     },
+     "tokens": {
+      "const": 70
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "half",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": [
+    {
+     "count": "steps",
+     "min": 1
+    },
+    {
+     "count": "tokens",
+     "min": {
+      "window": 0.5,
+      "less": 10
+     }
+    }
+   ],
+   "with": {
+    "wrap": false,
+    "text": "Over 40 % of the window."
+   }
+  },
+  {
+   "id": "after",
+   "on": "stop",
+   "run": "after",
+   "when": {
+    "count": "tokens",
+    "max": {
+     "window": 1
+    }
+   },
+   "cut": {
+    "messages": 3,
+    "at": "any"
+   }
+  }
+ ]
+}

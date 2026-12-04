@@ -675,7 +675,7 @@ class Run {
         const conversation = input.context !== undefined ? (input.context as Json[]).length - head : 0;
         if (!when.filter((c) => cond.stage(c) === 1).every((c) => cond.inRange(conversation, c as cond.CountCondition))) continue;
         const counted = cond.needsTokens(hook) ? this.countTokens(input, conversation, hook.cut?.tokens !== undefined) : undefined;
-        if (!when.filter((c) => cond.stage(c) === 2).every((c) => cond.inRange(counted!.tokens, c as cond.CountCondition))) continue;
+        if (!when.filter((c) => cond.stage(c) === 2).every((c) => cond.tokensInRange(counted!, c as cond.CountCondition))) continue;
         if (counted !== undefined) input.tokens = counted.tokens;
         if (hook.cut !== undefined) input.cut = cond.cutPoint(hook.cut, input.context as unknown as Message[], head, counted?.messages);
       }
@@ -727,12 +727,13 @@ class Run {
 
   /** The host's token count for a hook's request (§5.5): `{tokens}`, with a cut that counts tokens also `messages`, one
    * count for each message of the conversation. */
-  private countTokens(input: { [k: string]: Json }, conversation: number, perMessage: boolean): { tokens: number; messages?: number[] } {
+  private countTokens(input: { [k: string]: Json }, conversation: number, perMessage: boolean): { tokens: number; window: number; messages?: number[] } {
     if (!this.host.tokens) throw new InfraFailure("the host counts no tokens");
     const { view: _, ...rest } = input;
     const answer = this.host.tokens(rest);
     const isCount = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0;
-    if (!isObject(answer) || !isCount(answer.tokens) || !Object.keys(answer).every((k) => k === "tokens" || k === "messages")) {
+    if (!isObject(answer) || !isCount(answer.tokens) || !Object.keys(answer).every((k) => k === "tokens" || k === "messages" || k === "window")
+      || (answer.window !== undefined && !isCount(answer.window))) {
       throw new InfraFailure("malformed token count");
     }
     if (answer.messages !== undefined && !(Array.isArray(answer.messages) && answer.messages.every(isCount))) {
@@ -741,7 +742,10 @@ class Run {
     if (perMessage && (answer.messages === undefined || (answer.messages as number[]).length !== conversation)) {
       throw new InfraFailure("the token count has no count for each message");
     }
-    return { tokens: answer.tokens as number, ...(answer.messages !== undefined && { messages: answer.messages as number[] }) };
+    return {
+      tokens: answer.tokens as number, window: (answer.window as number | undefined) ?? 0,
+      ...(answer.messages !== undefined && { messages: answer.messages as number[] }),
+    };
   }
 
   /** One hook's decision (§5.4), or null if the hook failed. */

@@ -12,10 +12,11 @@ rebuilt harnesses' runners that recur across harnesses and differ only in their 
   firing, a compaction or a tool's call; a streak of calls or steps that fail, match a pattern or repeat). A hook whose
   conditions don't hold doesn't run. Reminders on a schedule, repeat guards, end rules and compaction triggers are
   written with them (§5.5);
-- **the cut point of a compaction:** `cut` on a `pre_request` or `post_response` hook, the newest messages within a
+- **the cut point of a compaction:** `cut` on a `pre_request`, `post_response` or `stop` hook, the newest messages within a
   budget of tokens or messages, at a turn, a user message or any message; the hook input's `cut` (§5.6);
 - **the host's token count:** the host counts the tokens of a hook's request when a condition or a cut needs them,
-  the hook input's `tokens` (§5.3, §5.5, §14);
+  the hook input's `tokens`; bounds relative to the model's window, which the host gives with its count (§5.3, §5.5,
+  §14);
 - **`core_end`:** a built-in that ends the run, on `pre_request`, `post_response` and `post_tool` (§6);
 - **launched runs that start from the caller's history:** `history` on a handler bound to a launched run, the
   caller's conversation (its newest messages, without reasoning, with patterns removed, open calls closed) as the
@@ -435,7 +436,7 @@ hooks:
     with: { ... }         # optional static arguments
     on_failure: end       # end (default) | skip; see §5.4
     when: <condition> | [<condition>, ...]   # optional: the hook runs only when they hold (§5.5)
-    cut: {tokens: <n> | messages: <n>, at: turn | user | any}   # optional, pre_request and post_response (§5.6)
+    cut: {tokens: <n> | messages: <n>, at: turn | user | any}   # optional, pre_request, post_response, stop (§5.6)
 ```
 
 Hook ids match `^[a-zA-Z0-9_.-]{1,64}$`. `run` MUST name a declared handler or a built-in (§6).
@@ -729,7 +730,8 @@ every one holds. When they don't, the hook is left out of its chain (§5.2): no 
 A condition is one of two forms.
 
 **Counts.** `{count: <unit>, since: <mark> | [<mark>, ...], min: <n>, max: <n>}` holds when the count is at least
-`min` and at most `max` (each a non-negative integer; at least one of the two). The units, each counted in the
+`min` and at most `max` (each a non-negative integer; at least one of the two; for `tokens` also a bound relative to
+the model's context window, below). The units, each counted in the
 run's own entries (§7: a child's entries are not its parent's, nor the parent's its child's), after the mark:
 
 | Unit | Counts |
@@ -798,11 +800,19 @@ when all the others hold.
 **The host's token count.** When a hook's `when` has a `tokens` count or its `cut` counts tokens (§5.6), the engine
 asks the host to count, once for the hook, before the hook runs (and after its other conditions held): it hands the host the hook input as built so far
 (without `view`) and gets `{tokens: <n>}`, or with a cut that counts tokens `{tokens: <n>, messages: [<n>, ...]}`, a
-non-negative integer for each message of the conversation in `context`, in order (§5.6). Anything else is an
+non-negative integer for each message of the conversation in `context`, in order (§5.6); either may also carry
+`window`, the model's context window in tokens as the host knows it (a non-negative integer). Anything else is an
 infrastructure failure. The host counts as the harness does: the provider's reported usage of the last reply and an
 estimate of what came after it (pi, Kimi Code, OpenCode, Claude Code), a tokenizer (Copilot CLI's o200k), characters
 divided by four (Gemini CLI, Prime Agent); which is the host's, as the estimate is part of the original's code, not of
-its decisions. The hook input carries the count as `tokens`. A replay takes the counts from its recording (§14), so
+its decisions. The hook input carries the count as `tokens`.
+
+**Bounds relative to the window.** Most harnesses compact at a share of the model's window or a reserve below it,
+and the window is the model's, so a `tokens` count's `min` or `max` may be `{window: <f>, less: <n>}` (`f` a
+non-negative number, `n` a non-negative integer, default 0): the bound is `f` × the host's `window` − `n`, compared as
+a number. pi compacts when its count exceeds the window less 16,384 tokens (`min: {window: 1, less: 16383}`), Qwen
+Code at 70 % of it (`min: {window: 0.7}`), Goose at 80 %. When the host's answer has no `window`, or `0` (a model whose
+window the harness doesn't know, where pi and Kimi Code never compact), a condition with such a bound doesn't hold. A replay takes the counts from its recording (§14), so
 the log stays a function of the harness and the recordings.
 
 **Checks.** `when` is checked with the harness (§2): a unit or form that doesn't exist, a `messages` or `tokens`
@@ -813,10 +823,12 @@ expression makes the harness invalid.
 ### 5.6 The cut: `cut`
 
 A compaction keeps the newest part of the conversation and summarises the rest; where it cuts is again a budget and a
-rule about which message may come first. A `pre_request` or `post_response` hook may declare `cut: {tokens: <n>, at:
+rule about which message may come first. A `pre_request`, `post_response` or `stop` hook may declare `cut: {tokens: <n>, at:
 <rule>}` or `cut: {messages: <n>, at: <rule>}` (a positive integer; `at` optional, default `turn`), and its input then
 carries `cut: {index, keep}` and, when the cut splits a turn, `turn_start`, computed from the hook input's `context`
-(on `post_response`, the request the reply answers):
+(on `post_response`, the request the reply answers). A `stop` hook may declare `cut` too: it can't replace the
+context, but its handler can send a summary of its own through a launched run (pi compacts after a run's last reply,
+open point 2 in Appendix B):
 - The **cut points** are the conversation's messages (after the context messages) that `at` allows first: `turn`
   every message but a tool message (so a call is never parted from its result), `user` the user messages, `any` every
   message.
@@ -831,8 +843,9 @@ carries `cut: {index, keep}` and, when the cut splits a turn, `turn_start`, comp
 
 pi and Prime Agent keep about 20,000 tokens of the newest messages and cut at a user or assistant message
 (`{tokens: 20000, at: turn}`); Code Puppy and Factory Droid keep whole exchanges within a budget; the handler still
-writes the summary (a model request, §13.1) and arranges what stays (§5.4). `cut` on another event, or with neither
-or both of `tokens` and `messages`, makes the harness invalid.
+writes the summary (a model request, §13.1) and arranges what stays (§5.4). `cut` on another event than
+`pre_request`, `post_response` and `stop`, or with neither or both of `tokens` and `messages`, makes the harness
+invalid.
 
 ---
 
@@ -1669,7 +1682,7 @@ A fixture directory contains:
   those of `host_values.json`), `detached.jsonl` (`{step, id, text}`: a detached run's result, handed over once the
   current step has reached `step`, all those left when the run waits for them, §13.2) and `host_text.jsonl`
   (`{text}`: the host's part of the next engine text that asks for one, §8.2; none left gives `""`)
-- optional `tokens.jsonl` (`{tokens, messages?}`: the host's next token count, §5.5; a count asked for with none left
+- optional `tokens.jsonl` (`{tokens, messages?, window?}`: the host's next token count, §5.5; a count asked for with none left
   is an infrastructure failure) and `history.json` (the messages a launched run starts from, §13.1)
 - `expected.log.jsonl`: the log
 - `expected.requests.jsonl`: every rendered model request (§9)
@@ -1740,7 +1753,7 @@ summary:
 - id: compact
   on: pre_request
   run: summarise                       # the summary request and the decision
-  when: {count: tokens, min: 111616}   # the window less the reserve, by the host's count
+  when: [{count: steps, min: 1}, {count: tokens, min: {window: 1, less: 16383}}]   # pi: over the window less 16,384
   cut: {tokens: 20000, at: turn}       # the hook input's cut: {index, keep, turn_start}
 ```
 

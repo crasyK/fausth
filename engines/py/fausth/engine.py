@@ -648,7 +648,7 @@ class _Run:
                 if not all(cond.in_range(conversation, c) for c in when if cond.stage(c) == 1):
                     continue
                 counted = self._tokens(inp, conversation, "tokens" in hook.get("cut", {})) if cond.needs_tokens(hook) else None
-                if not all(cond.in_range(counted["tokens"], c) for c in when if cond.stage(c) == 2):
+                if not all(cond.tokens_in_range(counted, c) for c in when if cond.stage(c) == 2):
                     continue
                 if counted is not None:
                     inp["tokens"] = counted["tokens"]
@@ -714,13 +714,14 @@ class _Run:
         if f is None:
             raise InfraFailure("the host counts no tokens")
         answer = f({k: v for k, v in inp.items() if k != "view"})
-        if not (isinstance(answer, dict) and _is_count(answer.get("tokens")) and set(answer) <= {"tokens", "messages"}):
+        if not (isinstance(answer, dict) and _is_count(answer.get("tokens")) and set(answer) <= {"tokens", "messages", "window"}
+                and _is_count(answer.get("window", 0))):
             raise InfraFailure("malformed token count")
         if "messages" in answer and not (isinstance(answer["messages"], list) and all(_is_count(n) for n in answer["messages"])):
             raise InfraFailure("malformed token count")
         if per_message and len(answer.get("messages", [])) != conversation or (per_message and "messages" not in answer):
             raise InfraFailure("the token count has no count for each message")
-        return {"tokens": int(answer["tokens"]),
+        return {"tokens": int(answer["tokens"]), "window": int(answer.get("window", 0)),
                 **({"messages": [int(n) for n in answer["messages"]]} if "messages" in answer else {})}
 
     def _decide(self, hook: dict[str, Any], owner: _Run, event: str, inp: dict[str, Any], w: dict[str, Any],

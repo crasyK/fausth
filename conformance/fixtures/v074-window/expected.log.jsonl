@@ -1,0 +1,15 @@
+{"depth":0,"harness_hash":"06221634f19e0ed05e90e8d25a6fd6b1c0706c2b5a6683797d170b9982b5cb9e","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"w1","tool":"t"}],"type":"assistant"}
+{"call_id":"w1","ok":true,"result":"1","seq":5,"tool":"t","type":"tool_result"}
+{"seq":6,"step":2,"text":"","tool_calls":[{"args":{},"call_id":"w2","tool":"t"}],"type":"assistant"}
+{"call_id":"w2","ok":true,"result":"2","seq":7,"tool":"t","type":"tool_result"}
+{"seq":8,"step":3,"text":"","tool_calls":[{"args":{},"call_id":"w3","tool":"t"}],"type":"assistant"}
+{"call_id":"w3","ok":true,"result":"3","seq":9,"tool":"t","type":"tool_result"}
+{"decision":"add_context","event":"pre_request","hook":"half","seq":10,"text":"Over 40 % of the window.","type":"hook","wrap":false}
+{"seq":11,"step":4,"text":"","tool_calls":[{"args":{},"call_id":"w4","tool":"t"}],"type":"assistant"}
+{"call_id":"w4","ok":true,"result":"4","seq":12,"tool":"t","type":"tool_result"}
+{"seq":13,"step":5,"text":"Done.","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"stop","hook":"after","seq":14,"type":"hook"}
+{"reason":"stop","seq":15,"type":"run_end"}

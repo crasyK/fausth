@@ -118,8 +118,10 @@ user message on `post_response` (the handlers' `input` schemas hold the expected
 count, and a hook whose other condition fails, so the host is never asked. `v074-tokens-missing` and
 `v074-tokens-per-message`: a count the host can't give, or without a count for each message, is an infrastructure
 failure. `v074-history`: a launched run that starts from `history.json` (its `history` entry, the messages first in its
-requests, each of its own, counted by `messages` but not by `calls`); `v074-history-malformed`. The harness files
-`valid/v074-features.yaml` and `invalid/v074-*` (22, with the 0.7.3 file) check the structure; `history.json` holds the selection's vectors,
+requests, each of its own, counted by `messages` but not by `calls`); `v074-history-malformed`. `v074-window`: bounds
+relative to the model's window that the host gives with its count (`{window, less}`: a count without a window, or with
+`0`, doesn't hold), and a `cut` on `stop`. The harness files
+`valid/v074-features.yaml` and `invalid/v074-*` (23, with the 0.7.3 file) check the structure; `history.json` holds the selection's vectors,
 which the engines' launch tests also run live.
 
 Replay a fixture and compare (`--write` rewrites the expected files):

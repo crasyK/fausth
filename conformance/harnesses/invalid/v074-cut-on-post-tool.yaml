@@ -1,0 +1,7 @@
+spec: harness/0.7.4
+name: base
+prompt: p
+handlers:
+  h: {}
+hooks:
+  - { id: x, on: post_tool, run: h, cut: { messages: 2 } }

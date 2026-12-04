@@ -160,6 +160,29 @@ pub fn count(c: &Value, entries: &[Entry], scope: &Scope, hook_id: &str, calls: 
     n
 }
 
+/// A `tokens` count's bounds (§5.5): numbers, or `{window, less}` relative to the host's window, which doesn't hold
+/// without a positive window.
+pub fn tokens_in_range(tokens: u64, window: u64, c: &Value) -> bool {
+    let bound = |b: &Value| -> Option<f64> {
+        match b {
+            Value::Object(o) => {
+                let less = o.get("less").and_then(Value::as_f64).unwrap_or(0.0);
+                (window > 0).then(|| o.get("window").and_then(Value::as_f64).unwrap_or(0.0) * window as f64 - less)
+            }
+            other => other.as_f64(),
+        }
+    };
+    let n = tokens as f64;
+    for k in ["min", "max"] {
+        let Some(b) = c.get(k) else { continue };
+        match bound(b) {
+            Some(b) if (k == "min" && n >= b) || (k == "max" && n <= b) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// Whether a count is within the condition's `min` and `max`.
 pub fn in_range(n: u64, c: &Value) -> bool {
     let n = n as f64;

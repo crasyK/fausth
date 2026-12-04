@@ -906,7 +906,8 @@
                 "not": {
                   "enum": [
                     "pre_request",
-                    "post_response"
+                    "post_response",
+                    "stop"
                   ]
                 }
               }
@@ -1160,12 +1161,26 @@
           "$ref": "#/$defs/since"
         },
         "min": {
-          "type": "integer",
-          "minimum": 0
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/$defs/window_bound"
+            }
+          ]
         },
         "max": {
-          "type": "integer",
-          "minimum": 0
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/$defs/window_bound"
+            }
+          ]
         }
       },
       "anyOf": [
@@ -1197,6 +1212,27 @@
               "required": [
                 "since"
               ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "count": {
+                "not": {
+                  "const": "tokens"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "min": {
+                "type": "integer"
+              },
+              "max": {
+                "type": "integer"
+              }
             }
           }
         }
@@ -1340,6 +1376,23 @@
         },
         "ack": {
           "type": "string"
+        }
+      }
+    },
+    "window_bound": {
+      "type": "object",
+      "required": [
+        "window"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "window": {
+          "type": "number",
+          "minimum": 0
+        },
+        "less": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

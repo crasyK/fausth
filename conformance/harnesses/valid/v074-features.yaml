@@ -24,3 +24,5 @@ hooks:
   - { id: timeouts, on: post_tool, match: t, run: core_end, when: { streak: calls, where: { tool: [t], ok: true, malformed: false, matches: "timed out" }, min: 3 } }
   - { id: submitted, on: post_tool, match: submit, run: core_end, when: { streak: calls, where: { tool: submit, ok: true }, min: 1 } }
   - { id: big, on: stop, run: extract, when: { count: messages, min: 2 } }
+  - { id: after-run, on: stop, run: summarise, when: { count: tokens, min: { window: 1, less: 16383 } }, cut: { tokens: 20000 } }
+  - { id: share, on: pre_request, run: summarise, when: [{ count: tokens, min: { window: 0.7 } }, { count: tokens, max: 1000000 }] }

@@ -5,7 +5,9 @@ import type { Message } from "./render.js";
 import { canonical, type Json } from "./values.js";
 
 export type Mark = string;
-export interface CountCondition { count: string; since?: Mark | Mark[]; min?: number; max?: number }
+/** A count's bound: a number, or for `tokens` a share of the host's window less some tokens (§5.5). */
+export type Bound = number | { window: number; less?: number };
+export interface CountCondition { count: string; since?: Mark | Mark[]; min?: Bound; max?: Bound }
 export interface CallPredicate { tool?: string | string[]; ok?: boolean; malformed?: boolean; matches?: string }
 export interface StreakCondition {
   streak: "calls" | "steps"; where?: CallPredicate; same?: "call" | "result"; since?: Mark | Mark[]; min: number;
@@ -103,7 +105,22 @@ export function count(c: CountCondition, entries: readonly Entry[], scope: Scope
 }
 
 export function inRange(n: number, c: CountCondition): boolean {
-  return (c.min === undefined || n >= c.min) && (c.max === undefined || n <= c.max);
+  return (c.min === undefined || n >= (c.min as number)) && (c.max === undefined || n <= (c.max as number));
+}
+
+/** A `tokens` count's bounds (§5.5): numbers, or `{window, less}` relative to the host's window, which doesn't hold
+ * without a positive window. */
+export function tokensInRange(counted: { tokens: number; window: number }, c: CountCondition): boolean {
+  const bound = (b: Bound): number | null => {
+    if (typeof b === "number") return b;
+    return counted.window > 0 ? b.window * counted.window - (b.less ?? 0) : null;
+  };
+  for (const k of ["min", "max"] as const) {
+    if (c[k] === undefined) continue;
+    const b = bound(c[k]!);
+    if (b === null || (k === "min" ? counted.tokens < b : counted.tokens > b)) return false;
+  }
+  return true;
 }
 
 function resultText(item: Item): string {

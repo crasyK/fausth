@@ -1333,14 +1333,16 @@ impl Engine<'_> {
                 } else {
                     None
                 };
-                if !stage(2).all(|c| counted.as_ref().is_some_and(|(t, _)| crate::conditions::in_range(*t, c))) {
+                if !stage(2)
+                    .all(|c| counted.as_ref().is_some_and(|(t, w, _)| crate::conditions::tokens_in_range(*t, *w, c)))
+                {
                     continue;
                 }
-                if let Some((t, _)) = &counted {
+                if let Some((t, _, _)) = &counted {
                     input.insert("tokens", Value::from(*t));
                 }
                 if let Some(cut) = &hook.cut {
-                    let sizes = counted.as_ref().and_then(|(_, m)| m.as_deref());
+                    let sizes = counted.as_ref().and_then(|(_, _, m)| m.as_deref());
                     input.insert("cut", crate::conditions::cut_point(cut, &context, head, sizes));
                 }
             }
@@ -1708,14 +1710,18 @@ impl Engine<'_> {
 /// calls, none twice.
 /// The host's token count for a hook's request (§5.5): the total and, with a cut that counts tokens, one count for
 /// each message of the conversation.
-type Counted = (u64, Option<Vec<u64>>);
+type Counted = (u64, u64, Option<Vec<u64>>);
 fn count_tokens(answer: Option<Value>, conversation: u64, per_message: bool) -> Step<Counted> {
     let count = |v: &Value| v.as_f64().filter(|n| *n >= 0.0 && n.fract() == 0.0).map(|n| n as u64);
     let Some(Value::Object(a)) = answer else { return Err(Halt::Infra) };
-    if !a.keys().all(|k| k == "tokens" || k == "messages") {
+    if !a.keys().all(|k| k == "tokens" || k == "messages" || k == "window") {
         return Err(Halt::Infra);
     }
     let Some(tokens) = a.get("tokens").and_then(count) else { return Err(Halt::Infra) };
+    let window = match a.get("window") {
+        None => 0,
+        Some(w) => count(w).ok_or(Halt::Infra)?,
+    };
     let messages = match a.get("messages") {
         None => None,
         Some(Value::Array(list)) => Some(list.iter().map(count).collect::<Option<Vec<u64>>>().ok_or(Halt::Infra)?),
@@ -1724,7 +1730,7 @@ fn count_tokens(answer: Option<Value>, conversation: u64, per_message: bool) -> 
     if per_message && messages.as_ref().map(|m| m.len() as u64) != Some(conversation) {
         return Err(Halt::Infra);
     }
-    Ok((tokens, messages))
+    Ok((tokens, window, messages))
 }
 
 fn changed_calls(hook: &Hook, out: &Map, members: &str, ids: &[String]) -> Option<Decision> {
