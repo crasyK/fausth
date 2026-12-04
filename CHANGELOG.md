@@ -1,5 +1,111 @@
 # Changelog
 
+## 0.7.4 — 2026-12-04 (not tagged)
+
+Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.4" in its header; schema `schema/harness.v0.7.json`
+likewise). The user's decision 24 of 2026-12-04 (Mouseion's `plan-automation.md` §4): review 4 is 0.7.4, with the five
+candidates of Mouseion's runner anatomy (`docs/runner-anatomy.md`, "Review-4 candidates"), so that the patterns that
+recur across the 34 rebuilt harnesses' runners and differ only in their parameters move into the file: compaction
+triggers and cut points (24 harnesses, reopened from review 3; the host supplies only the token count), reminders on a
+schedule (13; counter- and step-based, clock-based ones stay the host's), repeat guards (10), launched runs that start
+from the caller's history (Qwen Code, MiMo Code, Prime Agent) and end rules (8). Not in 0.7.4 (the same decision): the
+single-row items (Continue CLI's per-request omission, Junie's number tokens, Cline's shown text, Goose's malformed
+names, Aider's turn-ending error) stay custom; the library's phase 2 comes after.
+
+### Moving a file from 0.7.3 to 0.7.4
+- **In the file:** change `spec: harness/0.7.3` to `spec: harness/0.7.4`. A 0.7.4 engine rejects `harness/0.7.3`.
+- **What may change in the tokens:** nothing, for a file that uses none of the new members: requests and logs are the
+  same but for `harness_hash`, which changes for every file (the spec value). Every conformance fixture moved so, and
+  so did every Mouseion entry (385 of 385 recordings replay as before, the entries changed in the spec value only).
+- **New file members:** hooks' `when` and `cut`, a handler's `history`, the built-in `core_end`. A file that used none
+  is valid as before.
+- **Hook inputs:** a hook with `cut` gets `cut`, one whose `when` or `cut` counts tokens gets `tokens`; a handler whose
+  `input` schema forbids other members fails until its schema allows them (only with the new members).
+- **The log:** a new entry type `history` (only in a launched run handed the caller's history). A hook whose `when`
+  doesn't hold writes no `hook` entry.
+- **Hosts:** two new optional host methods, each with a default that changes nothing: `tokens` (the host's count for a
+  hook that counts tokens; without it such a hook is an infrastructure failure) and `history` (a launched run's first
+  messages). The launch helpers (`harness_binding`, `harnessBinding`, `HarnessBinding`) take the bound handler's
+  `history` and select it from the hook input's `context`. Replay reads `tokens.jsonl` and `history.json`. Rust: the
+  `Hook` struct gains `when` and `cut`, `LaunchOptions` gains `history`; the crate depends on `fancy-regex` (already in
+  the tree through `jsonschema`) for the patterns of `matches` and `strip`.
+
+### Spec
+- **Conditions on hooks** (§0 principle 2, §5.1, §5.2, §5.5). `when`: one condition or a list, all of which must hold
+  for the hook to run (else it is left out of its chain: no input, no binding, no entry). Two forms. *Counts*
+  `{count, since, min, max}` of `steps`, `replies` (not reasoning-only), `calls` (finished), `failed_calls`, `fired`
+  (this hook's acting decisions), `messages` (the context's conversation) and `tokens` (the host's count), after a mark:
+  `@turn`, `@reply`, `@fired`, `@compaction` or a tool id (its latest successful result), the latest of a list, the
+  run's start without one. *Streaks* `{streak: calls | steps, where, same, since, min}`: the newest items in an unbroken
+  run that satisfy `where` (`tool`, `ok`, `malformed`, `matches`: an ECMA-262 pattern over the result text) and, with
+  `same: call | result`, equal the newest; on `post_response` the reply's calls and on `pre_check` / `pre_tool` the
+  call being checked are items that haven't run. Checked in order: the log's, then `messages`, then `tokens` (the host
+  is asked last, once). Principle 2 now names this closed set as its one exception. (Reminders: ZCode, Claude Code,
+  MiniMax, Kimi, OpenClaw, fx, omp, Gemini, Prime, Goose; repeat guards: Cline, MiMo, MiniMax, dsh, Crush, Gemini,
+  OpenHands; end rules: Cline, SWE-agent, fx, Goose, Continue, OpenClaw, Crush; triggers: the compactions below.)
+- **The host's token count** (§5.3, §5.5, §14). `{tokens, messages?, window?}` for the hook input as built (without
+  `view`): the harness's estimate stays the host's. A `tokens` bound may be relative to the window,
+  `{window: f, less: n}` = f × window − n (no window, or 0: the condition doesn't hold). Fixtures: `tokens.jsonl`.
+- **The cut point** (§5.6). `cut: {tokens | messages, at: turn | user | any}` on `pre_request`, `post_response` and
+  `stop` hooks: walking back from the newest message, at the message where the sizes reach the budget the cut is the
+  first cut point at or after it (else the last one; never reached: the first); the hook input's `cut: {index, keep,
+  turn_start?}`, `keep` usable as `replace_context`'s. (pi, Prime Agent, Code Puppy, Factory Droid.)
+- **`core_end`** (§5.1, §6): `end` with an optional `text`, on `pre_request`, `post_response` (the only built-in
+  there) and `post_tool`.
+- **A launched run from the caller's history** (§3.2, §7, §8, §9.3, §13.1). `history: {last, reasoning, strip,
+  open_result, ack}` on a handler bound to a launched run (its hooks on events with `context`): the hook input's
+  `context`, its newest `last` messages (a run of tool messages counting as one), without reasoning, with `strip`'s
+  matches removed and trimmed (empty parts and messages dropped), open calls answered with `open_result`, and `ack`
+  as an assistant message when it doesn't end with one; logged as the launched run's `history` entry after `system`,
+  rendered first, each message of its own, in no view or count. Vectors: `conformance/history.json`. (Qwen Code.)
+
+### Engines
+- Python, TypeScript and Rust: a `conditions` module each (`fausth/conditions.py`, `src/conditions.ts`,
+  `src/conditions.rs`): finished calls with their positions, marks, counts, streaks, bounds, the cut, the history
+  selection and its message check; the chain checks `when` and adds `tokens` and `cut`; `core_end`; the `history`
+  entry and its rendering; the harness checks (tool ids in `since` and `where.tool`, patterns that compile, `history`
+  only on events with `context`); replay of `tokens.jsonl` and `history.json`; the launch helpers' `history`.
+- Conformance: every fixture moved to `harness/0.7.4` (only `harness_hash` changed); 11 new fixtures `v074-*`; harness
+  files `valid/v074-features.yaml`, `invalid/v074-*` (23, with a 0.7.3 file); `history.json`; launch tests with history
+  in each engine. Python 577 tests, TypeScript 544, Rust 37 groups (108 of 108 fixtures), all pass.
+
+### Choices for the user
+Where the forms left a detail open, 0.7.4 took the simplest form that covers every harness cited. Each can be
+overturned:
+1. **One mechanism, not five blocks.** Trigger, schedule, guard and end rule are all `when` on an ordinary hook, with
+   `core_context` (a reminder), `core_deny` (a refused call), `core_end` (an end) or a handler (a compaction, a text
+   that depends on state, as ZCode's todo list); there is no `compaction:` or `reminders:` block. Principle 2 names
+   the closed set of conditions as its one exception.
+2. **A hook whose `when` doesn't hold leaves no trace** in the log (the log keeps decisions, and "the hook didn't
+   run" is a function of the log anyway).
+3. **Marks:** a tool id marks its latest *successful* result (ZCode's count restarts at a reply that called TodoWrite
+   at all; its recordings and scenarios didn't tell the two apart); no mark in the log counts from the run's start (so
+   "since a successful submit" needs a second condition: Cline's `[{count: calls, since: "@reply", min: 1}, {count:
+   steps, since: submit_and_exit, max: 0}]`); a list takes the latest; `@compaction` is any `replace_context`.
+4. **Counted units:** `replies` leave out reasoning-only replies (ZCode); `calls` are counted where they finished, a
+   denied call included; `fired` counts acting decisions (not `allow`).
+5. **Streak items:** steps without calls are no items and break no streak (Cline's mistakes, MiMo's repeated steps);
+   on tool events the current step isn't an item; `same: call` compares a finished call's arguments as it ran (after
+   `modify`) and a pending call's as logged (Cline compares its own normalised input: no recording or scenario hit the
+   difference); `matches` searches the result text unanchored (a string as it is, other values in canonical form, the
+   error for a failed call).
+6. **The host's count:** asked once per hook and only when every other condition held; not logged; `window` comes
+   with the count, not as a host value; relative bounds are `f × window − n`, without a window the condition fails.
+   Kimi Code's either-or threshold takes two hooks; its `lastCompacted` guard stays in its handler.
+7. **The cut:** one budget (tokens or messages); `at` is `turn`, `user` or `any`; pi's "first cut point at or after"
+   rule; `turn_start` is the newest user message before a cut at a non-user message (pi skips its own summary there,
+   in its handler); allowed on `stop` too (pi's summary after the last reply). Kimi's user-message selection, Codex's
+   user messages before its summary and Qwen's fractional split are not suffix cuts and stay in their handlers.
+8. **`core_end`** takes only `text`; it is the only built-in allowed on `post_response`.
+9. **History:** only on handlers (a tool's input has no `context`); the steps' order is fixed (`last`, `reasoning`,
+   `strip`, `open_result`, `ack`); `last` counts a run of tool messages as one message (Gemini's contents also merge a
+   user message into the results before it: Qwen's 40 entries held on all its recordings and scenarios); `strip` trims
+   ECMAScript white space; an empty selection gets no `ack` and no entry; the selection is the launch helpers' (the
+   deployment's), tested by vectors, and the engine logs and renders what it is handed. MiMo Code's checkpoint writer
+   (a token-sized prefix of the history), Prime Agent's refiner and Grok Build's title (texts made from the history)
+   don't fit it and keep their code.
+10. **Clock-based reminders** (ZCode's silent turn, Kimi's date change) stay the host's, as decided.
+
 ## 0.7.3 — 2026-12-03 (not tagged)
 
 Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.3" in its header; schema `schema/harness.v0.7.json`

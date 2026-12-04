@@ -21,8 +21,9 @@ examples/differential/run.sh     # differential checks against the TS engine and
 
 `cargo test` runs `tests/conformance.rs` over `conformance/`, plus `tests/engine.rs` and `tests/launch.rs` (the
 ports of `engine.test.ts`, `schema.test.ts` and `launch.test.ts`), `tests/fire_values.rs` (0.7.2: hooks' `with` filled
-with the host's values each time they fire) and `tests/includes.rs` (0.7.3: `$include`, `conformance/includes/`).
-All pass (release 0.7.3):
+with the host's values each time they fire) and `tests/includes.rs` (0.7.3: `$include`, `conformance/includes/`);
+`tests/launch.rs` also runs a launched run from the caller's history and `conformance/history.json` (0.7.4).
+All pass (release 0.7.4):
 
 | Category | Cases |
 |---|---|
@@ -31,14 +32,14 @@ All pass (release 0.7.3):
 | `values.json`: argument text `model_order` (compact and indented) | 8 |
 | `values.json`: `sorted_ascii` (compact and indented), plus 7 texts that must fail | 9 + 7 |
 | `values.json`: `python_dumps` (compact and indented, written by CPython) | 16 |
-| `harnesses/valid` (canonical form equals `*.expected`) | 22 |
-| `harnesses/invalid` (each rejected; reasons checked by hand to be the intended ones) | 168 |
+| `harnesses/valid` (canonical form equals `*.expected`) | 23 |
+| `harnesses/invalid` (each rejected; reasons checked by hand to be the intended ones) | 191 |
 | `host-values.json`: filled harnesses and load errors (§2.1) | 52 |
 | `log.json`: log text, views, call ids | 1 text, 3 views, 3 ids |
 | `openai.json`: request, answers, `reasoning_replay` cases, default, invalid values, `params` | 24 |
 | `includes/`: a resolved file, a cycle, a missing file, a non-string `$include` | 3 |
-| `fixtures/*` replayed: `expected.log.jsonl` and `expected.requests.jsonl` byte for byte | 97 of 97 |
-| launch pair `v06-stop-context` + `v06-stop-title-run`, binding live, both fixtures' expected files | 1 (+ 7 launch tests) |
+| `fixtures/*` replayed: `expected.log.jsonl` and `expected.requests.jsonl` byte for byte | 108 of 108 |
+| launch pair `v06-stop-context` + `v06-stop-title-run`, binding live, both fixtures' expected files | 1 (+ 9 launch tests) |
 
 The differential checks (`examples/differential/run.sh`, needs `node` with `engines/ts` installed and `python3`)
 compare with the other engines on inputs the suite doesn't have: 300,000 doubles (ECMAScript and Python `repr`
