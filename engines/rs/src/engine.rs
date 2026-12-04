@@ -83,6 +83,15 @@ pub trait Host {
     fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
         calls.iter().enumerate().map(|(i, (id, input))| self.call(id, input).map(|a| (i, a))).collect()
     }
+    /// The host's count of a hook's request (§5.5), `{tokens}` or `{tokens, messages}`, for a hook whose `when` or
+    /// `cut` counts tokens; `input` is the hook input without `view`. `None` for a host that counts none.
+    fn tokens(&mut self, _input: &Value) -> Option<Value> {
+        None
+    }
+    /// The messages a launched run starts from (§13.1), or `None`; asked once, at the run's start.
+    fn history(&mut self) -> Option<Value> {
+        None
+    }
 }
 
 impl<H: Host + ?Sized> Host for &mut H {
@@ -119,6 +128,12 @@ impl<H: Host + ?Sized> Host for &mut H {
     fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
         (**self).call_parallel(calls)
     }
+    fn tokens(&mut self, input: &Value) -> Option<Value> {
+        (**self).tokens(input)
+    }
+    fn history(&mut self) -> Option<Value> {
+        (**self).history()
+    }
 }
 
 impl<H: Host + ?Sized> Host for Box<H> {
@@ -154,6 +169,12 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
         (**self).call_parallel(calls)
+    }
+    fn tokens(&mut self, input: &Value) -> Option<Value> {
+        (**self).tokens(input)
+    }
+    fn history(&mut self) -> Option<Value> {
+        (**self).history()
     }
 }
 
@@ -550,6 +571,9 @@ impl Engine<'_> {
             self.refresh(true)?;
         }
         self.start()?;
+        if !self.is_child() {
+            self.history()?;
+        }
         let mut pending = task;
         loop {
             let mut source = None;
@@ -590,6 +614,21 @@ impl Engine<'_> {
             self.cur_mut().turn = step;
             self.take_turn()?;
         }
+    }
+
+    /// A launched run's first messages, the caller's history its binding hands over (§13.1): logged once, after the
+    /// `system` entry, when there are any.
+    fn history(&mut self) -> Step<()> {
+        let Some(messages) = self.host.history().filter(|v| !v.is_null()) else { return Ok(()) };
+        let fine =
+            messages.as_array().is_some_and(|m| m.iter().all(crate::conditions::is_message)) && is_json(&messages);
+        if !fine {
+            return Err(Halt::Infra);
+        }
+        if !messages.as_array().is_some_and(Vec::is_empty) {
+            self.append("history", obj(vec![("messages", messages)]));
+        }
+        Ok(())
     }
 
     /// Run the `session_start` hooks and log the assembled system prompt (§9.1).
@@ -1192,6 +1231,11 @@ impl Engine<'_> {
             if hook.on != event || !hook.matches.matches(key.as_deref()) {
                 continue;
             }
+            // The hook's conditions (§5.5): first those that read only the log.
+            let logged: Vec<Value> = hook.when.iter().filter(|c| crate::conditions::stage(c) == 0).cloned().collect();
+            if !self.holds(&logged, &hook, event, current.as_ref(), call_id, reply.as_ref()) {
+                continue;
+            }
             // The strings of `with`, filled with the host's values now (§2.1).
             let with = if with_has_placeholders(Some(&hook.with)) {
                 let values = self.host.host_values().unwrap_or_default();
@@ -1271,6 +1315,33 @@ impl Engine<'_> {
                 let last = self.log.entries.iter().rev().find(|e| kind(e) == "assistant" && in_scope(e, &run.scope));
                 if let Some(usage) = last.and_then(|e| e.get("usage")) {
                     input.insert("usage", usage.clone());
+                }
+            }
+            // Then `messages` and the host's token count (§5.5), and the cut (§5.6).
+            if !hook.when.is_empty() || hook.cut.is_some() {
+                let context: Vec<Value> = input.get("context").and_then(Value::as_array).cloned().unwrap_or_default();
+                let conversation = context.len().saturating_sub(head) as u64;
+                let stage = |n: u8| hook.when.iter().filter(move |c| crate::conditions::stage(c) == n);
+                if !stage(1).all(|c| crate::conditions::in_range(conversation, c)) {
+                    continue;
+                }
+                let per_message = hook.cut.as_ref().is_some_and(|c| c.get("tokens").is_some());
+                let counted = if crate::conditions::needs_tokens(&hook.when, hook.cut.as_ref()) {
+                    let mut ask = input.clone();
+                    ask.remove("view");
+                    Some(count_tokens(self.host.tokens(&Value::Object(ask)), conversation, per_message)?)
+                } else {
+                    None
+                };
+                if !stage(2).all(|c| counted.as_ref().is_some_and(|(t, _)| crate::conditions::in_range(*t, c))) {
+                    continue;
+                }
+                if let Some((t, _)) = &counted {
+                    input.insert("tokens", Value::from(*t));
+                }
+                if let Some(cut) = &hook.cut {
+                    let sizes = counted.as_ref().and_then(|(_, m)| m.as_deref());
+                    input.insert("cut", crate::conditions::cut_point(cut, &context, head, sizes));
                 }
             }
             let input = Value::Object(input);
@@ -1368,6 +1439,61 @@ impl Engine<'_> {
         Ok(acting)
     }
 
+    /// Whether the conditions that read only the log hold (§5.5), in order.
+    fn holds(
+        &self,
+        when: &[Value],
+        hook: &Hook,
+        event: Event,
+        current: Option<&(String, Value)>,
+        call_id: Option<&str>,
+        reply: Option<&Value>,
+    ) -> bool {
+        use crate::conditions as cond;
+        if when.is_empty() {
+            return true;
+        }
+        let run = self.cur();
+        let resolve = |n: &str| run.harness.resolve_tool(n).unwrap_or_else(|| n.to_owned());
+        let calls = cond::finished_calls(&self.log.entries, &run.scope, &resolve);
+        let unrun = |tool: String, args: Value, malformed: bool| cond::Item {
+            tool,
+            args,
+            malformed,
+            step: 0,
+            seq: 0,
+            done: None,
+        };
+        let mut pending = Vec::new();
+        if event == Event::PostResponse {
+            for c in reply.and_then(|r| r.get("tool_calls")).and_then(Value::as_array).into_iter().flatten() {
+                let args = c.get("args").cloned().unwrap_or(Value::Null);
+                pending.push(unrun(resolve(c.get_str("tool").unwrap_or_default()), args, c.get("malformed").is_some()));
+            }
+        } else if matches!(event, Event::PreCheck | Event::PreTool) {
+            if let Some((tool, args)) = current {
+                // Whether the call as logged had a text that wasn't JSON (§14).
+                let malformed = self.log.entries.iter().filter(|e| kind(e) == "assistant").any(|e| {
+                    e.get("tool_calls")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .any(|c| c.get_str("call_id") == call_id && c.get("malformed").is_some())
+                });
+                pending.push(unrun(tool.clone(), args.clone(), malformed));
+            }
+        }
+        let current_step = matches!(event, Event::PreCheck | Event::PreTool | Event::PostTool).then_some(self.step);
+        when.iter().all(|c| {
+            if c.get("count").is_some() {
+                cond::in_range(cond::count(c, &self.log.entries, &run.scope, &hook.id, &calls), c)
+            } else {
+                let min = c.get("min").and_then(Value::as_f64).unwrap_or(1.0) as u64;
+                cond::streak(c, &self.log.entries, &run.scope, &hook.id, &calls, &pending, current_step) >= min
+            }
+        })
+    }
+
     /// One hook's decision (§5.4), or `None` if the hook failed. Only the host's end escapes as an error. `head` is
     /// how many of the context's first messages are context messages, and their groups.
     #[allow(clippy::too_many_arguments)]
@@ -1387,6 +1513,9 @@ impl Engine<'_> {
         let cap = |t: &str| excerpt(t, max);
         let cap_context = |t: &str| excerpt(t, max_context);
         if hook.run.starts_with("core_") {
+            if hook.run == "core_end" {
+                return Ok(Some(Decision::new(hook, "end", w.get_str("text").map(cap))));
+            }
             if hook.run == "core_context" {
                 // An unwrapped text or a context message is whole (§5.4).
                 let text = w.get_str("text").unwrap_or_default();
@@ -1577,6 +1706,27 @@ impl Engine<'_> {
 
 /// A `post_response` `modify` (§5.4): `calls`, a list of `{call_id, tool}` (optional `transient`) naming the reply's
 /// calls, none twice.
+/// The host's token count for a hook's request (§5.5): the total and, with a cut that counts tokens, one count for
+/// each message of the conversation.
+type Counted = (u64, Option<Vec<u64>>);
+fn count_tokens(answer: Option<Value>, conversation: u64, per_message: bool) -> Step<Counted> {
+    let count = |v: &Value| v.as_f64().filter(|n| *n >= 0.0 && n.fract() == 0.0).map(|n| n as u64);
+    let Some(Value::Object(a)) = answer else { return Err(Halt::Infra) };
+    if !a.keys().all(|k| k == "tokens" || k == "messages") {
+        return Err(Halt::Infra);
+    }
+    let Some(tokens) = a.get("tokens").and_then(count) else { return Err(Halt::Infra) };
+    let messages = match a.get("messages") {
+        None => None,
+        Some(Value::Array(list)) => Some(list.iter().map(count).collect::<Option<Vec<u64>>>().ok_or(Halt::Infra)?),
+        Some(_) => return Err(Halt::Infra),
+    };
+    if per_message && messages.as_ref().map(|m| m.len() as u64) != Some(conversation) {
+        return Err(Halt::Infra);
+    }
+    Ok((tokens, messages))
+}
+
 fn changed_calls(hook: &Hook, out: &Map, members: &str, ids: &[String]) -> Option<Decision> {
     let calls = out.get("calls")?.as_array()?;
     if members != "calls" {

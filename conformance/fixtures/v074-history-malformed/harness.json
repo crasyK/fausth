@@ -1,0 +1,5 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "extraction",
+ "prompt": "Extract."
+}

@@ -287,6 +287,9 @@ export function renderParts(
       // The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
       items.push({ role: "user", text: e.text as string }, ...userContexts);
       userContexts = [];
+    } else if (e.type === "history") {
+      // A launched run's first messages (§13.1), each a message of its own.
+      for (const m of e.messages as unknown as Message[]) items.push({ ...m, alone: true } as unknown as Item);
     } else if (e.type === "interrupt") {
       items.push({ role: "user", text: interruptWrapper(e.source as string, e.text as string) + joined(interruptContexts) });
       interruptContexts = [];

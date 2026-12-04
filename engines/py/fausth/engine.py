@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Protocol
 
+from . import conditions as cond
 from .harness import (SPAWN_INPUT, TEXTS, TURN, fill, fill_with, harness_errors, harness_hash, live_names, refresh_names,
                       resolve_tool, with_has_placeholders)
 from .log import TOP, Log, Scope, call_id, in_scope, view
@@ -46,6 +47,9 @@ class Host(Protocol):
     # the order they finished; asked at every top-level step boundary and before the next user message.
     # Optional: wait_detached() -> asked when the conversation has no user message left: wait for the detached runs
     # still running whose results go to the next turn, and return their results ([] when none runs).
+    # Optional: tokens(input) -> `{tokens}` or `{tokens, messages}`: the host's count of a hook's request (§5.5), for a
+    # hook whose `when` or `cut` counts tokens; `input` is the hook input without `view`.
+    # Optional: history() -> the messages a launched run starts from (§13.1), or None; asked once, at the run's start.
     # Optional: call_parallel(calls) -> run a reply's calls together (`tool_concurrency: parallel`, §8): `calls` are
     # `{id, input}`; the answers `{index, answer}` in the order they finished. A host without it calls them in turn.
 
@@ -186,6 +190,8 @@ class _Run:
             if self.parent is None:
                 self._refresh(True)
             self._start()
+            if self.parent is None:
+                self._history()
             pending = task
             while True:
                 source = None
@@ -232,6 +238,18 @@ class _Run:
             "\n\n" + hook_wrapper("session_start", d["hook"]["id"], d["decision"], d["text"])
             for d in contexts if "message" not in d)
         self.append("system", {"text": system})
+
+    def _history(self) -> None:
+        """A launched run's first messages, the caller's history its binding hands over (§13.1): logged once, after
+        the `system` entry, when there are any."""
+        f = getattr(self.host, "history", None)
+        messages = f() if f is not None else None
+        if messages is None:
+            return
+        if not (isinstance(messages, list) and _is_json(messages) and all(cond.is_message(m) for m in messages)):
+            raise InfraFailure("malformed history")
+        if messages:
+            self.append("history", {"messages": messages})
 
     def _boundary(self) -> None:
         """The top-level step boundary (§8 step 3.1): a replacement harness, then queued interrupts."""
@@ -575,6 +593,10 @@ class _Run:
         for hook, owner in self.hooks:
             if hook["on"] != event or not _matches(hook.get("match", "*"), key):
                 continue
+            # The hook's conditions (§5.5): first those that read only the log.
+            when = cond.conditions(hook.get("when"))
+            if when and not self._holds([c for c in when if cond.stage(c) == 0], hook, event, call, current, reply):
+                continue
             # The strings of `with`, filled with the host's values now (§2.1).
             w = hook.get("with", {})
             if with_has_placeholders(w):
@@ -620,6 +642,18 @@ class _Run:
                 if last is not None and "usage" in last:
                     inp["usage"] = last["usage"]
 
+            # Then `messages` and the host's token count (§5.5), and the cut (§5.6).
+            if when or "cut" in hook:
+                conversation = len(inp["context"]) - head if "context" in inp else 0
+                if not all(cond.in_range(conversation, c) for c in when if cond.stage(c) == 1):
+                    continue
+                counted = self._tokens(inp, conversation, "tokens" in hook.get("cut", {})) if cond.needs_tokens(hook) else None
+                if not all(cond.in_range(counted["tokens"], c) for c in when if cond.stage(c) == 2):
+                    continue
+                if counted is not None:
+                    inp["tokens"] = counted["tokens"]
+                if "cut" in hook:
+                    inp["cut"] = cond.cut(hook["cut"], inp["context"], head, counted.get("messages") if counted else None)
             ids = [c["call_id"] for c in members["reply"]["tool_calls"]] if event == "post_response" else None
             d = self._decide(hook, owner, event, inp, w, head, groups, current["tool"] if current else None, ids)
             where = {"call_id": call["call_id"]} if call else {}
@@ -649,6 +683,46 @@ class _Run:
                 break
         return acting
 
+    def _holds(self, when: list[dict[str, Any]], hook: dict[str, Any], event: str, call: dict[str, Any] | None,
+               current: dict[str, Any] | None, reply: dict[str, Any] | None) -> bool:
+        """Whether the conditions that read only the log hold (§5.5), in order."""
+        if not when:
+            return True
+        resolve = lambda n: resolve_tool(self.harness, n) or n  # noqa: E731
+        calls = cond.finished_calls(self.log.entries, self.scope, resolve)
+        pending: list[dict[str, Any]] = []
+        if event == "post_response" and reply is not None:
+            pending = [{"tool": resolve(c["tool"]), "args": c["args"], "malformed": "malformed" in c, "finished": False}
+                       for c in reply["tool_calls"]]
+        elif event in ("pre_check", "pre_tool") and current is not None and call is not None:
+            pending = [{"tool": current["tool"], "args": current["args"], "malformed": "malformed" in call,
+                        "finished": False}]
+        current_step = self.step if event in ("pre_check", "pre_tool", "post_tool") else None
+        for c in when:
+            if "count" in c:
+                n = cond.count(c, self.log.entries, self.scope, hook["id"], calls)
+                if not cond.in_range(n, c):
+                    return False
+            elif cond.streak(c, self.log.entries, self.scope, hook["id"], calls, pending, current_step) < c["min"]:
+                return False
+        return True
+
+    def _tokens(self, inp: dict[str, Any], conversation: int, per_message: bool) -> dict[str, Any]:
+        """The host's token count for a hook's request (§5.5): `{tokens}`, with a cut that counts tokens also
+        `messages`, one count for each message of the conversation."""
+        f = getattr(self.host, "tokens", None)
+        if f is None:
+            raise InfraFailure("the host counts no tokens")
+        answer = f({k: v for k, v in inp.items() if k != "view"})
+        if not (isinstance(answer, dict) and _is_count(answer.get("tokens")) and set(answer) <= {"tokens", "messages"}):
+            raise InfraFailure("malformed token count")
+        if "messages" in answer and not (isinstance(answer["messages"], list) and all(_is_count(n) for n in answer["messages"])):
+            raise InfraFailure("malformed token count")
+        if per_message and len(answer.get("messages", [])) != conversation or (per_message and "messages" not in answer):
+            raise InfraFailure("the token count has no count for each message")
+        return {"tokens": int(answer["tokens"]),
+                **({"messages": [int(n) for n in answer["messages"]]} if "messages" in answer else {})}
+
     def _decide(self, hook: dict[str, Any], owner: _Run, event: str, inp: dict[str, Any], w: dict[str, Any],
                 head: int, groups: list[str], tool: str | None, ids: list[str] | None = None) -> dict[str, Any] | None:
         """One hook's decision (§5.4), or None if the hook failed."""
@@ -659,6 +733,8 @@ class _Run:
             return excerpt(text, self.limits["max_context_text"])
 
         if hook["run"].startswith("core_"):
+            if hook["run"] == "core_end":
+                return {"hook": hook, "decision": "end", **({"text": cap(w["text"])} if "text" in w else {})}
             if hook["run"] == "core_context":
                 # An unwrapped text or a context message is whole (§5.4).
                 whole = w.get("wrap") is False or "message" in w

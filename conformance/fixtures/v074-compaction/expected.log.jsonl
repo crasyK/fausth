@@ -1,0 +1,10 @@
+{"depth":0,"harness_hash":"a8e59d87efc5d44069d8b4dcd5a547446932bf64780add8affda1073bf3193f7","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"decision":"add_context","event":"pre_request","hook":"small","seq":4,"text":"A short conversation.","type":"hook"}
+{"seq":5,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"k1","tool":"t"}],"type":"assistant","usage":{"prompt_tokens":10}}
+{"call_id":"k1","ok":true,"result":"a long result","seq":6,"tool":"t","type":"tool_result"}
+{"decision":"replace_context","event":"pre_request","hook":"compact","keep":2,"seq":7,"text":"Summary.","type":"hook","wrap":false}
+{"seq":8,"step":2,"text":"Done.","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"after","seq":9,"type":"hook"}
+{"reason":"stop","seq":10,"type":"run_end"}

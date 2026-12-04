@@ -1,0 +1,35 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "end-submit",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  },
+  "submit": {
+   "description": "Submit.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "submitted",
+   "on": "post_tool",
+   "match": "submit",
+   "run": "core_end",
+   "when": {
+    "streak": "calls",
+    "where": {
+     "tool": "submit",
+     "ok": true
+    },
+    "min": 1
+   }
+  }
+ ]
+}

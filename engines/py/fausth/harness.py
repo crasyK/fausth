@@ -17,10 +17,10 @@ from yaml.reader import Reader
 from yaml.resolver import BaseResolver
 from yaml.scanner import Scanner
 
-from .schema import compile_schema, structure_validator
+from .schema import compile_schema, js_regex, structure_validator
 from .values import canonical, hash, json_escaped, member_names, number
 
-SPEC = "harness/0.7.3"  # the only spec value this engine runs (spec, Versions)
+SPEC = "harness/0.7.4"  # the only spec value this engine runs (spec, Versions)
 
 # The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3).
 TEXTS = {
@@ -271,7 +271,7 @@ def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[st
     return out
 
 
-BUILT_INS = frozenset({"core_called_since", "core_last_result", "core_count", "core_deny", "core_context"})
+BUILT_INS = frozenset({"core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end"})
 # `core_called_since`'s `since` for "since the current turn began" (§6); `@` can't occur in a tool id (§3.1).
 TURN = "@turn"
 
@@ -451,6 +451,9 @@ def harness_errors(value: Any) -> list[str]:
     for hid in handlers:
         if hid in tools:
             errors.append(f"{hid}: declared as a tool and as a handler")
+        strip = handlers[hid].get("history", {}).get("strip")
+        if strip is not None and not _compiles(strip):
+            errors.append(f"handlers.{hid}.history.strip: not a valid regular expression")
     schemas = [(f"tools.{tid}.{k}", t.get(k)) for tid, t in tools.items() for k in ("input", "output")]
     schemas += [(f"handlers.{hid}.input", h.get("input")) for hid, h in handlers.items()]
     for where, schema in schemas:
@@ -477,6 +480,17 @@ def harness_errors(value: Any) -> list[str]:
             tool = hook.get("with", {}).get("tool")
             since = hook.get("with", {}).get("since")
             tool_refs += [*(tool if isinstance(tool, list) else [tool]), *([] if since == TURN else [since])]
+        # A hook's conditions (§5.5): tool ids as marks and in `where`, patterns that compile.
+        for c in hook.get("when", []) if isinstance(hook.get("when"), list) else [hook["when"]] if "when" in hook else []:
+            since = c.get("since", [])
+            tool_refs += [m for m in (since if isinstance(since, list) else [since]) if not m.startswith("@")]
+            where = c.get("where", {})
+            tool_refs += where["tool"] if isinstance(where.get("tool"), list) else [where["tool"]] if "tool" in where else []
+            if "matches" in where and not _compiles(where["matches"]):
+                errors.append(f"hook {hook_id}: when: {where['matches']!r} is not a valid regular expression")
+        # A handler whose launched run starts from the caller's history needs a hook input with `context` (§13.1).
+        if "history" in handlers.get(run, {}) and hook["on"] not in ("pre_request", "post_response", "post_tool", "stop"):
+            errors.append(f"hook {hook_id}: {run} takes the caller's history, which {hook['on']} has no context for")
         for tid in tool_refs:
             if isinstance(tid, str) and tid not in tools:
                 errors.append(f"hook {hook_id}: {tid} is not a declared tool")
@@ -514,6 +528,15 @@ def harness_errors(value: Any) -> list[str]:
             if placeholder not in TEXTS[name][0]:
                 errors.append(f"texts.{name}: {{{placeholder}}} is not one of its placeholders")
     return errors
+
+
+def _compiles(pattern: str) -> bool:
+    """An ECMA-262 pattern that compiles (§3.2, §5.5)."""
+    try:
+        js_regex(pattern)
+        return True
+    except Exception:  # noqa: BLE001 - re.error and the translator's own
+        return False
 
 
 INCLUDE = "$include"

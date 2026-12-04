@@ -1,0 +1,16 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "tokens-missing",
+ "prompt": "P.",
+ "hooks": [
+  {
+   "id": "big",
+   "on": "pre_request",
+   "run": "core_end",
+   "when": {
+    "count": "tokens",
+    "min": 1000
+   }
+  }
+ ]
+}

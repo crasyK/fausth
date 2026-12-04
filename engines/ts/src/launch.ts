@@ -6,8 +6,10 @@
 // caller's hooks and is not narrowed against the caller's harness (unlike `core_spawn`, §10). It is a top-level run
 // of its own: one user message, the task the binding makes from its input, and its log is not the caller's.
 import { InfraFailure, run, type Host } from "./engine.js";
+import { selectHistory, type HistorySelection } from "./conditions.js";
 import { fillHostValues, harnessErrors, type Harness } from "./harness.js";
 import type { Log } from "./log.js";
+import type { Message } from "./render.js";
 import type { Json } from "./values.js";
 
 export type Binding = (input: Json) => Promise<unknown>;
@@ -41,6 +43,8 @@ export interface LaunchOptions {
   onLog?: (log: Log) => void;
   /** The launching host's values (§2.1): the handed harness is filled with them first. */
   values?: Record<string, string>;
+  /** The bound handler's `history` (§13.1): the launched run starts from the hook input's `context`, selected. */
+  history?: HistorySelection;
 }
 
 /** A binding (input → answer, §3.3) that runs the harness it is handed on `host`, `task(input)` its only user
@@ -65,7 +69,12 @@ export function harnessBinding(host: Host, task: (input: Json) => unknown, optio
     }
     const text = task(input);
     if (typeof text !== "string") throw new InfraFailure("the binding's task is not a string");
-    const log = await run(handed as Harness, oneTask(host, text, options.values));
+    let messages: Message[] | undefined;
+    if (options.history) {
+      if (!isObject(input) || !Array.isArray(input.context)) throw new InfraFailure("the binding's input has no context for the history");
+      messages = selectHistory(input.context as unknown as Message[], options.history);
+    }
+    const log = await run(handed as Harness, oneTask(host, text, options.values, messages));
     options.onLog?.(log);
     const reason = log.entries.at(-1)!.reason;
     if (reason === "infra_failure" || reason === "host_end") throw new InfraFailure(`the launched run ended with ${reason}`);
@@ -80,7 +89,7 @@ function declared(harness: Harness): string[] {
 
 /** The launched run's host: the task is its only user message; everything else is the given host's (its values when
  * a hook fires, §2.1, else the launching host's values given at launch). */
-function oneTask(host: Host, task: string, values?: Record<string, string>): Host {
+function oneTask(host: Host, task: string, values?: Record<string, string>, history?: Message[]): Host {
   let pending = true;
   return {
     async user() {
@@ -93,6 +102,8 @@ function oneTask(host: Host, task: string, values?: Record<string, string>): Hos
     interrupts: (step) => host.interrupts(step),
     ...(host.harness && { harness: (step: number) => host.harness!(step) }),
     ...(host.reasons && { reasons: (tool: string, args: Json) => host.reasons!(tool, args) }),
+    ...(host.tokens && { tokens: (input: Json) => host.tokens!(input) }),
+    ...(history && { history: () => history }),
     ...(host.hostValues ? { hostValues: () => host.hostValues!() } : values && { hostValues: () => values }),
   };
 }

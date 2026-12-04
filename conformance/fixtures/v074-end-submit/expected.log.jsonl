@@ -1,0 +1,9 @@
+{"depth":0,"harness_hash":"fa06b5faf79757472e9573e153ffab312e7d913584730d7caeba0fe2f9728de8","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"s1","tool":"submit"}],"type":"assistant"}
+{"call_id":"s1","error":"tests fail","ok":false,"seq":5,"tool":"submit","type":"tool_result"}
+{"seq":6,"step":2,"text":"","tool_calls":[{"args":{},"call_id":"s2","tool":"submit"},{"args":{},"call_id":"s3","tool":"t"}],"type":"assistant"}
+{"call_id":"s2","ok":true,"result":"submitted","seq":7,"tool":"submit","type":"tool_result"}
+{"call_id":"s2","decision":"end","event":"post_tool","hook":"submitted","seq":8,"type":"hook"}
+{"reason":"harness_end","seq":9,"type":"run_end"}

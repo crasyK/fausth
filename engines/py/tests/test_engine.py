@@ -4,7 +4,7 @@ import pytest
 from fausth.engine import run
 
 HARNESS = {
-    "spec": "harness/0.7.3", "name": "n", "prompt": "p",
+    "spec": "harness/0.7.4", "name": "n", "prompt": "p",
     "tools": {"edit": {"description": "Edit.", "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}}},
     "texts": {"invalid_arguments": 'Validation failed for tool "{tool}":\n{reasons}'},
 }

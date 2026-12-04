@@ -1,0 +1,113 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "compaction",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "summarise": {
+   "input": {
+    "type": "object",
+    "required": [
+     "cut",
+     "tokens"
+    ],
+    "properties": {
+     "cut": {
+      "const": {
+       "index": 1,
+       "keep": 2,
+       "turn_start": 0
+      }
+     },
+     "tokens": {
+      "const": 120
+     }
+    }
+   }
+  },
+  "trim": {
+   "input": {
+    "type": "object",
+    "required": [
+     "cut"
+    ],
+    "not": {
+     "required": [
+      "tokens"
+     ]
+    },
+    "properties": {
+     "cut": {
+      "const": {
+       "index": 0,
+       "keep": 3
+      }
+     }
+    }
+   }
+  },
+  "note": {}
+ },
+ "hooks": [
+  {
+   "id": "late",
+   "on": "pre_request",
+   "run": "note",
+   "when": [
+    {
+     "count": "steps",
+     "min": 5
+    },
+    {
+     "count": "tokens",
+     "min": 0
+    }
+   ]
+  },
+  {
+   "id": "small",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "messages",
+    "max": 1
+   },
+   "with": {
+    "text": "A short conversation."
+   }
+  },
+  {
+   "id": "compact",
+   "on": "pre_request",
+   "run": "summarise",
+   "when": {
+    "count": "tokens",
+    "min": 100
+   },
+   "cut": {
+    "tokens": 50,
+    "at": "turn"
+   }
+  },
+  {
+   "id": "after",
+   "on": "post_response",
+   "run": "trim",
+   "when": {
+    "count": "messages",
+    "min": 3
+   },
+   "cut": {
+    "messages": 2,
+    "at": "user"
+   }
+  }
+ ]
+}

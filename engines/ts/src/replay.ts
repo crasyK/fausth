@@ -20,6 +20,10 @@ export interface FixtureFiles {
   detached?: string;
   /** `host_text.jsonl`: `{text}`, the host's part of each engine text that asks for one (§8.2, §14). */
   host_text?: string;
+  /** `tokens.jsonl`: `{tokens, messages?}`, the host's token counts in order (§5.5, §14). */
+  tokens?: string;
+  /** `history.json`: the messages a launched run starts from (§13.1, §14). */
+  history?: string;
 }
 
 type Line = { [member: string]: unknown };
@@ -40,6 +44,8 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
   const valueSteps = lines(files.host_values_steps);
   const detached = lines(files.detached);
   const hostTexts = lines(files.host_text);
+  const counts = lines(files.tokens);
+  const history = files.history === undefined ? null : (JSON.parse(files.history) as unknown);
   const requests: string[] = [];
   /** Answers recorded in tools.jsonl, taken in order. */
   const answer = (id: string) => {
@@ -97,6 +103,14 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
     },
     async waitDetached() {
       return detached.splice(0).map(({ step: _, ...result }) => result);
+    },
+    tokens() {
+      const line = counts.shift();
+      if (line === undefined) throw new InfraFailure("tokens.jsonl has no more counts");
+      return line;
+    },
+    history() {
+      return history;
     },
     hostText() {
       // The next line's text; none when the file has no more lines (the engine writes "").

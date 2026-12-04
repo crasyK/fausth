@@ -1,0 +1,13 @@
+{"depth":0,"harness_hash":"1dd45a87f2d199808f0d32ecf9df62adbf33fdcdd8dfc6407acb7ebbf1082b79","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"c":"a"},"call_id":"e1","tool":"sh"}],"type":"assistant"}
+{"call_id":"e1","ok":true,"result":"timed out after 5 s","seq":5,"tool":"sh","type":"tool_result"}
+{"seq":6,"step":2,"text":"","tool_calls":[{"args":{"c":"b"},"call_id":"e2","tool":"sh"}],"type":"assistant"}
+{"call_id":"e2","ok":true,"result":{"exit":124,"out":"x"},"seq":7,"tool":"sh","type":"tool_result"}
+{"call_id":"e2","decision":"add_context","event":"post_tool","hook":"exit-124","seq":8,"text":"The command was killed.","type":"hook"}
+{"seq":9,"step":3,"text":"","tool_calls":[{"args":{"c":"c"},"call_id":"e3","tool":"sh"},{"args":{"c":"d"},"call_id":"e4","tool":"sh"},{"args":{"c":"e"},"call_id":"e5","tool":"sh"}],"type":"assistant"}
+{"call_id":"e3","ok":true,"result":"timed out after 5 s","seq":10,"tool":"sh","type":"tool_result"}
+{"call_id":"e4","ok":true,"result":"timed out after 9 s\n","seq":11,"tool":"sh","type":"tool_result"}
+{"call_id":"e4","decision":"end","event":"post_tool","hook":"timeouts","seq":12,"text":"two timeouts in a row","type":"hook"}
+{"reason":"harness_end","seq":13,"type":"run_end"}

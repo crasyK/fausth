@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"20b5cbfefa106b806a355668ec1bf6eab7bfd8eec8af0fc2c01287e3b6e4ffd3","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"42088954a5cdc9c7cbd24d37d216f7726edd23f83b09a7da14c87d8297cc0123","seq":1,"type":"run_start"}
 {"seq":2,"text":"Task: \"fix \\\"quotes\\\"\\nand lines\"","type":"system"}
 {"decision":"add_context","event":"user_prompt","hook":"quoted","seq":3,"text":"Quoted: \"fix \\\"quotes\\\"\\nand lines\"","type":"hook","wrap":false}
 {"seq":4,"text":"Go.","type":"user"}

@@ -3,9 +3,10 @@ import {
   SPAWN_INPUT, TEXTS, TURN, fill, fillWith, harnessErrors, harnessHash, liveNames, refreshNames, resolveTool,
   withHasPlaceholders, type Event, type Harness, type Hook, type RequestParams, type TextName,
 } from "./harness.js";
+import * as cond from "./conditions.js";
 import { Log, TOP, callId, inScope, view, type Scope, type ViewEntry } from "./log.js";
 import {
-  argsText, hookWrapper, render, renderParts, valuesOf, type ListItem, type LoggedCall, type Request,
+  argsText, hookWrapper, render, renderParts, valuesOf, type ListItem, type LoggedCall, type Message, type Request,
 } from "./render.js";
 import { argumentReasons, compileSchema, requiredReasons, type Check } from "./schema.js";
 import { argumentText, canonical, excerpt, pythonDumpsText, sortedAsciiText, type Json } from "./values.js";
@@ -61,6 +62,11 @@ export interface Host {
   /** Optional: run a reply's calls together (`tool_concurrency: parallel`, §8): the answers with the index of their
    * call, in the order they finished. A host without it calls them one after another. */
   callParallel?(calls: { id: string; input: Json }[]): Promise<{ index: number; answer: unknown }[]>;
+  /** Optional: the host's count of a hook's request (§5.5), `{tokens}` or `{tokens, messages}`, for a hook whose `when`
+   * or `cut` counts tokens; `input` is the hook input without `view`. */
+  tokens?(input: Json): unknown;
+  /** Optional: the messages a launched run starts from (§13.1), or null; asked once, at the run's start. */
+  history?(): unknown;
 }
 
 export class InfraFailure extends Error {}
@@ -246,6 +252,7 @@ class Run {
     try {
       if (!this.parent) this.refresh(true);
       await this.start();
+      if (!this.parent) this.history();
       let pending = task;
       for (;;) {
         let text: unknown;
@@ -282,6 +289,15 @@ class Run {
     }
     this.append("run_end", { reason });
     return reason;
+  }
+
+  /** A launched run's first messages, the caller's history its binding hands over (§13.1): logged once, after the
+   * `system` entry, when there are any. */
+  private history(): void {
+    const messages = this.host.history?.();
+    if (messages === undefined || messages === null) return;
+    if (!Array.isArray(messages) || !isJson(messages) || !messages.every(cond.isMessage)) throw new InfraFailure("malformed history");
+    if (messages.length > 0) this.append("history", { messages: messages as Json });
   }
 
   /** Run the `session_start` hooks and log the assembled system prompt (§9.1). */
@@ -610,6 +626,9 @@ class Run {
     const key = tool ?? call?.tool ?? members.interrupt?.source;
     for (const { hook, owner } of this.hooks) {
       if (hook.on !== event || !matches(hook.match, key)) continue;
+      // The hook's conditions (§5.5): first those that read only the log.
+      const when = cond.conditions(hook.when);
+      if (when.length > 0 && !this.holds(when.filter((c) => cond.stage(c) === 0), hook, event, call, current, reply)) continue;
       // The strings of `with`, filled with the host's values now (§2.1).
       let w = hook.with ?? {};
       if (withHasPlaceholders(hook.with)) {
@@ -651,6 +670,15 @@ class Run {
         if (usage !== undefined) input.usage = usage;
       }
 
+      // Then `messages` and the host's token count (§5.5), and the cut (§5.6).
+      if (when.length > 0 || hook.cut !== undefined) {
+        const conversation = input.context !== undefined ? (input.context as Json[]).length - head : 0;
+        if (!when.filter((c) => cond.stage(c) === 1).every((c) => cond.inRange(conversation, c as cond.CountCondition))) continue;
+        const counted = cond.needsTokens(hook) ? this.countTokens(input, conversation, hook.cut?.tokens !== undefined) : undefined;
+        if (!when.filter((c) => cond.stage(c) === 2).every((c) => cond.inRange(counted!.tokens, c as cond.CountCondition))) continue;
+        if (counted !== undefined) input.tokens = counted.tokens;
+        if (hook.cut !== undefined) input.cut = cond.cutPoint(hook.cut, input.context as unknown as Message[], head, counted?.messages);
+      }
       const ids = event === "post_response" ? members.reply!.tool_calls.map((c) => c.call_id) : undefined;
       const d = await this.decide(hook, owner, event, input, w, head, groups, current?.tool, ids);
       const where: { [k: string]: Json } = call ? { call_id: call.call_id } : {};
@@ -677,6 +705,45 @@ class Run {
     return acting;
   }
 
+  /** Whether the conditions that read only the log hold (§5.5), in order. */
+  private holds(when: cond.Condition[], hook: Hook, event: Event, call: LoggedCall | undefined, current: Members["call"], reply: Reply | undefined): boolean {
+    if (when.length === 0) return true;
+    const resolve = (n: string) => resolveTool(this.harness, n) ?? n;
+    const calls = cond.finishedCalls(this.log.entries, this.scope, resolve);
+    let pending: cond.Item[] = [];
+    if (event === "post_response" && reply) {
+      pending = reply.tool_calls.map((c) => ({ tool: resolve(c.tool), args: c.args, malformed: c.malformed !== undefined, finished: false }));
+    } else if ((event === "pre_check" || event === "pre_tool") && current && call) {
+      pending = [{ tool: current.tool, args: current.args, malformed: call.malformed !== undefined, finished: false }];
+    }
+    const currentStep = event === "pre_check" || event === "pre_tool" || event === "post_tool" ? this.step : undefined;
+    for (const c of when) {
+      if ("count" in c) {
+        if (!cond.inRange(cond.count(c, this.log.entries, this.scope, hook.id, calls), c)) return false;
+      } else if (cond.streak(c, this.log.entries, this.scope, hook.id, calls, pending, currentStep) < c.min) return false;
+    }
+    return true;
+  }
+
+  /** The host's token count for a hook's request (§5.5): `{tokens}`, with a cut that counts tokens also `messages`, one
+   * count for each message of the conversation. */
+  private countTokens(input: { [k: string]: Json }, conversation: number, perMessage: boolean): { tokens: number; messages?: number[] } {
+    if (!this.host.tokens) throw new InfraFailure("the host counts no tokens");
+    const { view: _, ...rest } = input;
+    const answer = this.host.tokens(rest);
+    const isCount = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0;
+    if (!isObject(answer) || !isCount(answer.tokens) || !Object.keys(answer).every((k) => k === "tokens" || k === "messages")) {
+      throw new InfraFailure("malformed token count");
+    }
+    if (answer.messages !== undefined && !(Array.isArray(answer.messages) && answer.messages.every(isCount))) {
+      throw new InfraFailure("malformed token count");
+    }
+    if (perMessage && (answer.messages === undefined || (answer.messages as number[]).length !== conversation)) {
+      throw new InfraFailure("the token count has no count for each message");
+    }
+    return { tokens: answer.tokens as number, ...(answer.messages !== undefined && { messages: answer.messages as number[] }) };
+  }
+
   /** One hook's decision (§5.4), or null if the hook failed. */
   private async decide(
     hook: Hook, owner: Run, event: Event, input: { [k: string]: Json }, w: { [k: string]: Json }, head: number,
@@ -686,6 +753,7 @@ class Run {
     const capContext = (text: string) => excerpt(text, this.limits.max_context_text);
     const context = () => (input.context as Json[]).length;
     if (hook.run.startsWith("core_")) {
+      if (hook.run === "core_end") return { hook, decision: "end", ...(w.text !== undefined && { text: cap(w.text as string) }) };
       if (hook.run === "core_context") {
         // An unwrapped text or a context message is whole (§5.4).
         const whole = w.wrap === false || w.message !== undefined;

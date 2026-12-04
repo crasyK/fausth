@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"e49635d4adf9a8b14eeec83fb8d683cfafc857cfdafdeb10fc4331c4d1fc2cce","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"61f65d06782bef12021574492f9892563eee2e05bafcfa2fd3a599d6e4c1961e","seq":1,"type":"run_start"}
 {"seq":2,"text":"Work.","type":"system"}
 {"seq":3,"text":"Read a.","type":"user"}
 {"finish":"tool_calls","seq":4,"step":1,"text":"Reading.","tool_calls":[{"args":{"path":"a"},"call_id":"call_1","tool":"raed"},{"args":{},"call_id":"call_2","tool":"ls"},{"args":{},"call_id":"call_3","tool":"ls"}],"type":"assistant","usage":{"completion_tokens":5,"prompt_tokens":10}}

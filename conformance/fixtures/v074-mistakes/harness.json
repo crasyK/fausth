@@ -1,0 +1,47 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "mistakes",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "mistakes",
+   "on": "pre_request",
+   "run": "core_end",
+   "when": {
+    "streak": "steps",
+    "where": {
+     "ok": false
+    },
+    "min": 3
+   },
+   "with": {
+    "text": "three failed steps in a row"
+   }
+  },
+  {
+   "id": "broken",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "streak": "steps",
+    "where": {
+     "malformed": true
+    },
+    "since": "@fired",
+    "min": 2
+   },
+   "with": {
+    "wrap": false,
+    "text": "Stop sending broken arguments."
+   }
+  }
+ ]
+}

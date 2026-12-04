@@ -1,0 +1,9 @@
+spec: harness/0.7.4
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+handlers:
+  h: {}
+hooks:
+  - { id: x, on: pre_request, run: core_end, with: { text: bye, tool: t } }

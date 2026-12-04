@@ -1,0 +1,7 @@
+spec: harness/0.7.4
+name: base
+prompt: p
+handlers:
+  extract: { history: { last: 4 } }
+hooks:
+  - { id: x, on: user_prompt, run: extract }

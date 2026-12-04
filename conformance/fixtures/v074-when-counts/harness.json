@@ -1,0 +1,111 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "when-counts",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  },
+  "todo": {
+   "description": "Todo.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "note": {}
+ },
+ "hooks": [
+  {
+   "id": "limit",
+   "on": "pre_request",
+   "run": "core_end",
+   "when": {
+    "count": "replies",
+    "min": 6
+   },
+   "with": {
+    "text": "six replies"
+   }
+  },
+  {
+   "id": "every-2",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "steps",
+    "since": "@fired",
+    "min": 2
+   },
+   "with": {
+    "wrap": false,
+    "text": "Two more steps."
+   }
+  },
+  {
+   "id": "todo-reminder",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": [
+    {
+     "count": "calls",
+     "since": "@reply",
+     "min": 1
+    },
+    {
+     "count": "steps",
+     "since": [
+      "todo",
+      "@fired"
+     ],
+     "min": 3
+    }
+   ],
+   "with": {
+    "text": "Update the todo list."
+   }
+  },
+  {
+   "id": "first-stop",
+   "on": "stop",
+   "run": "core_context",
+   "when": {
+    "count": "fired",
+    "since": "@turn",
+    "max": 0
+   },
+   "with": {
+    "text": "First stop of this turn."
+   }
+  },
+  {
+   "id": "failures",
+   "on": "post_tool",
+   "run": "note",
+   "when": {
+    "count": "failed_calls",
+    "since": "@turn",
+    "min": 2
+   }
+  },
+  {
+   "id": "never",
+   "on": "pre_request",
+   "run": "note",
+   "when": [
+    {
+     "count": "steps",
+     "min": 1
+    },
+    {
+     "count": "steps",
+     "max": 0
+    }
+   ]
+  }
+ ]
+}

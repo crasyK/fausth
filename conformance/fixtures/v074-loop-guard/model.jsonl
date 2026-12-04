@@ -1,0 +1,5 @@
+{"tool_calls": [{"tool": "t", "args": {"a": 1, "b": [1, 2]}, "call_id": "l1"}]}
+{"tool_calls": [{"tool": "t", "args": {"b": [1, 2], "a": 1}, "call_id": "l2"}]}
+{"tool_calls": [{"tool": "t", "args": {"a": 1, "b": [1, 2]}, "call_id": "l3"}]}
+{"tool_calls": [{"tool": "t", "args": {"a": 1, "b": [1, 2]}, "call_id": "l4"}, {"tool": "t", "args": {"a": 1, "b": [1, 2]}, "call_id": "l5"}]}
+{"text": "never asked"}

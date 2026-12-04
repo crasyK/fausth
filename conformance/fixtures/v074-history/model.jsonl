@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "save", "args": {"m": "x"}, "call_id": "h9"}]}
+{"text": "Saved."}

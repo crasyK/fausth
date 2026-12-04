@@ -1,0 +1,1069 @@
+{
+ "description": "§13.1 vectors: a launched run's history, the caller's context selected by a handler's `history` (last, reasoning, strip, open_result, ack, in that order).",
+ "cases": [
+  {
+   "name": "all",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ],
+   "history": {},
+   "expected": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "last counts a run of tool messages as one",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ],
+   "history": {
+    "last": 4
+   },
+   "expected": [
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "last beyond the start",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ],
+   "history": {
+    "last": 100
+   },
+   "expected": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "without reasoning",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    }
+   ],
+   "history": {
+    "reasoning": false
+   },
+   "expected": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    }
+   ]
+  },
+  {
+   "name": "strip: parts, texts, a message left empty",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ],
+   "history": {
+    "strip": "<system-reminder>[\\s\\S]*?</system-reminder>"
+   },
+   "expected": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "Task.",
+     "parts": [
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "assistant",
+     "text": "Done.",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "open calls closed, then the ack",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    }
+   ],
+   "history": {
+    "open_result": "Running in the background.",
+    "ack": "Acknowledged."
+   },
+   "expected": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "Running in the background."
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "Running in the background."
+    },
+    {
+     "role": "assistant",
+     "text": "Acknowledged.",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "the ack after a user message",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    }
+   ],
+   "history": {
+    "ack": "Acknowledged."
+   },
+   "expected": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Acknowledged.",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "no ack after the model's text",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "user",
+     "text": " <system-reminder>only a reminder</system-reminder>\n"
+    },
+    {
+     "role": "assistant",
+     "text": "Done. <system-reminder>x</system-reminder>",
+     "tool_calls": []
+    }
+   ],
+   "history": {
+    "strip": "<system-reminder>[\\s\\S]*?</system-reminder>",
+    "ack": "Acknowledged."
+   },
+   "expected": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "Task.",
+     "parts": [
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "three"
+    },
+    {
+     "role": "assistant",
+     "text": "Done.",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "Qwen Code: the newest, no reasoning, reminders out, closed",
+   "context": [
+    {
+     "role": "developer",
+     "text": "ctx"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>date</system-reminder>\n\nTask.",
+     "parts": [
+      "<system-reminder>date</system-reminder>",
+      "Task."
+     ]
+    },
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning": "think"
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ],
+     "reasoning_opaque": {
+      "provider": "x",
+      "data": 1
+     }
+    }
+   ],
+   "history": {
+    "last": 3,
+    "reasoning": false,
+    "strip": "<system-reminder>[\\s\\S]*?</system-reminder>",
+    "open_result": "Background extraction started.",
+    "ack": "Acknowledged."
+   },
+   "expected": [
+    {
+     "role": "assistant",
+     "text": "Reading.",
+     "tool_calls": [
+      {
+       "call_id": "c1",
+       "tool": "t",
+       "args": {}
+      },
+      {
+       "call_id": "c2",
+       "tool": "t",
+       "args": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "call_id": "c1",
+     "tool": "t",
+     "text": "one"
+    },
+    {
+     "role": "tool",
+     "call_id": "c2",
+     "tool": "t",
+     "text": "two"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": [
+      {
+       "call_id": "c3",
+       "tool": "t",
+       "args": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "call_id": "c3",
+     "tool": "t",
+     "text": "Background extraction started."
+    },
+    {
+     "role": "assistant",
+     "text": "Acknowledged.",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "an empty selection stays empty",
+   "context": [
+    {
+     "role": "user",
+     "text": "<system-reminder>x</system-reminder>"
+    }
+   ],
+   "history": {
+    "strip": "<system-reminder>[\\s\\S]*?</system-reminder>",
+    "ack": "Acknowledged."
+   },
+   "expected": []
+  },
+  {
+   "name": "trim is ECMAScript's white space only",
+   "context": [
+    {
+     "role": "user",
+     "text": " a "
+    }
+   ],
+   "history": {
+    "strip": "x"
+   },
+   "expected": [
+    {
+     "role": "user",
+     "text": "a"
+    }
+   ]
+  }
+ ]
+}

@@ -1,5 +1,5 @@
 # an alias inside its own anchor
-spec: harness/0.7.3
+spec: harness/0.7.4
 name: base
 prompt: p
 handlers: { h: {} }

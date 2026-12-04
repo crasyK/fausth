@@ -654,6 +654,14 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                 st.items.push(Item::Message(Message::User { text: s(e, "text") }, Flags::default()));
                 st.items.append(&mut user_contexts);
             }
+            "history" => {
+                // A launched run's first messages (§13.1), each a message of its own.
+                for m in e.get("messages").and_then(Value::as_array).into_iter().flatten() {
+                    if let Some(message) = Message::from_value(m) {
+                        st.items.push(Item::Message(message, Flags { mark: Mark::Alone, ..Flags::default() }));
+                    }
+                }
+            }
             "interrupt" => {
                 let text =
                     format!("{}{}", interrupt_wrapper(&s(e, "source"), &s(e, "text")), joined(&interrupt_contexts));

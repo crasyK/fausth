@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"f063b25a91ce1e77b7f0ae24621f1b9f48bb4672d2f4133aefbdcf80e3f07455","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"5790ca7d0c3d1f2b3e00108f5423c1899a9ba138dfa97fbcb7625c5f550b4040","seq":1,"type":"run_start"}
 {"seq":2,"text":"You are playing chess. Find the best move for the side to move and play it.\n","type":"system"}
 {"seq":3,"text":"Play one move for White.","type":"user"}
 {"reasoning":"Look at the board first.","seq":4,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"c4-0","tool":"board_observe"}],"type":"assistant"}

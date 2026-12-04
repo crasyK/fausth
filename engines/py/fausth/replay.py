@@ -31,6 +31,9 @@ def replay(directory: str | Path) -> tuple[str, str]:
     value_steps = _lines(d / "host_values.jsonl")  # `{step, values}`: values that hold from that step on
     detached = _lines(d / "detached.jsonl")  # `{step, id, text}`: results of detached runs (§13.2)
     host_texts = _lines(d / "host_text.jsonl")  # `{text}`: the host's part of each engine text that asks (§8.2)
+    counts = _lines(d / "tokens.jsonl")  # `{tokens, messages?}`: the host's token counts, in order (§5.5)
+    history_file = d / "history.json"  # the messages a launched run starts from (§13.1)
+    history = parse_json(history_file.read_text("utf-8")) if history_file.exists() else None
 
     def answer(id: str) -> Any:
         line = tools.pop(0) if tools else None
@@ -93,6 +96,14 @@ def replay(directory: str | Path) -> tuple[str, str]:
             if not isinstance(line.get("text"), str):
                 raise InfraFailure("a host_text.jsonl line has no text")
             return line["text"]
+
+        def tokens(self, input: Any) -> Any:
+            if not counts:
+                raise InfraFailure("tokens.jsonl has no more counts")
+            return counts.pop(0)
+
+        def history(self) -> Any:
+            return history
 
         def interrupts(self, step: int) -> list[dict[str, str]]:
             due = [line for line in pending if line["step"] <= step]

@@ -26,7 +26,7 @@ export function readHarnessFile(path: string, seen: string[] = []): Json {
   return walk(readHarness(readFileSync(full, "utf8")));
 }
 
-const NAMES = ["model", "tools", "user", "interrupts", "reloads"] as const;
+const NAMES = ["model", "tools", "user", "interrupts", "reloads", "tokens"] as const;
 
 export function readFixture(dir: string): FixtureFiles {
   const files: FixtureFiles = { harness: readFileSync(join(dir, "harness.json"), "utf8") };
@@ -36,6 +36,8 @@ export function readFixture(dir: string): FixtureFiles {
   }
   const values = join(dir, "host_values.json");
   if (existsSync(values)) files.host_values = readFileSync(values, "utf8");
+  const history = join(dir, "history.json");
+  if (existsSync(history)) files.history = readFileSync(history, "utf8");
   for (const [name, file] of [["host_values_steps", "host_values.jsonl"], ["detached", "detached.jsonl"], ["host_text", "host_text.jsonl"]] as const) {
     const path = join(dir, file);
     if (existsSync(path)) files[name] = readFileSync(path, "utf8");

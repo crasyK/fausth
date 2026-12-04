@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"f8b6015a02366fd19adc9b29a8d3e52a950945ff0b70af33323b3d21830c63e2","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"2a525de7528145ba8b8ec94fb0e763231ae16457997e78ab9737d5df2d60c400","seq":1,"type":"run_start"}
 {"seq":2,"text":"Work.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"failure":"the stream broke off","seq":4,"step":1,"text":"Partial","tool_calls":[],"type":"assistant"}

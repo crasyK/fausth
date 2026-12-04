@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"2db8f1b54a5233dc397cceefede5493637e8cbf6ee79511a6f3c67a8b125abd9","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"bf21bfc6fd41f9483c41a525d183d92d5750757d8adaa82335e728f952fce241","seq":1,"type":"run_start"}
 {"seq":2,"text":"Work.","type":"system"}
 {"seq":3,"text":"Work.","type":"user"}
 {"decision":"failed","event":"pre_request","hook":"bad","seq":4,"type":"hook"}

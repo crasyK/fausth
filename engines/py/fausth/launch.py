@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from .conditions import select_history
 from .engine import Host, InfraFailure, run
 from .harness import fill_host_values, harness_errors
 from .log import Log
@@ -32,7 +33,8 @@ def final_text(log: Log) -> str:
 
 def harness_binding(host: Host, task: Callable[[Any], Any], *, harness: Callable[[Any], Any] = handed_harness,
                     answer: Callable[[Log], Any] | None = None, binds: Callable[[str], bool] | None = None,
-                    on_log: Callable[[Log], None] | None = None, values: dict[str, str] | None = None) -> Binding:
+                    on_log: Callable[[Log], None] | None = None, values: dict[str, str] | None = None,
+                    history: dict[str, Any] | None = None) -> Binding:
     """A binding (input → answer, §3.3) that runs the harness it is handed on `host`, `task(input)` its only user
     message.
 
@@ -44,7 +46,8 @@ def harness_binding(host: Host, task: Callable[[Any], Any], *, harness: Callable
     string is an infrastructure failure. `answer(log)` makes the answer from the log of a run that ended with
     `stop`, `limit` or `harness_end`; by default `{ok: true, result: <its final text>}`. `on_log(log)` receives every launched
     run's log, however it ended, for the host to keep. A run that ends with `infra_failure` or `host_end` leaves the
-    binding without an answer: InfraFailure, the caller's infrastructure failure (§3.3).
+    binding without an answer: InfraFailure, the caller's infrastructure failure (§3.3). `history`, the bound handler's
+    `history` declaration, starts the launched run from the hook input's `context`, selected as §13.1 says.
     """
     def call(input: Any) -> dict[str, Any]:
         handed = harness(input)
@@ -58,7 +61,12 @@ def harness_binding(host: Host, task: Callable[[Any], Any], *, harness: Callable
         text = task(input)
         if not isinstance(text, str):
             raise InfraFailure("the binding's task is not a string")
-        log = run(handed, _OneTask(host, text, values))
+        messages = None
+        if history is not None:
+            if not (isinstance(input, dict) and isinstance(input.get("context"), list)):
+                raise InfraFailure("the binding's input has no context for the history")
+            messages = select_history(input["context"], history)
+        log = run(handed, _OneTask(host, text, values, messages))
         if on_log is not None:
             on_log(log)
         reason = log.entries[-1]["reason"]
@@ -77,13 +85,17 @@ class _OneTask:
     """The launched run's host: the task is its only user message; everything else is the given host's (its values
     when a hook fires, §2.1, else the launching host's values given at launch)."""
 
-    def __init__(self, host: Host, task: str, values: dict[str, str] | None = None) -> None:
-        self._host, self._task = host, [task]
+    def __init__(self, host: Host, task: str, values: dict[str, str] | None = None,
+                 history: list[dict[str, Any]] | None = None) -> None:
+        self._host, self._task, self._history = host, [task], history
         if not hasattr(host, "host_values") and values is not None:
             self.host_values = lambda: values
 
     def user(self) -> str | None:
         return self._task.pop() if self._task else None
+
+    def history(self) -> list[dict[str, Any]] | None:
+        return self._history
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._host, name)  # model, call, interrupts, and the optional harness and reasons

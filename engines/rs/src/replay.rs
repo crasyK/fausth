@@ -23,6 +23,10 @@ pub struct FixtureFiles {
     pub detached: Option<String>,
     /// `host_text.jsonl`: `{text}`, the host's part of each engine text that asks for one (§8.2, §14).
     pub host_text: Option<String>,
+    /// `tokens.jsonl`: `{tokens, messages?}`, the host's token counts in order (§5.5, §14).
+    pub tokens: Option<String>,
+    /// `history.json`: the messages a launched run starts from (§13.1, §14).
+    pub history: Option<String>,
 }
 
 /// A recorded line: its value, or why it isn't JSON with a canonical form (a lone surrogate, §1), which the run meets
@@ -56,6 +60,8 @@ pub struct ReplayHost {
     value_steps: Vec<Value>,
     detached: Vec<Value>,
     host_texts: VecDeque<Value>,
+    counts: VecDeque<Value>,
+    history: Option<Value>,
     /// Every rendered request, one canonical line each.
     pub requests: String,
 }
@@ -80,6 +86,11 @@ impl ReplayHost {
             value_steps: values(files.host_values_steps.as_deref())?.into(),
             detached: values(files.detached.as_deref())?.into(),
             host_texts: values(files.host_text.as_deref())?,
+            counts: values(files.tokens.as_deref())?,
+            history: match files.history.as_deref() {
+                None => None,
+                Some(text) => Some(parse_json(text).map_err(|e| format!("history.json is not JSON: {e}"))?),
+            },
             requests: String::new(),
         })
     }
@@ -179,6 +190,15 @@ impl Host for ReplayHost {
         })
     }
 
+    fn tokens(&mut self, _input: &Value) -> Option<Value> {
+        // The next count; none left is an infrastructure failure (the engine gets no count).
+        self.counts.pop_front()
+    }
+
+    fn history(&mut self) -> Option<Value> {
+        self.history.clone()
+    }
+
     fn interrupts(&mut self, step: u64) -> Vec<Value> {
         let (due, rest): (Vec<Value>, Vec<Value>) = std::mem::take(&mut self.pending)
             .into_iter()
@@ -253,6 +273,8 @@ pub fn read_fixture(dir: &Path) -> Result<FixtureFiles, String> {
         host_values_steps: read("host_values.jsonl"),
         detached: read("detached.jsonl"),
         host_text: read("host_text.jsonl"),
+        tokens: read("tokens.jsonl"),
+        history: read("history.json"),
     })
 }
 

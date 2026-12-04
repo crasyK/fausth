@@ -1,10 +1,11 @@
-//! Rust engine for the Fausth harness spec v0.7 (`docs/spec-v0.7.md`); it runs only `harness/0.7.3` files.
+//! Rust engine for the Fausth harness spec v0.7 (`docs/spec-v0.7.md`); it runs only `harness/0.7.4` files.
 //!
 //! The twin of `engines/ts` and `engines/py`: for every conformance fixture the three produce byte-identical logs
 //! and requests. A host implements [`Host`] and calls [`run`] with a checked [`Harness`]; [`replay`] answers a run
 //! from a fixture's files; [`launch`] binds a tool or handler to another run (§13.1); [`openai`] maps the neutral
 //! request to Chat Completions and back.
 
+pub mod conditions;
 pub mod engine;
 pub mod harness;
 pub mod launch;

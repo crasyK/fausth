@@ -1,0 +1,40 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "extraction",
+ "prompt": "Extract memories.",
+ "tools": {
+  "save": {
+   "description": "Save.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "no-calls-yet",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "calls",
+    "min": 1
+   },
+   "with": {
+    "text": "A call of this run has finished (the history's calls are not this run's)."
+   }
+  },
+  {
+   "id": "seen",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "messages",
+    "min": 6
+   },
+   "with": {
+    "wrap": false,
+    "text": "The history counts as messages."
+   }
+  }
+ ]
+}

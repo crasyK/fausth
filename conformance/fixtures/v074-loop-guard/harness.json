@@ -1,0 +1,71 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "loop-guard",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "nudge",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "streak": "calls",
+    "same": "call",
+    "since": "@fired",
+    "min": 2
+   },
+   "with": {
+    "wrap": false,
+    "text": "You repeated a call."
+   }
+  },
+  {
+   "id": "same-result",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "streak": "calls",
+    "same": "result",
+    "since": "@fired",
+    "min": 2
+   },
+   "with": {
+    "text": "Same call, same result."
+   }
+  },
+  {
+   "id": "refuse",
+   "on": "pre_tool",
+   "match": "t",
+   "run": "core_deny",
+   "when": {
+    "streak": "calls",
+    "same": "call",
+    "min": 3
+   },
+   "with": {
+    "text": "third identical call refused"
+   }
+  },
+  {
+   "id": "guard",
+   "on": "post_response",
+   "run": "core_end",
+   "when": {
+    "streak": "calls",
+    "same": "call",
+    "min": 5
+   },
+   "with": {
+    "text": "five identical calls in a row"
+   }
+  }
+ ]
+}

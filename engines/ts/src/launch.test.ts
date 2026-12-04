@@ -82,9 +82,9 @@ test("a stop handler launches the harness its hook hands it, and both logs stay 
   assert.deepEqual(logs[0]!.entries.filter((e) => e.type === "hook").map((e) => e.hook), ["save"]);
 });
 
-const SUMMARIZER: Harness = { spec: "harness/0.7.3", name: "summarizer", prompt: "Summarize the text in one line." };
+const SUMMARIZER: Harness = { spec: "harness/0.7.4", name: "summarizer", prompt: "Summarize the text in one line." };
 const ORCHESTRATOR: Harness = {
-  spec: "harness/0.7.3", name: "orchestrator", prompt: "Delegate.",
+  spec: "harness/0.7.4", name: "orchestrator", prompt: "Delegate.",
   tools: { run_agent: { description: "Run a sub-agent harness on a task.", input: {
     type: "object", required: ["harness", "task"], additionalProperties: false,
     properties: { harness: { type: "object" }, task: { type: "string" } } } } },
@@ -128,7 +128,7 @@ test("a handed harness that can't run is world feedback for a tool", async () =>
 });
 
 test("a handed harness that can't run fails a handler's hook", async () => {
-  const caller: Harness = { spec: "harness/0.7.3", name: "c", prompt: "p", handlers: { make_title: {} },
+  const caller: Harness = { spec: "harness/0.7.4", name: "c", prompt: "p", handlers: { make_title: {} },
     hooks: [{ id: "title", on: "stop", run: "make_title", with: { harness: { name: "x" } } }] };
   const log = await run(caller, scripted([{ text: "Hi." }], { make_title: harnessBinding(scripted([]), () => "t") }, [], ["Hello."]));
   assert.deepEqual(log.entries.filter((e) => e.type === "hook").map((e) => e.decision), ["failed"]);
@@ -145,7 +145,7 @@ test("a launched run that ends without an answer is the binding's infrastructure
     const log = await run(ORCHESTRATOR, orchestratorHost(harnessBinding(scripted([reply()]), taskArgument)));
     assert.equal(log.entries.at(-1)?.reason, "infra_failure");
     // ... and fails a handler's hook, which on_failure: skip lets pass.
-    const caller: Harness = { spec: "harness/0.7.3", name: "c", prompt: "p", handlers: { make_title: {} },
+    const caller: Harness = { spec: "harness/0.7.4", name: "c", prompt: "p", handlers: { make_title: {} },
       hooks: [{ id: "title", on: "stop", run: "make_title", on_failure: "skip", with: { harness: SUMMARIZER as unknown as Json } }] };
     const skipped = await run(caller, scripted([{ text: "Hi." }], { make_title: harnessBinding(scripted([reply()]), () => "t") }, [], ["Hello."]));
     assert.deepEqual(skipped.entries.filter((e) => e.type === "hook").map((e) => e.decision), ["failed"]);
@@ -174,4 +174,36 @@ test("a launched harness gets the launching host's values", async () => {
   assert.equal(launched.requests[0]!.system, "Summarize in /app for me.");
   const unfilled = harnessBinding(scripted([]), taskArgument, { values: { CWD: "/app" } });
   assert.deepEqual(await unfilled({ harness: handed, task: "t" } as unknown as Json), { ok: false, error: "child harness is not valid" });
+});
+
+test("a launched run starts from the caller's history (0.7.4, §13.1)", async () => {
+  const handed = { spec: "harness/0.7.4", name: "extract", prompt: "Extract." };
+  const context = [
+    { role: "user", text: "<system-reminder>r</system-reminder>\n\nTask." },
+    { role: "assistant", text: "", tool_calls: [{ call_id: "c1", tool: "t", args: {} }], reasoning: "x" },
+  ];
+  const logs: Log[] = [];
+  const model = scripted([{ text: "Saved." }]);
+  const binding = harnessBinding(model, () => "Save.", {
+    onLog: (l) => logs.push(l),
+    history: { reasoning: false, strip: "<system-reminder>[\\s\\S]*?</system-reminder>", open_result: "Started.", ack: "Ok." },
+  });
+  const answer = await binding({ event: "stop", hook: "x", with: { harness: handed }, context } as unknown as Json);
+  assert.deepEqual(answer, { ok: true, result: "Saved." });
+  const history = [
+    { role: "user", text: "Task." },
+    { role: "assistant", text: "", tool_calls: [{ call_id: "c1", tool: "t", args: {} }] },
+    { role: "tool", call_id: "c1", tool: "t", text: "Started." },
+    { role: "assistant", text: "Ok.", tool_calls: [] },
+  ];
+  assert.deepEqual(logs[0]!.entries.map((e) => e.type), ["run_start", "system", "history", "user", "assistant", "run_end"]);
+  assert.deepEqual(logs[0]!.entries[2]!.messages, history);
+  assert.deepEqual(model.requests[0]!.messages, [...history, { role: "user", text: "Save." }]);
+  await assert.rejects(binding({ event: "user_prompt", hook: "x", with: { harness: handed }, message: "no context" } as unknown as Json), InfraFailure);
+});
+
+test("the history vectors (conformance/history.json)", async () => {
+  const { selectHistory } = await import("./conditions.js");
+  const cases = JSON.parse(readFileSync(`${fixtures}../history.json`, "utf8")).cases as { name: string; context: never; history: never; expected: unknown }[];
+  for (const c of cases) assert.deepEqual(selectHistory(c.context, c.history), c.expected, c.name);
 });

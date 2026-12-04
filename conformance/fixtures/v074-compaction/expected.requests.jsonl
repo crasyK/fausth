@@ -1,0 +1,2 @@
+{"messages":[{"role":"user","text":"Go.\n\n<hook event=\"pre_request\" id=\"small\" decision=\"add_context\">A short conversation.</hook>"}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"}]}
+{"messages":[{"role":"user","text":"Summary."},{"role":"assistant","text":"","tool_calls":[{"args":{},"call_id":"k1","tool":"t"}]},{"call_id":"k1","role":"tool","text":"a long result","tool":"t"}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"}]}

@@ -55,6 +55,8 @@ pub struct LaunchOptions {
     pub on_log: Option<OnLog>,
     /// The launching host's values (§2.1): the handed harness is filled with them first.
     pub values: Option<Map>,
+    /// The bound handler's `history` (§13.1): the launched run starts from the hook input's `context`, selected.
+    pub history: Option<Value>,
 }
 
 /// A binding (input → answer, §3.3) that runs the harness it is handed on `host`, `task(input)` its only user
@@ -115,7 +117,17 @@ impl<H: Host, T: Fn(&Value) -> Value> HarnessBinding<H, T> {
         let Value::String(text) = (self.task)(input) else {
             return Err(HostError::Infra("the binding's task is not a string".into()));
         };
-        let mut launched = OneTask { host: &mut self.host, task: Some(text), values: self.options.values.clone() };
+        let history = match &self.options.history {
+            None => None,
+            Some(decl) => {
+                let Some(Value::Array(context)) = input.get("context") else {
+                    return Err(HostError::Infra("the binding's input has no context for the history".into()));
+                };
+                Some(Value::Array(crate::conditions::select_history(context, decl)))
+            }
+        };
+        let mut launched =
+            OneTask { host: &mut self.host, task: Some(text), values: self.options.values.clone(), history };
         let log = run(&harness, &mut launched);
         if let Some(on_log) = &mut self.options.on_log {
             on_log(&log);
@@ -159,6 +171,7 @@ struct OneTask<'a, H: Host> {
     host: &'a mut H,
     task: Option<String>,
     values: Option<Map>,
+    history: Option<Value>,
 }
 
 impl<H: Host> Host for OneTask<'_, H> {
@@ -182,5 +195,11 @@ impl<H: Host> Host for OneTask<'_, H> {
     }
     fn host_values(&mut self) -> Option<Map> {
         self.host.host_values().or_else(|| self.values.clone())
+    }
+    fn tokens(&mut self, input: &Value) -> Option<Value> {
+        self.host.tokens(input)
+    }
+    fn history(&mut self) -> Option<Value> {
+        self.history.clone()
     }
 }

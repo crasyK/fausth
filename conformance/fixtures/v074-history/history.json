@@ -1,0 +1,40 @@
+[
+ {
+  "role": "user",
+  "text": "ctx\n\nGo.",
+  "parts": [
+   "ctx",
+   "Go."
+  ]
+ },
+ {
+  "role": "assistant",
+  "text": "",
+  "tool_calls": [
+   {
+    "call_id": "p1",
+    "tool": "read",
+    "args": {
+     "f": "a"
+    }
+   }
+  ]
+ },
+ {
+  "role": "tool",
+  "call_id": "p1",
+  "tool": "read",
+  "text": "contents",
+  "ok": false
+ },
+ {
+  "role": "assistant",
+  "text": "Read it.",
+  "tool_calls": [],
+  "reasoning": "kept"
+ },
+ {
+  "role": "user",
+  "text": "Next."
+ }
+]

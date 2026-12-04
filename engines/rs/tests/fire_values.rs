@@ -10,7 +10,7 @@ use fausth::{run, Harness};
 
 fn harness() -> Harness {
     Harness::new(json(
-        r#"{"spec": "harness/0.7.3", "name": "n", "prompt": "p", "host_values": ["NOW"],
+        r#"{"spec": "harness/0.7.4", "name": "n", "prompt": "p", "host_values": ["NOW"],
             "tools": {"t": {"description": "T.", "input": {"type": "object"}}},
             "hooks": [{"id": "clock", "on": "pre_request", "run": "core_context",
                        "with": {"text": "It is ${NOW} on ${DATE}.", "wrap": false}}]}"#,

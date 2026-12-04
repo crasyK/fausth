@@ -1,7 +1,7 @@
 # Fausth engine in Rust (spec v0.7)
 
 The third engine for [spec v0.7](../../docs/spec-v0.7.md), next to `engines/py` and `engines/ts`. It runs only
-`harness/0.7.3` files and reproduces every conformance fixture byte for byte: the log and the rendered requests. It is
+`harness/0.7.4` files and reproduces every conformance fixture byte for byte: the log and the rendered requests. It is
 here so that Mouseion can give a Rust harness (Codex) a runner in its own language.
 
 ## Build, test, replay

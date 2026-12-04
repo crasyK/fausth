@@ -1,0 +1,4 @@
+{"tool_calls": [{"tool": "sh", "args": {"c": "a"}, "call_id": "e1"}]}
+{"tool_calls": [{"tool": "sh", "args": {"c": "b"}, "call_id": "e2"}]}
+{"tool_calls": [{"tool": "sh", "args": {"c": "c"}, "call_id": "e3"}, {"tool": "sh", "args": {"c": "d"}, "call_id": "e4"}, {"tool": "sh", "args": {"c": "e"}, "call_id": "e5"}]}
+{"text": "never asked"}

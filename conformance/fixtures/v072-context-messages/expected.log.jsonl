@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"e81af51a988741e8027991f96e9fbc4bafdc8ce710578736600bd8469f351aa8","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"3fa9cc813f6d3719f74526409526a0ec67cda91632dd82187ab014b418a2466a","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"web","message":{"role":"system"},"seq":2,"text":"Web search guidance.","type":"hook"}
 {"decision":"add_context","event":"session_start","hook":"plain","seq":3,"text":"In the system prompt.","type":"hook"}
 {"decision":"add_context","event":"session_start","hook":"skills","message":{"group":"dev","role":"developer"},"seq":4,"text":"<skills/>","type":"hook"}
@@ -14,7 +14,7 @@
 {"decision":"replace_context","event":"pre_request","hook":"compact","keep":2,"seq":14,"text":"Summary.","type":"hook","wrap":false}
 {"seq":15,"step":2,"text":"","tool_calls":[{"args":{},"call_id":"call_2","tool":"t"}],"type":"assistant"}
 {"call_id":"call_2","ok":true,"result":"r2","seq":16,"tool":"t","type":"tool_result"}
-{"harness_hash":"e6f0e86058e78212d9a423bdb27cebec6ffd5baa8a07e0488758e82a27981b77","seq":17,"type":"harness_changed"}
+{"harness_hash":"55f97ca2f154d72d95037fe9dddb27d1cf2f13996b0ef78d3654134353aeb0f1","seq":17,"type":"harness_changed"}
 {"decision":"add_context","event":"session_start","hook":"again","message":{"group":"ctx","role":"user"},"seq":18,"text":"After the reload.","type":"hook"}
 {"seq":19,"text":"P2","type":"system"}
 {"seq":20,"step":3,"text":"done","tool_calls":[],"type":"assistant"}

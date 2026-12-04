@@ -281,6 +281,10 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
             items.append({"role": "user", "text": e["text"]})
             items.extend(user_contexts)
             user_contexts = []
+        elif t == "history":
+            # A launched run's first messages (§13.1), each a message of its own.
+            for m in e["messages"]:
+                items.append({**m, "alone": True})
         elif t == "interrupt":
             items.append({"role": "user", "text": interrupt_wrapper(e["source"], e["text"]) + _joined(interrupt_contexts)})
             interrupt_contexts = []

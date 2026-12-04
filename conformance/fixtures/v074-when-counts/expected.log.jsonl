@@ -1,0 +1,27 @@
+{"depth":0,"harness_hash":"39fbae9a2f150f51064cfc31ced16ba05dcb8fd7a17f3d5bbff6f4d1d46cea3f","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"n":1},"call_id":"a1","tool":"t"}],"type":"assistant"}
+{"call_id":"a1","ok":true,"result":"r1","seq":5,"tool":"t","type":"tool_result"}
+{"seq":6,"step":2,"text":"","tool_calls":[{"args":{"n":2},"call_id":"a2","tool":"t"}],"type":"assistant"}
+{"call_id":"a2","error":"boom","ok":false,"seq":7,"tool":"t","type":"tool_result"}
+{"decision":"add_context","event":"pre_request","hook":"every-2","seq":8,"text":"Two more steps.","type":"hook","wrap":false}
+{"seq":9,"step":3,"text":"","tool_calls":[{"args":{},"call_id":"a3","tool":"todo"},{"args":{"n":3},"call_id":"a4","tool":"t"}],"type":"assistant"}
+{"call_id":"a3","ok":true,"result":"listed","seq":10,"tool":"todo","type":"tool_result"}
+{"call_id":"a4","error":"boom again","ok":false,"seq":11,"tool":"t","type":"tool_result"}
+{"call_id":"a4","decision":"add_context","event":"post_tool","hook":"failures","seq":12,"text":"Two failures this turn.","type":"hook"}
+{"reasoning":"thinking only","seq":13,"step":4,"text":"","tool_calls":[],"type":"assistant"}
+{"decision":"add_context","event":"stop","hook":"first-stop","seq":14,"text":"First stop of this turn.","type":"hook"}
+{"seq":15,"text":"Again.","type":"user"}
+{"decision":"add_context","event":"pre_request","hook":"every-2","seq":16,"text":"Two more steps.","type":"hook","wrap":false}
+{"seq":17,"step":5,"text":"Hello again.","tool_calls":[],"type":"assistant"}
+{"decision":"add_context","event":"stop","hook":"first-stop","seq":18,"text":"First stop of this turn.","type":"hook"}
+{"seq":19,"text":"Once more.","type":"user"}
+{"seq":20,"step":6,"text":"","tool_calls":[{"args":{"n":4},"call_id":"a5","tool":"t"}],"type":"assistant"}
+{"call_id":"a5","ok":true,"result":"r5","seq":21,"tool":"t","type":"tool_result"}
+{"decision":"add_context","event":"pre_request","hook":"every-2","seq":22,"text":"Two more steps.","type":"hook","wrap":false}
+{"decision":"add_context","event":"pre_request","hook":"todo-reminder","seq":23,"text":"Update the todo list.","type":"hook"}
+{"seq":24,"step":7,"text":"","tool_calls":[{"args":{"n":5},"call_id":"a6","tool":"t"}],"type":"assistant"}
+{"call_id":"a6","ok":true,"result":"r6","seq":25,"tool":"t","type":"tool_result"}
+{"decision":"end","event":"pre_request","hook":"limit","seq":26,"text":"six replies","type":"hook"}
+{"reason":"harness_end","seq":27,"type":"run_end"}

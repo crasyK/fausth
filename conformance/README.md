@@ -1,4 +1,4 @@
-# Conformance (spec v0.7 §14, release 0.7.3)
+# Conformance (spec v0.7 §14, release 0.7.4)
 
 Both engines must reproduce every expected file here byte for byte.
 
@@ -9,12 +9,15 @@ Both engines must reproduce every expected file here byte for byte.
 | `includes/` | §2's `$include`: `main.yaml` resolves to `main.yaml.expected`; a cycle and a missing file fail |
 | `harnesses/valid/`, `harnesses/invalid/` | §2–§3, §5.1, §6, §8.2: harnesses both engines accept (with the expected canonical JSON in `*.expected`) or reject |
 | `log.json` | §7 log lines and the §5.3 view |
+| `history.json` | §13.1 vectors: a launched run's history, the caller's `context` selected by a handler's `history` (`last`, `reasoning`, `strip`, `open_result`, `ack`) |
 | `chess-tools.json` | not the engines: the chess tools both hosts bind (`fausth.chess_tools`, `hosts/web/src/chess-tools.ts`), as python-chess results that chess.js must reproduce; written by `engines/py/tests/test_chess_tools.py` with `FAUSTH_WRITE_VECTORS=1` |
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
-| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
+| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl` / `tokens.jsonl` / `history.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 
-Every harness here declares `spec: harness/0.7.3`: a 0.7.3 engine runs no other version (spec, Versions;
-`harnesses/invalid/v073-spec-0.7.2.yaml` is a 0.7.2 file it rejects, `v072-spec-0.7.yaml` a 0.7.0 one). When 0.7.3
+Every harness here declares `spec: harness/0.7.4`: a 0.7.4 engine runs no other version (spec, Versions;
+`harnesses/invalid/v074-spec-0.7.3.yaml` is a 0.7.3 file it rejects, `v073-spec-0.7.2.yaml` a 0.7.2 one and
+`v072-spec-0.7.yaml` a 0.7.0 one). When 0.7.4 dropped 0.7.3's files, every fixture was moved to `harness/0.7.4`; their
+expected files changed only in `harness_hash` (and the spec value inside child harnesses). When 0.7.3
 dropped 0.7.2's files, every fixture was moved to `harness/0.7.3`; their expected files changed in `harness_hash` (and
 the spec value inside child harnesses), in `"ok": false` on every failed tool message of the requests (§9), and in
 three places that 0.7.3 changes: `v07-argument-text-as-sent`'s malformed call now goes back as the model's text
@@ -100,6 +103,24 @@ that runs, hooks and the view under the resolved id, the request showing it) and
 `v073-parallel` (results and a deny in the order they finished, unknown tools first), `v073-post-tool-context`
 (`context` and `reply` on `post_tool`, checked by an `input` schema), `v073-max-context-text`, `v073-attempts`. The
 harness files `valid/v073-features.yaml` (every new file member) and `invalid/v073-*` (24) check the structure.
+
+The `v074-*` fixtures cover what 0.7.4 added (§5.5, §5.6, §6, §13.1). `v074-when-counts`: reminders on a schedule
+(`steps` since `@fired`, `calls` since `@reply` with `steps` since a tool or `@fired`), a `stop` context once per turn
+(`fired` since `@turn`, `max: 0`), a handler gated by `failed_calls` since `@turn` (tools.jsonl answers it only when it
+runs), conditions that never hold together (no entry), and a limit of the harness's own (`replies`, `core_end`; a
+reasoning-only reply isn't one). `v074-loop-guard`: repeat guards over `calls`, a nudge (`same: call` and `same:
+result`, since `@fired`), a `pre_tool` deny that counts the call being checked, and a `post_response` end that counts
+the reply's calls before they run. `v074-mistakes`: `steps` streaks, all calls failed (a reply without calls breaks no
+streak) and all malformed. `v074-end-marker` (`matches` on a string result and on a result's canonical JSON, twice in a
+row; the reply's later call doesn't run) and `v074-end-submit` (a completion tool that ends the run once it succeeds).
+`v074-compaction`: the trigger by the host's count (`tokens.jsonl`), the `cut` by tokens at a turn and by messages at a
+user message on `post_response` (the handlers' `input` schemas hold the expected `cut` and `tokens`), a `messages`
+count, and a hook whose other condition fails, so the host is never asked. `v074-tokens-missing` and
+`v074-tokens-per-message`: a count the host can't give, or without a count for each message, is an infrastructure
+failure. `v074-history`: a launched run that starts from `history.json` (its `history` entry, the messages first in its
+requests, each of its own, counted by `messages` but not by `calls`); `v074-history-malformed`. The harness files
+`valid/v074-features.yaml` and `invalid/v074-*` (22, with the 0.7.3 file) check the structure; `history.json` holds the selection's vectors,
+which the engines' launch tests also run live.
 
 Replay a fixture and compare (`--write` rewrites the expected files):
 

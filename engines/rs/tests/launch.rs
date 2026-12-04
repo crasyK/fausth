@@ -130,12 +130,12 @@ fn a_stop_handler_launches_the_harness_its_hook_hands_it() {
 }
 
 fn summarizer() -> Value {
-    json(r#"{"spec": "harness/0.7.3", "name": "summarizer", "prompt": "Summarize the text in one line."}"#)
+    json(r#"{"spec": "harness/0.7.4", "name": "summarizer", "prompt": "Summarize the text in one line."}"#)
 }
 
 fn orchestrator() -> Harness {
     Harness::new(json(
-        r#"{"spec": "harness/0.7.3", "name": "orchestrator", "prompt": "Delegate.",
+        r#"{"spec": "harness/0.7.4", "name": "orchestrator", "prompt": "Delegate.",
             "tools": {"run_agent": {"description": "Run a sub-agent harness on a task.", "input": {
               "type": "object", "required": ["harness", "task"], "additionalProperties": false,
               "properties": {"harness": {"type": "object"}, "task": {"type": "string"}}}}},
@@ -222,7 +222,7 @@ fn caller(with_harness: Value, skip: bool) -> Harness {
     if skip {
         hook.as_object_mut().unwrap().insert("on_failure", "skip".into());
     }
-    let mut h = json(r#"{"spec": "harness/0.7.3", "name": "c", "prompt": "p", "handlers": {"make_title": {}}}"#);
+    let mut h = json(r#"{"spec": "harness/0.7.4", "name": "c", "prompt": "p", "handlers": {"make_title": {}}}"#);
     h.as_object_mut().unwrap().insert("hooks", Value::Array(vec![hook]));
     Harness::new(h)
 }
@@ -326,4 +326,62 @@ fn a_launched_harness_gets_the_launching_hosts_values() {
     let options = LaunchOptions { values: values(&[("CWD", "/app")]), ..LaunchOptions::default() };
     let mut unfilled = harness_binding(Scripted::default(), task_argument, options);
     assert_eq!(canon(&unfilled.call(&input).unwrap()), r#"{"error":"child harness is not valid","ok":false}"#);
+}
+
+/// 0.7.4 (§13.1): a handler's `history` hands the launched run the hook input's `context`, selected, as its first
+/// messages; the launched run logs them as its `history` entry and its requests start with them.
+#[test]
+fn a_launched_run_starts_from_the_callers_history() {
+    let handed = json(r#"{"spec": "harness/0.7.4", "name": "extract", "prompt": "Extract."}"#);
+    let context = json(
+        r#"[{"role": "user", "text": "<system-reminder>r</system-reminder>\n\nTask."},
+            {"role": "assistant", "text": "", "tool_calls": [{"call_id": "c1", "tool": "t", "args": {}}], "reasoning": "x"}]"#,
+    );
+    let logs: Rc<RefCell<Vec<Log>>> = Rc::default();
+    let kept = logs.clone();
+    let launched = Scripted::new(vec![json(r#"{"text": "Saved."}"#)]);
+    let requests = launched.requests.clone();
+    let options = LaunchOptions {
+        on_log: Some(Box::new(move |l: &Log| kept.borrow_mut().push(l.clone()))),
+        history: Some(json(
+            r#"{"reasoning": false, "strip": "<system-reminder>[\\s\\S]*?</system-reminder>", "open_result": "Started.", "ack": "Ok."}"#,
+        )),
+        ..LaunchOptions::default()
+    };
+    let mut binding = harness_binding(launched, |_: &Value| Value::from("Save."), options);
+    let with = obj(&[("harness", handed.clone())]);
+    let input = obj(&[("event", "stop".into()), ("hook", "x".into()), ("with", with.clone()), ("context", context)]);
+    assert_eq!(canon(&binding.call(&input).unwrap()), r#"{"ok":true,"result":"Saved."}"#);
+    let history = json(
+        r#"[{"role": "user", "text": "Task."},
+            {"role": "assistant", "text": "", "tool_calls": [{"call_id": "c1", "tool": "t", "args": {}}]},
+            {"role": "tool", "call_id": "c1", "tool": "t", "text": "Started."},
+            {"role": "assistant", "text": "Ok.", "tool_calls": []}]"#,
+    );
+    let log = &logs.borrow()[0];
+    let kinds: Vec<&str> = log.entries.iter().map(kind).collect();
+    assert_eq!(kinds, ["run_start", "system", "history", "user", "assistant", "run_end"]);
+    assert_eq!(canon(log.entries[2].get("messages").unwrap()), canon(&history));
+    let mut sent: Vec<Value> = history.as_array().unwrap().clone();
+    sent.push(json(r#"{"role": "user", "text": "Save."}"#));
+    let got: Vec<Value> = requests.borrow()[0].messages.iter().map(|m| m.to_value()).collect();
+    assert_eq!(canon(&Value::Array(got)), canon(&Value::Array(sent)));
+    let no_context = obj(&[("event", "user_prompt".into()), ("hook", "x".into()), ("with", with)]);
+    assert!(matches!(binding.call(&no_context), Err(HostError::Infra(_))));
+}
+
+#[test]
+fn the_history_vectors() {
+    let text = std::fs::read_to_string(fixtures().join("../history.json")).unwrap();
+    let cases = parse_json(&text).unwrap();
+    for case in cases.get("cases").and_then(Value::as_array).unwrap() {
+        let context = case.get("context").and_then(Value::as_array).unwrap();
+        let got = fausth::conditions::select_history(context, case.get("history").unwrap());
+        assert_eq!(
+            canon(&Value::Array(got)),
+            canon(case.get("expected").unwrap()),
+            "{}",
+            case.get_str("name").unwrap()
+        );
+    }
 }

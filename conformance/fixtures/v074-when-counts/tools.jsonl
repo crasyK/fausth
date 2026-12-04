@@ -1,0 +1,7 @@
+{"id": "t", "ok": true, "result": "r1"}
+{"id": "t", "ok": false, "error": "boom"}
+{"id": "todo", "ok": true, "result": "listed"}
+{"id": "t", "ok": false, "error": "boom again"}
+{"id": "note", "ok": true, "result": {"decision": "add_context", "text": "Two failures this turn."}}
+{"id": "t", "ok": true, "result": "r5"}
+{"id": "t", "ok": true, "result": "r6"}

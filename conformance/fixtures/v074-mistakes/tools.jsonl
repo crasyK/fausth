@@ -1,0 +1,3 @@
+{"id": "t", "ok": false, "error": "no"}
+{"id": "t", "ok": true, "result": "fine"}
+{"id": "t", "ok": false, "error": "no again"}

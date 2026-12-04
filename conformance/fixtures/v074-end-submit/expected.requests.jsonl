@@ -1,0 +1,2 @@
+{"messages":[{"role":"user","text":"Go."}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"},{"description":"Submit.","input":{"type":"object"},"name":"submit"}]}
+{"messages":[{"role":"user","text":"Go."},{"role":"assistant","text":"","tool_calls":[{"args":{},"call_id":"s1","tool":"submit"}]},{"call_id":"s1","ok":false,"role":"tool","text":"{\"error\":\"tests fail\"}","tool":"submit"}],"system":"P.","tools":[{"description":"T.","input":{"type":"object"},"name":"t"},{"description":"Submit.","input":{"type":"object"},"name":"submit"}]}

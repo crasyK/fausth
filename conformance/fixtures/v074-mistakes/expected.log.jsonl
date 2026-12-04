@@ -1,0 +1,21 @@
+{"depth":0,"harness_hash":"506b74af0824f66e05dc7150e01720d33e4763742b4a981b85d678247a83424d","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"x":1},"call_id":"m1","tool":"t"}],"type":"assistant"}
+{"call_id":"m1","error":"no","ok":false,"seq":5,"tool":"t","type":"tool_result"}
+{"seq":6,"step":2,"text":"","tool_calls":[{"args":{},"call_id":"m2","malformed":"{x:","tool":"t"}],"type":"assistant"}
+{"call_id":"m2","error":"invalid arguments: the arguments must be a JSON object","ok":false,"seq":7,"tool":"t","type":"tool_result"}
+{"seq":8,"step":3,"text":"","tool_calls":[{"args":{"x":3},"call_id":"m3","tool":"t"}],"type":"assistant"}
+{"call_id":"m3","ok":true,"result":"fine","seq":9,"tool":"t","type":"tool_result"}
+{"seq":10,"step":4,"text":"Pausing.","tool_calls":[],"type":"assistant"}
+{"seq":11,"text":"Continue.","type":"user"}
+{"seq":12,"step":5,"text":"","tool_calls":[{"args":{},"call_id":"m4","malformed":"{","tool":"t"}],"type":"assistant"}
+{"call_id":"m4","error":"invalid arguments: the arguments must be a JSON object","ok":false,"seq":13,"tool":"t","type":"tool_result"}
+{"seq":14,"step":6,"text":"","tool_calls":[{"args":{},"call_id":"m5","malformed":"[","tool":"t"},{"args":{},"call_id":"m6","malformed":"]","tool":"t"}],"type":"assistant"}
+{"call_id":"m5","error":"invalid arguments: the arguments must be a JSON object","ok":false,"seq":15,"tool":"t","type":"tool_result"}
+{"call_id":"m6","error":"invalid arguments: the arguments must be a JSON object","ok":false,"seq":16,"tool":"t","type":"tool_result"}
+{"decision":"add_context","event":"pre_request","hook":"broken","seq":17,"text":"Stop sending broken arguments.","type":"hook","wrap":false}
+{"seq":18,"step":7,"text":"","tool_calls":[{"args":{"x":7},"call_id":"m7","tool":"t"}],"type":"assistant"}
+{"call_id":"m7","error":"no again","ok":false,"seq":19,"tool":"t","type":"tool_result"}
+{"decision":"end","event":"pre_request","hook":"mistakes","seq":20,"text":"three failed steps in a row","type":"hook"}
+{"reason":"harness_end","seq":21,"type":"run_end"}

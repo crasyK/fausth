@@ -1,0 +1,8 @@
+{"tool_calls": [{"tool": "t", "args": {"x": 1}, "call_id": "m1"}]}
+{"tool_calls": [{"tool": "t", "malformed": "{x:", "call_id": "m2"}]}
+{"tool_calls": [{"tool": "t", "args": {"x": 3}, "call_id": "m3"}]}
+{"text": "Pausing."}
+{"tool_calls": [{"tool": "t", "malformed": "{", "call_id": "m4"}]}
+{"tool_calls": [{"tool": "t", "malformed": "[", "call_id": "m5"}, {"tool": "t", "malformed": "]", "call_id": "m6"}]}
+{"tool_calls": [{"tool": "t", "args": {"x": 7}, "call_id": "m7"}]}
+{"text": "never asked"}

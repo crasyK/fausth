@@ -1,0 +1,3 @@
+{"id": "t", "ok": true, "result": "a long result"}
+{"id": "summarise", "ok": true, "result": {"decision": "replace_context", "text": "Summary.", "keep": 2, "wrap": false}}
+{"id": "trim", "ok": true, "result": {"decision": "allow"}}

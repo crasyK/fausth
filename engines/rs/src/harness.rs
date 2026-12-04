@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 
 pub use crate::yaml::read_harness;
 
-/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.3` files (spec, Versions).
-pub const SPEC: &str = "harness/0.7.3";
+/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.4` files (spec, Versions).
+pub const SPEC: &str = "harness/0.7.4";
 
 /// The engine's texts (§8.2): each one's name, placeholders and default (`tool_error` has none: §9.3).
 pub const TEXTS: [(&str, &[&str], Option<&str>); 4] = [
@@ -76,7 +76,8 @@ pub fn normalized_name(name: &str) -> String {
     name.chars().filter(|c| *c != '_').map(|c| c.to_ascii_lowercase()).collect()
 }
 
-pub const BUILT_INS: [&str; 5] = ["core_called_since", "core_last_result", "core_count", "core_deny", "core_context"];
+pub const BUILT_INS: [&str; 6] =
+    ["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end"];
 /// `core_called_since`'s `since` for "since the current turn began" (§6); `@` can't occur in a tool id (§3.1).
 pub const TURN: &str = "@turn";
 
@@ -167,6 +168,10 @@ pub struct Hook {
     pub skip_on_failure: bool,
     /// `refresh: request` (§2.1): a `session_start` context message filled again before every request.
     pub refresh: bool,
+    /// The conditions under which the hook runs (§5.5), as a list.
+    pub when: Vec<Value>,
+    /// The cut point of a compaction (§5.6).
+    pub cut: Option<Value>,
 }
 
 /// A harness: the resolved harness document (§2), checked or not.
@@ -235,6 +240,8 @@ impl Harness {
                 with: h.get("with").cloned().unwrap_or(Value::Object(Map::new())),
                 skip_on_failure: h.get_str("on_failure") == Some("skip"),
                 refresh: h.get_str("refresh") == Some("request"),
+                when: crate::conditions::conditions(h.get("when")),
+                cut: h.get("cut").cloned(),
             })
             .collect()
     }
@@ -341,9 +348,14 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
     let handlers = h.handlers().unwrap_or(&empty);
     let mut errors = Vec::new();
 
-    for id in handlers.keys() {
+    for (id, x) in handlers.iter() {
         if tools.contains_key(id) {
             errors.push(format!("{id}: declared as a tool and as a handler"));
+        }
+        if let Some(strip) = x.get("history").and_then(|h| h.get_str("strip")) {
+            if crate::conditions::ecma_regex(strip).is_none() {
+                errors.push(format!("handlers.{id}.history.strip: not a valid regular expression"));
+            }
         }
     }
     let mut schemas: Vec<(String, &Value)> = Vec::new();
@@ -401,6 +413,39 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
                     refs.push(since);
                 }
             }
+        }
+        // A hook's conditions (§5.5): tool ids as marks and in `where`, patterns that compile.
+        for c in crate::conditions::conditions(hook.get("when")) {
+            let mut named: Vec<Value> = match c.get("since") {
+                Some(Value::Array(marks)) => marks.clone(),
+                Some(m) => vec![m.clone()],
+                None => Vec::new(),
+            };
+            named.retain(|m| !m.as_str().is_some_and(|s| s.starts_with('@')));
+            if let Some(w) = c.get("where") {
+                match w.get("tool") {
+                    Some(Value::Array(ids)) => named.extend(ids.iter().cloned()),
+                    Some(t) => named.push(t.clone()),
+                    None => {}
+                }
+                if let Some(p) = w.get_str("matches") {
+                    if crate::conditions::ecma_regex(p).is_none() {
+                        errors.push(format!("hook {id}: when: {p:?} is not a valid regular expression"));
+                    }
+                }
+            }
+            for tid in named.iter().filter_map(Value::as_str) {
+                if !tools.contains_key(tid) {
+                    errors.push(format!("hook {id}: {tid} is not a declared tool"));
+                }
+            }
+        }
+        // A handler whose launched run starts from the caller's history needs a hook input with `context` (§13.1).
+        let on = hook.get_str("on").unwrap_or_default();
+        if handlers.get(run).and_then(|h| h.get("history")).is_some()
+            && !matches!(on, "pre_request" | "post_response" | "post_tool" | "stop")
+        {
+            errors.push(format!("hook {id}: {run} takes the caller's history, which {on} has no context for"));
         }
         for r in refs {
             if let Some(tid) = r.as_str() {

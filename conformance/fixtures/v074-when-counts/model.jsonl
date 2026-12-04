@@ -1,0 +1,8 @@
+{"tool_calls": [{"tool": "t", "args": {"n": 1}, "call_id": "a1"}]}
+{"tool_calls": [{"tool": "t", "args": {"n": 2}, "call_id": "a2"}]}
+{"tool_calls": [{"tool": "todo", "args": {}, "call_id": "a3"}, {"tool": "t", "args": {"n": 3}, "call_id": "a4"}]}
+{"text": "", "reasoning": "thinking only"}
+{"text": "Hello again."}
+{"tool_calls": [{"tool": "t", "args": {"n": 4}, "call_id": "a5"}]}
+{"tool_calls": [{"tool": "t", "args": {"n": 5}, "call_id": "a6"}]}
+{"text": "never asked"}

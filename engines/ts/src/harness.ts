@@ -2,6 +2,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { parseDocument } from "yaml";
 import schema07 from "../../../schema/harness.v0.7.json" with { type: "json" };
+import { conditions, type Condition, type Cut, type HistorySelection } from "./conditions.js";
 import { compileSchema } from "./schema.js";
 import { canonical, hash, jsonEscaped, type ArgumentForm, type Json } from "./values.js";
 
@@ -27,7 +28,11 @@ export interface Tool {
 }
 /** How a detached run's result reaches the run that launched it (§13.2). */
 export type Deliver = "next_turn" | "pending";
-export interface Handler { description?: string; input?: Schema; detach?: boolean; deliver?: Deliver }
+export interface Handler {
+  description?: string; input?: Schema; detach?: boolean; deliver?: Deliver;
+  /** Its launched run starts from the caller's history (§13.1). */
+  history?: HistorySelection;
+}
 /** Request parameters (§9.5). */
 export interface RequestParams { max_tokens?: number; reasoning_effort?: string; tool_choice?: string; tools?: string[] }
 export type HostValue = string | { name: string; refresh?: "request" };
@@ -40,6 +45,10 @@ export interface Hook {
   on_failure?: "end" | "skip";
   /** On a `session_start` `core_context` with `message`: its text filled again before every request (§2.1). */
   refresh?: "request";
+  /** The conditions under which the hook runs (§5.5). */
+  when?: Condition | Condition[];
+  /** The cut point of a compaction (§5.6). */
+  cut?: Cut;
 }
 export interface Limits {
   max_steps?: number;
@@ -71,8 +80,8 @@ export interface Harness {
   request?: RequestParams;
 }
 
-/** The only spec value this engine runs: a 0.7.3 engine runs only `harness/0.7.3` files (spec, Versions). */
-export const SPEC = "harness/0.7.3";
+/** The only spec value this engine runs: a 0.7.4 engine runs only `harness/0.7.4` files (spec, Versions). */
+export const SPEC = "harness/0.7.4";
 
 /** The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3). */
 export const TEXTS: Record<TextName, { placeholders: string[]; default?: string }> = {
@@ -308,7 +317,19 @@ export function fillHostValues(harness: Harness, values: Record<string, unknown>
   return out;
 }
 
-export const BUILT_INS = new Set(["core_called_since", "core_last_result", "core_count", "core_deny", "core_context"]);
+export const BUILT_INS = new Set(["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end"]);
+/** The events whose hook input has `context` (§5.3). */
+export const CONTEXT_EVENTS = new Set<Event>(["pre_request", "post_response", "stop", "post_tool"]);
+
+/** An ECMA-262 pattern that compiles (§3.2, §5.5). */
+function compiles(pattern: string): boolean {
+  try {
+    new RegExp(pattern, "u");
+    return true;
+  } catch {
+    return false;
+  }
+}
 /** `core_called_since`'s `since` for "since the current turn began" (§6); `@` can't occur in a tool id (§3.1). */
 export const TURN = "@turn";
 
@@ -370,8 +391,9 @@ export function harnessErrors(value: unknown): string[] {
   const handlers = h.handlers ?? {};
   const errors: string[] = [];
 
-  for (const id of Object.keys(handlers)) {
+  for (const [id, x] of Object.entries(handlers)) {
     if (Object.hasOwn(tools, id)) errors.push(`${id}: declared as a tool and as a handler`);
+    if (x.history?.strip !== undefined && !compiles(x.history.strip)) errors.push(`handlers.${id}.history.strip: not a valid regular expression`);
   }
   const schemas: [string, Schema | undefined][] = [];
   for (const [id, t] of Object.entries(tools)) schemas.push([`tools.${id}.input`, t.input], [`tools.${id}.output`, t.output]);
@@ -397,6 +419,20 @@ export function harnessErrors(value: unknown): string[] {
       toolRefs.push(...[hook.match].flat());
     }
     if (BUILT_INS.has(hook.run)) toolRefs.push(...[hook.with?.tool].flat(), ...(hook.with?.since === TURN ? [] : [hook.with?.since]));
+    // A hook's conditions (§5.5): tool ids as marks and in `where`, patterns that compile.
+    for (const c of conditions(hook.when)) {
+      toolRefs.push(...[c.since ?? []].flat().filter((m) => !m.startsWith("@")));
+      if ("streak" in c && c.where !== undefined) {
+        if (c.where.tool !== undefined) toolRefs.push(...[c.where.tool].flat());
+        if (c.where.matches !== undefined && !compiles(c.where.matches)) {
+          errors.push(`hook ${hook.id}: when: ${JSON.stringify(c.where.matches)} is not a valid regular expression`);
+        }
+      }
+    }
+    // A handler whose launched run starts from the caller's history needs a hook input with `context` (§13.1).
+    if (handlers[hook.run]?.history !== undefined && Object.hasOwn(handlers, hook.run) && !CONTEXT_EVENTS.has(hook.on)) {
+      errors.push(`hook ${hook.id}: ${hook.run} takes the caller's history, which ${hook.on} has no context for`);
+    }
     for (const id of toolRefs) {
       if (typeof id === "string" && !Object.hasOwn(tools, id)) errors.push(`hook ${hook.id}: ${id} is not a declared tool`);
     }

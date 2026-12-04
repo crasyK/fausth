@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"536d89b6b33941777d209009b0d8a60e9f1f57c282a8cffc4d950f1a54edd38e","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"94975a99eb0c287458f43e792762694d39cb4065d31c5ee7186111f57e7409b2","seq":1,"type":"run_start"}
 {"seq":2,"text":"Help the user.","type":"system"}
 {"decision":"deny","event":"user_prompt","hook":"closed","seq":3,"text":"This bot is closed today.","type":"hook"}
 {"decision":"deny","event":"user_prompt","hook":"closed","seq":4,"text":"This bot is closed today.","type":"hook"}

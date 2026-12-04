@@ -162,6 +162,7 @@ dependencies = [
 name = "fausth"
 version = "0.7.3"
 dependencies = [
+ "fancy-regex",
  "jsonschema",
  "saphyr-parser",
  "serde_json",

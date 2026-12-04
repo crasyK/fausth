@@ -1,0 +1,48 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "end-marker",
+ "prompt": "P.",
+ "tools": {
+  "sh": {
+   "description": "Shell.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "exit-124",
+   "on": "post_tool",
+   "match": "sh",
+   "run": "core_context",
+   "when": {
+    "streak": "calls",
+    "where": {
+     "matches": "\"exit\":124\\b"
+    },
+    "min": 1
+   },
+   "with": {
+    "text": "The command was killed."
+   }
+  },
+  {
+   "id": "timeouts",
+   "on": "post_tool",
+   "match": "sh",
+   "run": "core_end",
+   "when": {
+    "streak": "calls",
+    "where": {
+     "tool": "sh",
+     "matches": "^timed out after \\d+ s"
+    },
+    "min": 2
+   },
+   "with": {
+    "text": "two timeouts in a row"
+   }
+  }
+ ]
+}

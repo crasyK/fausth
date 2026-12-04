@@ -1,0 +1,18 @@
+{
+ "spec": "harness/0.7.4",
+ "name": "tokens-per-message",
+ "prompt": "P.",
+ "handlers": {
+  "summarise": {}
+ },
+ "hooks": [
+  {
+   "id": "compact",
+   "on": "pre_request",
+   "run": "summarise",
+   "cut": {
+    "tokens": 10
+   }
+  }
+ ]
+}

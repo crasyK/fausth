@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Harness file (spec v0.7, release 0.7.3)",
+  "title": "Harness file (spec v0.7, release 0.7.4)",
   "description": "Structure of a resolved harness (spec sections 2, 2.1, 3, 5.1, 6, 8.2, 9.4, 12). Engines also check what a schema cannot express: ids unique across tools and handlers, tool names and aliases unique, a request's tools declared, host value names declared once, unique hook ids, hook references to declared handlers and tools, that every embedded schema compiles, the placeholders of the texts (8.2) and the host-value placeholders of hooks' with strings (2.1).",
   "type": "object",
   "required": [
@@ -11,7 +11,7 @@
   "additionalProperties": false,
   "properties": {
     "spec": {
-      "const": "harness/0.7.3"
+      "const": "harness/0.7.4"
     },
     "name": {
       "type": "string",
@@ -301,6 +301,9 @@
             "next_turn",
             "pending"
           ]
+        },
+        "history": {
+          "$ref": "#/$defs/history"
         }
       },
       "allOf": [
@@ -380,6 +383,12 @@
         },
         "refresh": {
           "const": "request"
+        },
+        "when": {
+          "$ref": "#/$defs/when"
+        },
+        "cut": {
+          "$ref": "#/$defs/cut"
         }
       },
       "allOf": [
@@ -417,8 +426,7 @@
             "properties": {
               "on": {
                 "enum": [
-                  "session_start",
-                  "pre_request"
+                  "session_start"
                 ]
               },
               "run": {
@@ -437,12 +445,60 @@
         {
           "if": {
             "required": [
+              "on",
+              "run"
+            ],
+            "properties": {
+              "on": {
+                "const": "pre_request"
+              },
+              "run": {
+                "pattern": "^core_"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "run": {
+                "enum": [
+                  "core_context",
+                  "core_end"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "on",
+              "run"
+            ],
+            "properties": {
+              "on": {
+                "const": "post_response"
+              },
+              "run": {
+                "pattern": "^core_"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "run": {
+                "const": "core_end"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
               "on"
             ],
             "properties": {
               "on": {
                 "enum": [
-                  "post_response",
                   "pre_check"
                 ]
               }
@@ -839,6 +895,168 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "required": [
+              "on"
+            ],
+            "properties": {
+              "on": {
+                "not": {
+                  "enum": [
+                    "pre_request",
+                    "post_response"
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "cut"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "on"
+            ],
+            "properties": {
+              "on": {
+                "not": {
+                  "enum": [
+                    "pre_request",
+                    "post_response",
+                    "stop"
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "when": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "count"
+                      ],
+                      "properties": {
+                        "count": {
+                          "const": "tokens"
+                        }
+                      }
+                    },
+                    {
+                      "type": "array",
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "count"
+                        ],
+                        "properties": {
+                          "count": {
+                            "const": "tokens"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "on"
+            ],
+            "properties": {
+              "on": {
+                "not": {
+                  "enum": [
+                    "pre_request",
+                    "post_response",
+                    "stop",
+                    "post_tool"
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "when": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "count"
+                      ],
+                      "properties": {
+                        "count": {
+                          "const": "messages"
+                        }
+                      }
+                    },
+                    {
+                      "type": "array",
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "count"
+                        ],
+                        "properties": {
+                          "count": {
+                            "const": "messages"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "const": "core_end"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "on": {
+                "enum": [
+                  "pre_request",
+                  "post_response",
+                  "post_tool"
+                ]
+              },
+              "with": {
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -888,6 +1106,240 @@
           "items": {
             "$ref": "#/$defs/id"
           }
+        }
+      }
+    },
+    "mark": {
+      "anyOf": [
+        {
+          "enum": [
+            "@turn",
+            "@reply",
+            "@fired",
+            "@compaction"
+          ]
+        },
+        {
+          "$ref": "#/$defs/id"
+        }
+      ]
+    },
+    "since": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/mark"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/mark"
+          }
+        }
+      ]
+    },
+    "count_condition": {
+      "type": "object",
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "enum": [
+            "steps",
+            "replies",
+            "calls",
+            "failed_calls",
+            "fired",
+            "messages",
+            "tokens"
+          ]
+        },
+        "since": {
+          "$ref": "#/$defs/since"
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "min"
+          ]
+        },
+        {
+          "required": [
+            "max"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "count": {
+                "enum": [
+                  "messages",
+                  "tokens"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "since"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "call_predicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "malformed": {
+          "type": "boolean"
+        },
+        "matches": {
+          "type": "string"
+        }
+      }
+    },
+    "streak_condition": {
+      "type": "object",
+      "required": [
+        "streak",
+        "min"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "streak": {
+          "enum": [
+            "calls",
+            "steps"
+          ]
+        },
+        "where": {
+          "$ref": "#/$defs/call_predicate"
+        },
+        "same": {
+          "enum": [
+            "call",
+            "result"
+          ]
+        },
+        "since": {
+          "$ref": "#/$defs/since"
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/count_condition"
+        },
+        {
+          "$ref": "#/$defs/streak_condition"
+        }
+      ]
+    },
+    "when": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/condition"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/condition"
+          }
+        }
+      ]
+    },
+    "cut": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "messages": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "enum": [
+            "turn",
+            "user",
+            "any"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "tokens"
+          ]
+        },
+        {
+          "required": [
+            "messages"
+          ]
+        }
+      ]
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "last": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reasoning": {
+          "type": "boolean"
+        },
+        "strip": {
+          "type": "string"
+        },
+        "open_result": {
+          "type": "string"
+        },
+        "ack": {
+          "type": "string"
         }
       }
     }

@@ -1,0 +1,26 @@
+spec: harness/0.7.4
+name: v074-features
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+  todo: { description: todo, input: { type: object } }
+  submit: { description: submit, input: { type: object } }
+handlers:
+  summarise: {}
+  extract: { history: { last: 40, reasoning: false, strip: "<system-reminder>[\\s\\S]*?</system-reminder>", open_result: "Running in the background.", ack: "Acknowledged." } }
+hooks:
+  - { id: limit, on: pre_request, run: core_end, when: { count: steps, min: 100 }, with: { text: "step limit" } }
+  - id: todo
+    on: pre_request
+    run: core_context
+    when: [{ count: calls, since: "@reply", min: 1 }, { count: replies, since: [todo, "@fired", "@compaction"], min: 10 }]
+    with: { wrap: false, text: reminder }
+  - { id: once, on: stop, run: core_context, when: { count: fired, since: "@turn", max: 0 }, with: { text: "done?" } }
+  - { id: compact, on: pre_request, run: summarise, when: [{ count: messages, min: 4 }, { count: tokens, min: 100000 }], cut: { tokens: 20000 } }
+  - { id: retry-compact, on: post_response, run: summarise, when: { count: tokens, min: 1 }, cut: { messages: 3, at: user } }
+  - { id: loop, on: post_response, run: core_end, when: { streak: calls, same: call, min: 5 } }
+  - { id: refuse, on: pre_tool, match: t, run: core_deny, when: { streak: steps, same: result, since: "@fired", min: 3 }, with: { text: no } }
+  - { id: failed, on: post_tool, run: core_end, when: { count: failed_calls, since: "@turn", min: 3 } }
+  - { id: timeouts, on: post_tool, match: t, run: core_end, when: { streak: calls, where: { tool: [t], ok: true, malformed: false, matches: "timed out" }, min: 3 } }
+  - { id: submitted, on: post_tool, match: submit, run: core_end, when: { streak: calls, where: { tool: submit, ok: true }, min: 1 } }
+  - { id: big, on: stop, run: extract, when: { count: messages, min: 2 } }
