@@ -1,11 +1,27 @@
-# Harness Spec v0.7 (0.7.3)
+# Harness Spec v0.7 (0.7.4)
 
-**Status:** Normative, 2026-12-03. Release 0.7.3 implements it: the TypeScript, Python and Rust engines in this
+**Status:** Normative, 2026-12-04. Release 0.7.4 implements it: the TypeScript, Python and Rust engines in this
 repository produce byte-identical logs and requests for every fixture in `conformance/`. 0.7.x is one spec line: this
 document is changed in place, and each release that changes it names its changes below and bumps the file version
-(`spec: harness/0.7.3`).
+(`spec: harness/0.7.4`).
 
-**Changes in 0.7.3** (the user's decision 19 of 2026-12-03, after Mouseion's third review: the patterns that recur
+**Changes in 0.7.4** (the user's decision 24 of 2026-12-04, after Mouseion's runner anatomy: the patterns of the 34
+rebuilt harnesses' runners that recur across harnesses and differ only in their parameters, folded into the file):
+- **conditions on hooks:** `when`, a closed set of counts and streaks over the run's log (steps, replies, calls,
+  failed calls, the hook's own firings, the context's messages, the host's token count; since a turn, a reply, a
+  firing, a compaction or a tool's call; a streak of calls or steps that fail, match a pattern or repeat). A hook whose
+  conditions don't hold doesn't run. Reminders on a schedule, repeat guards, end rules and compaction triggers are
+  written with them (§5.5);
+- **the cut point of a compaction:** `cut` on a `pre_request` or `post_response` hook, the newest messages within a
+  budget of tokens or messages, at a turn, a user message or any message; the hook input's `cut` (§5.6);
+- **the host's token count:** the host counts the tokens of a hook's request when a condition or a cut needs them,
+  the hook input's `tokens` (§5.3, §5.5, §14);
+- **`core_end`:** a built-in that ends the run, on `pre_request`, `post_response` and `post_tool` (§6);
+- **launched runs that start from the caller's history:** `history` on a handler bound to a launched run, the
+  caller's conversation (its newest messages, without reasoning, with patterns removed, open calls closed) as the
+  launched run's first messages; the log's `history` entry (§7, §9.3, §13.1).
+
+**0.7.3** (2026-12-03) (the user's decision 19 of 2026-12-03, after Mouseion's third review: the patterns that recur
 across the 34 rebuilt harnesses of rounds 1–8, folded into the file so that what the rebuilds' runners did in code
 moves into the harness):
 - **the harness's own argument check:** `check_arguments: schema | required | none`, per tool or for the file, and a
@@ -65,16 +81,16 @@ recordings of the originals token for token and had to stand in for these four o
   placeholders in the prompt and the tool descriptions are filled when the file is loaded, from a fixed set of
   standard names and the names the file declares (§2.1).
 
-The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7 and 0.7.2
+The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7, 0.7.2, 0.7.3 and 0.7.4
 in Appendix B.
 **Versions:** until the user declares the spec stable, each version may break files of the previous one, and
-an engine runs only files of its own version: a 0.7.3 engine rejects a `harness/0.7.2` file, a `harness/0.7` one and a
-`harness/0.6` one (§2).
+an engine runs only files of its own version: a 0.7.4 engine rejects a `harness/0.7.3` file, a `harness/0.7.2` one, a
+`harness/0.7` one and a `harness/0.6` one (§2).
 Backwards compatibility starts once the spec is declared stable. (The user's decision, 2026-11-25.) How to move a
 file from one version to the next, and what then changes in the model's tokens, is in the CHANGELOG (0.7.0, 0.7.2,
-0.7.3).
+0.7.3, 0.7.4).
 **Project name:** undecided. Built-ins use the neutral `core_` prefix; harness files declare
-`spec: harness/0.7.3`.
+`spec: harness/0.7.4`.
 **Design target:** someone can write a conforming engine in a weekend. If a section makes that
 impossible, the section is wrong.
 
@@ -87,8 +103,10 @@ Keywords MUST / SHOULD / MAY as in RFC 2119.
 1. **Interface, not behaviour.** The harness fixes what the model sees: the prompt, tool names,
    descriptions and schemas, events, and how hook decisions are rendered. Hosts implement tools
    however they like.
-2. **The file wires; logic lives in tools.** The file has no expressions, loops or conditions.
-   A condition is a hook that runs a tool.
+2. **The file wires; logic lives in tools.** The file has no expressions or loops. A rule is a hook
+   that runs a tool. The one exception is a closed set of conditions under which a hook runs (§5.5):
+   counts and streaks over the log, the parameters in which real harnesses' reminders, guards, end rules
+   and compaction triggers differ (since 0.7.4).
 3. **The log is the only state.** The engine keeps no state of its own. Rules read the log.
 4. **What the model sees is a function of the harness and the log.** Every model request MUST be
    reconstructable from the resolved harness plus the log prefix, via §9. This is what makes
@@ -153,7 +171,7 @@ Top-level fields (closed set; anything else is a validation error):
 
 | Field | Required | Meaning |
 |---|---|---|
-| `spec` | yes | `harness/0.7.3`. A 0.7.3 engine runs no other value (see Versions, above). |
+| `spec` | yes | `harness/0.7.4`. A 0.7.4 engine runs no other value (see Versions, above). |
 | `name` | yes | Non-empty string. Not shown to the model. |
 | `prompt` | yes | The system prompt text (§9.1). |
 | `tools` | no | Model-facing tools (§3). The model is offered exactly these, in this order (§9). |
@@ -172,7 +190,7 @@ Top-level fields (closed set; anything else is a validation error):
 ### Example: the chess harness from `cb-ability-v1` (arm S1G1p, with the stricter rule)
 
 ```yaml
-spec: harness/0.7.3
+spec: harness/0.7.4
 name: chess-legal-first
 prompt: |
   You are playing chess. Find the best move for the side to move and play it.
@@ -332,6 +350,7 @@ handlers:
     input: <JSON Schema>             # optional; validated hook input (§5.3)
     detach: true                     # optional (§13.2)
     deliver: next_turn | pending
+    history: {last, reasoning, strip, open_result, ack}   # optional; its launched run starts from the caller's history (§13.1)
 ```
 
 Both maps are closed: no other members. The order of `tools` is the order in which the model is
@@ -355,7 +374,7 @@ invalid.
 (§8.3). `offered` (§9) is `false` (the tool is never in `tools` but a call of it runs: Qwen Code's deferred tools,
 MiMo Code's hidden `invalid` tool) or a string, a host value as `${NAME}` (§2.1): the tool is offered when the
 filled string isn't `""` (Continue CLI offers Search while `rg` runs). `detach` and `deliver` are for a tool or
-handler the deployment binds to a launched run (§13.2).
+handler the deployment binds to a launched run (§13.2), and `history` for such a handler (§13.1).
 
 ### 3.3 Invocation
 
@@ -415,6 +434,8 @@ hooks:
     run: <handler id or core_* built-in>
     with: { ... }         # optional static arguments
     on_failure: end       # end (default) | skip; see §5.4
+    when: <condition> | [<condition>, ...]   # optional: the hook runs only when they hold (§5.5)
+    cut: {tokens: <n> | messages: <n>, at: turn | user | any}   # optional, pre_request and post_response (§5.6)
 ```
 
 Hook ids match `^[a-zA-Z0-9_.-]{1,64}$`. `run` MUST name a declared handler or a built-in (§6).
@@ -423,13 +444,14 @@ twice under two ids.
 
 `match` is only valid on `pre_check`, `pre_tool` and `post_tool`, where every id MUST be a declared
 tool, and on `interrupt`, where the ids are sources (§11). A list is non-empty and doesn't contain
-`"*"`. A built-in can't run on `post_response` or `pre_check` (§6). A built-in's `with` holds exactly the members listed in §6, and its `tool` (every id of
+`"*"`. A built-in can't run on `pre_check`, and on `post_response` only `core_end` can (§6). A built-in's `with` holds exactly the members listed in §6, and its `tool` (every id of
 a `tool` list) MUST be a declared tool; so MUST its `since`, unless it is the reserved value
 `"@turn"` (§6).
 
 ### 5.2 Order
 
-The hooks matching an event run **one after another, in declaration order**.
+The hooks matching an event run **one after another, in declaration order**. A hook whose `when` doesn't hold
+(§5.5) is left out of the chain: it doesn't run and writes no entry.
 - The first `deny` (or `replace_context`, `continue`, `retry`, `end` or `reject`) ends the chain for that event.
 - `rewrite` chains: the next hook's `context` shows the rewritten tool messages.
 - `modify` chains: the next hook sees the modified arguments (`pre_check`, `pre_tool`) or calls
@@ -460,6 +482,8 @@ The handler receives one object:
   "system": "<text>",
   "tools": [ <tools> ],
   "usage": {"prompt_tokens": 41230, "completion_tokens": 812},
+  "tokens": 42042,
+  "cut": {"index": 7, "keep": 12, "turn_start": 5},
   "view": [ <view entries> ]
 }
 ```
@@ -496,6 +520,9 @@ that launches another run (§13.1, Appendix A.7). On `post_tool`, after a `repla
 `post_response` hooks left it (its calls as modified), and `context` the request's `messages` as they would be
 rendered after this result (the reply's later calls not yet run): omp's title digest reads the conversation at a
 call's result, Junie's step summary the reply's text.
+
+`tokens` is the host's count of the request's tokens (§5.5), present when the hook's `when` or `cut` asked the host
+for it; `cut` is the hook's cut point (§5.6), present when the hook declares `cut`. A built-in gets neither.
 
 If the handler declares an `input` schema, the engine validates this object against it before
 calling the binding; if it doesn't match, the hook failed (§5.4) and the binding is not called.
@@ -692,11 +719,127 @@ message, the texts of a `messages` list, a `system`, the text of a `user_prompt`
 reminder or a task is often longer. DeepSeek Harness reads AGENTS.md (up to 64 KiB) as context without raising
 every other hook text's limit.
 
+### 5.5 Conditions: `when`
+
+Real harnesses add a reminder every few steps, nudge after a stretch without a todo update, stop a model that repeats
+the same call, end a run after the third timeout in a row, and compact once the context is large. What differs
+between them is mostly a count and a threshold, so a hook says under what condition it runs, and the engine counts
+from the log (§0, principle 3): `when` is one condition or a non-empty list of them, and the hook runs only when
+every one holds. When they don't, the hook is left out of its chain (§5.2): no input, no binding, no `hook` entry.
+A condition is one of two forms.
+
+**Counts.** `{count: <unit>, since: <mark> | [<mark>, ...], min: <n>, max: <n>}` holds when the count is at least
+`min` and at most `max` (each a non-negative integer; at least one of the two). The units, each counted in the
+run's own entries (§7: a child's entries are not its parent's, nor the parent's its child's), after the mark:
+
+| Unit | Counts |
+|---|---|
+| `steps` | the run's `assistant` entries |
+| `replies` | those whose `text` isn't `""` or that have tool calls (a reply of reasoning only isn't one) |
+| `calls` | the run's finished calls (§5.3: a `tool_result`, or a `pre_tool` deny), counted where they finished |
+| `failed_calls` | those that finished with `ok: false` |
+| `fired` | this hook's `hook` entries whose decision is neither `allow` nor `failed` |
+| `messages` | the conversation's messages in the hook input's `context` (the context messages don't count, §5.4); on the events whose input has `context` (§5.3); no `since` |
+| `tokens` | the host's count of the tokens of the hook's request (below); on `pre_request`, `post_response` and `stop`; no `since` |
+
+`since` (a mark or a non-empty list of them) says from where the first five units count. A mark is a position in the
+log:
+- `"@turn"`: the `user` entry that began the current turn (§5.3);
+- `"@reply"`: the run's latest `assistant` entry (on `post_response` the reply itself, so its calls, not yet run, are
+  not after it);
+- `"@fired"`: this hook's latest `hook` entry whose decision is neither `allow` nor `failed`;
+- `"@compaction"`: the run's latest `hook` entry whose decision is `replace_context`, or a `retry` with a
+  `replace_context`;
+- a tool id: the latest `tool_result` of a call of that tool with `ok: true`.
+
+The count is of the entries after the mark (with a greater `seq`); with a list, after the latest mark of the list
+that the log has; when the log has none of them, or without `since`, from the run's start. So `{count: steps, since:
+"@fired", min: 10}` fires every ten steps; `{count: steps, since: [todo_write, "@fired"], min: 10}` fires after ten
+steps without a successful `todo_write` and without this reminder (Claude Code, MiniMax Code and ZCode remind of the
+todo list so); `{count: calls, since: "@reply", min: 1}` holds before a request that follows a reply whose calls ran
+(ZCode's and Claude Code's reminders go only there); `{count: fired, since: "@turn", max: 0}` holds once per turn;
+`{count: steps, min: 100}` ends a run at its hundredth step with the harness's own words (`core_end`, §6).
+
+**Streaks.** `{streak: calls | steps, where: <predicate>, same: call | result, since: <mark> | [<mark>, ...], min:
+<n>}` holds when the latest items, counted back from the newest, form an unbroken run of at least `min` (a positive
+integer) items that each satisfy `where` and, with `same`, equal the newest item. The items, after the mark (as for
+counts):
+- `calls`: the run's finished calls in the order they finished; then, on `post_response`, the reply's calls (as the
+  chain's `modify` decisions have left them so far), and on `pre_check` and `pre_tool` the call being checked: these
+  haven't run yet.
+- `steps`: the run's steps that have finished calls, each with those calls in the order they finished (a step whose
+  calls never ran, a reply without calls, is no item and doesn't break a streak); then, on `post_response`, the reply
+  (its calls, which haven't run). On `pre_check`, `pre_tool` and `post_tool` the current step is no item, because its
+  calls haven't all finished.
+
+`where` is an object with any of these members, all of which must hold for a call (and, for a step, for each of its
+calls):
+- `tool`: a declared tool id or a non-empty list of them: the call runs as (one of) them (§8.3);
+- `ok`: a boolean: the call finished with that `ok`; a call that hasn't run satisfies neither value;
+- `malformed`: a boolean: whether the call's argument text wasn't JSON (§14);
+- `matches`: a regular expression (ECMA-262, as in §3.2): the call finished and its result text contains a match:
+  for `ok: true` the result, a string as it is and anything else in canonical form (§1), for `ok: false` its error.
+
+`same: call` compares a call's tool and its arguments (canonical form; the arguments it ran with, §5.3), and a step's
+calls the same way, in order; `same: result` also compares how the calls finished: `ok` and the result or error
+(canonical form), so a call that hasn't run is never the same by result. Cline ends a run at the fifth identical call
+in a row (`{streak: calls, same: call, min: 5}` on `post_response`, with `core_end`); MiMo Code reminds the model after
+three steps with the same calls (`{streak: steps, same: call, min: 3}`); OpenHands takes four identical calls with
+identical results for a loop (`same: result`); Cline counts a mistake for each step whose calls all failed and ends
+at the third (`{streak: steps, where: {ok: false}, min: 3}`); SWE-agent ends at the third command timeout in a row
+(`{streak: calls, where: {tool: bash, matches: "^The command .* timed out"}, min: 3}` on `post_tool`); a `post_tool`
+hook with `{streak: calls, where: {tool: submit, ok: true}, min: 1}` ends a run once its completion tool succeeded.
+A guard that must not fire again for the same streak counts from its own firing: `since: "@fired"`.
+
+**Order.** The engine checks a hook's conditions in its list's order, first those that read only the log, then
+`messages` counts, then `tokens` counts, and stops at the first that doesn't hold; it asks the host for a count only
+when all the others hold.
+
+**The host's token count.** When a hook's `when` has a `tokens` count or its `cut` counts tokens (§5.6), the engine
+asks the host to count, once for the hook, before the hook runs (and after its other conditions held): it hands the host the hook input as built so far
+(without `view`) and gets `{tokens: <n>}`, or with a cut that counts tokens `{tokens: <n>, messages: [<n>, ...]}`, a
+non-negative integer for each message of the conversation in `context`, in order (§5.6). Anything else is an
+infrastructure failure. The host counts as the harness does: the provider's reported usage of the last reply and an
+estimate of what came after it (pi, Kimi Code, OpenCode, Claude Code), a tokenizer (Copilot CLI's o200k), characters
+divided by four (Gemini CLI, Prime Agent); which is the host's, as the estimate is part of the original's code, not of
+its decisions. The hook input carries the count as `tokens`. A replay takes the counts from its recording (§14), so
+the log stays a function of the harness and the recordings.
+
+**Checks.** `when` is checked with the harness (§2): a unit or form that doesn't exist, a `messages` or `tokens`
+count on an event that doesn't have it, `since` with `messages` or `tokens`, a count without `min` and `max`, a
+`where` member that doesn't exist, a tool id that isn't declared, or a `matches` that isn't a valid regular
+expression makes the harness invalid.
+
+### 5.6 The cut: `cut`
+
+A compaction keeps the newest part of the conversation and summarises the rest; where it cuts is again a budget and a
+rule about which message may come first. A `pre_request` or `post_response` hook may declare `cut: {tokens: <n>, at:
+<rule>}` or `cut: {messages: <n>, at: <rule>}` (a positive integer; `at` optional, default `turn`), and its input then
+carries `cut: {index, keep}` and, when the cut splits a turn, `turn_start`, computed from the hook input's `context`
+(on `post_response`, the request the reply answers):
+- The **cut points** are the conversation's messages (after the context messages) that `at` allows first: `turn`
+  every message but a tool message (so a call is never parted from its result), `user` the user messages, `any` every
+  message.
+- Walking back from the newest message, each message's size is added: with `tokens` the host's count for it (the
+  `messages` of its answer, §5.5), with `messages` one. At the first message where the sum reaches the budget, the
+  cut is the first cut point at or after it, or, when there is none, the last cut point. When the sum never reaches
+  the budget, the cut is the first cut point; when there are none, the first message of the conversation.
+- `index` is the cut's index in `context`, `keep` the number of messages from it to the end, so a handler that keeps
+  them answers `replace_context` with this `keep` (§5.4); `turn_start`, when the message at `index` isn't a user
+  message, is the index of the newest user message before it, if there is one (pi summarises such a split turn's
+  start apart from the rest).
+
+pi and Prime Agent keep about 20,000 tokens of the newest messages and cut at a user or assistant message
+(`{tokens: 20000, at: turn}`); Code Puppy and Factory Droid keep whole exchanges within a budget; the handler still
+writes the summary (a model request, §13.1) and arranges what stays (§5.4). `cut` on another event, or with neither
+or both of `tokens` and `messages`, makes the harness invalid.
+
 ---
 
 ## 6. Built-in handlers
 
-Every engine implements these identically. They read only `view`, `step` and `with`.
+Every engine implements these identically. They read only `view`, `step` and `with` (a hook's `when`, §5.5, is
+checked before any of them runs).
 
 **Seen results only, for passing.** What makes a check pass must be a result the model had
 already seen when it made the call: a `view` entry with `step` < the current step. Example: a
@@ -714,6 +857,7 @@ response fails the second move, and two calls in one response can't get past `ma
 | `core_count` | `tool`, `max` | fewer than `max` successful calls of `tool` exist | `{tool} limit reached ({max})` |
 | `core_deny` | `text` | never | `{text}` |
 | `core_context` | `text`, optional `wrap`, `message`, `role`, `join`, `lead`, `transient` | always; returns `add_context` with `text` (and the others as given) | — |
+| `core_end` | optional `text` | always; returns `end` (with `text`, excerpted as a hook text, §5.4) | — |
 
 `tool`, `since`, `path` and `text` are strings, `max` is a non-negative integer, `eq` is any JSON
 value; `core_context`'s `wrap` is a boolean, allowed where an `add_context` takes it (§5.4), its `message` an
@@ -739,11 +883,18 @@ path that leads nowhere fails the check, and `eq` is compared by canonical form.
 | `pre_tool`, `user_prompt`, `interrupt` | `deny` |
 | `stop` | `continue` |
 | `post_tool` | `add_context` (the result stays; the note is appended) |
-| `pre_request`, `session_start` | not allowed (validation error), except `core_context` |
-| `post_response`, `pre_check` | not allowed (validation error) |
+| `pre_request` | not allowed (validation error), except `core_context` and `core_end` |
+| `session_start` | not allowed (validation error), except `core_context` |
+| `post_response` | not allowed (validation error), except `core_end` |
+| `pre_check` | not allowed (validation error) |
 
 A passed check is `allow`. `core_last_result` replaces v0.3 checkpoints: "the user approved" is
 the last result of the tool bound to the user.
+
+`core_end` (since 0.7.4) ends the run with `harness_end` (§5.4) on `pre_request`, `post_response` and `post_tool`, the
+events that take `end`; on any other event it makes the harness invalid. With a `when` (§5.5) it is an end rule
+without a handler: a guard over repeated calls, a limit of the harness's own, a completion tool. `core_context` with a
+`when` is a reminder on a schedule.
 
 New built-ins are added only when a real harness needs one.
 
@@ -765,6 +916,7 @@ JSON Lines, one canonical object per line, `seq` from 1. Entry types:
 | `detached` | `id`, `text`, `step` (§13.2) |
 | `values` | `values` (§2.1) |
 | `attempt` | `step`, `text` |
+| `history` | `messages` (§13.1) |
 | `harness_changed` | `harness_hash` (§12.3) |
 | `run_end` | `reason`: `stop` \| `limit` \| `infra_failure` \| `host_end` \| `harness_end` |
 
@@ -788,7 +940,9 @@ host's values of refreshed names when they change (§2.1). An `attempt` entry is
 the host abandoned or sent again before the response it hands over (the response's `attempts`, §14): `text` is the
 host's words for it (`HTTP 429`, `empty reply`, `stream broke after output`), `step` the step of that response. The
 policy (how often, after what, how long to wait) is the host's; the log keeps that it happened, which 18 of the 34
-rebuilt harnesses do. `values`, `attempt` and `detached` entries are not rendered, and only `detached` ones are in the
+rebuilt harnesses do. A `history` entry holds the messages of the caller's conversation a launched run starts from
+(§13.1), in the neutral request's form (§9), written once, after the `system` entry, when there are any: they are rendered, but they are
+no calls of this run, so they are in no view and no count (§5.5). `values`, `attempt` and `detached` entries are not rendered, and only `detached` ones are in the
 view (§5.3).
 
 `args_text` is the call's argument text (§9.4), written in the form of the harness that ran the call, present
@@ -819,7 +973,7 @@ Every line ends with `\n`.
 ## 8. The run loop
 
 1. Log `run_start`. Top-level run with live texts: log `values` (§2.1). Run `session_start` hooks. Assemble and log
-   `system` (§9.1).
+   `system` (§9.1). A launched run that starts from its caller's history logs `history` (§13.1).
 2. Top-level run: take the results of detached runs the host hands over (§13.2); a `next_turn` one waiting from
    earlier, or now, is the next user message (the first of them). Else ask the host for the next user message; if
    the conversation has none left, ask the host for the results of `next_turn` runs still running (it waits for
@@ -1086,6 +1240,7 @@ same escape for `</interrupt>`.
 | `transient` | the message (or call and tool message) is in the requests until it leaves: after the next request, or once a call of a declared tool has run |
 | `replace_context` with `system` | the system prompt of this and later requests is `system` |
 | `user_prompt` `replace` | the user's message is its text (the `user` entry), without the wrapper |
+| `history` (a launched run, §13.1) | its messages, as they are, first in the conversation, after the context messages; each a message of its own |
 | `post_response` `modify` | the assistant message carries the listed calls, in that order, under their names; their tool messages follow in that order; a call left out has none |
 | `post_response` `retry` | without `keep_reply` the reply's assistant message is gone; a `replace_context` in it replaces the messages before the reply (after the context messages) as that decision does, its wrapper with `decision="replace_context"`; its `text` is a user-role message after them: the wrapper, or with `wrap: false` the text itself, alone or placed as §5.4 says |
 | `pre_check` `modify` | with `shown: modified`, the call carries the modified arguments and their text; with `shown: model`, nothing changes |
@@ -1101,14 +1256,16 @@ their call order); a call that never finished (the run ended first) has none. Th
 decisions of a denied user message or interrupt are dropped with it.
 
 **The context messages** come first, after the system prompt: those of the latest `session_start` chain, in the
-order of their first texts (§5.4). Then comes **the conversation**, everything else, in log order.
+order of their first texts (§5.4). Then comes **the conversation**, everything else, in log order: a launched run's
+`history` messages first (§13.1), then its task.
 
 Several user-role contributions in a row are **merged** into one user message, joined by
 `"\n\n"`, in log order; the user's own messages count as contributions. The messages a
 `replace_context` keeps stay as they were: the first of them doesn't merge into the message before it. A
 **message of its own** doesn't merge into the message before it, and nothing merges into it: the unwrapped text of a
 `retry`, of an `add_context` or of a `continue` (`wrap: false`), a new user message of a `messages` list, and every
-context message (the conversation's first message doesn't merge into the last context message). Only a text that
+context message (the conversation's first message doesn't merge into the last context message), and every `history`
+message (§13.1). Only a text that
 says `join` or `lead` (§5.4) becomes part of a neighbour; it joins or leads a message of its own too.
 System and developer messages of the conversation come from unwrapped texts and `messages` items with that `role`, or
 from context messages a `{context}` item moved.
@@ -1440,6 +1597,34 @@ The host's:
   caller and is the host's to report.
 - **The clock.** The caller's `timeout_ms` (§12.1) runs on while the binding waits.
 
+**A launched run that starts from the caller's history** (since 0.7.4). Some side agents don't start fresh: Qwen
+Code's memory extraction sees the main conversation's last forty entries before its task, MiMo Code's checkpoint
+writer forks the main request's messages, Prime Agent's refiner reads the turn it refines. A handler bound to a
+launched run may say so with `history` (§3.2); its binding then hands the launched run the caller's conversation,
+taken from the hook input's `context` (so the handler's hook is on an event whose input has one: `pre_request`,
+`post_response`, `post_tool` or `stop`, else the harness is invalid), selected in these steps:
+1. **`last: <n>`** (a positive integer; default: all): the newest messages, counted so that a run of consecutive tool
+   messages counts as one (the providers that take a reply's results as one message count so: Gemini's contents,
+   Anthropic's user turns);
+2. **`reasoning: false`** (default `true`): the assistant messages lose their `reasoning` and `reasoning_opaque`;
+3. **`strip: <pattern>`** (ECMA-262, §3.2): in every user, developer, system and assistant message, each match is
+   removed from the text (from each part, when the message has parts), and the text is then trimmed of white space at
+   both ends (ECMAScript's white space and line terminators); a part left empty is dropped, and a message left
+   without text, parts or calls is dropped (Qwen Code removes its `<system-reminder>` blocks so);
+4. **`open_result: <text>`**: when the last message is an assistant message with calls, each call gets a tool
+   message with this text (Qwen Code tells its extraction agent that a call in flight runs in the background);
+5. **`ack: <text>`**: when the last message isn't an assistant message, an assistant message with this text (and no
+   calls) is appended, so the task follows the model's turn (Qwen Code's `Acknowledged.`).
+
+The context messages of `context` count as messages here like any other. The binding hands the selected messages to
+the launched run with its task, and the engine logs them as the run's `history` entry (§7), after its `system` entry
+and before the task: the requests show them as the conversation's first messages, each a message of its own (§9.3),
+and the launched run's hooks see them in `context`. They are not calls of the launched run: they are in no view, no
+count and no condition of it (§5.5), and its model's calls can't answer them. Messages that aren't a list of
+messages of the neutral request (§9) are an infrastructure failure of the binding. The caller's log keeps only the
+binding's answer, as before; the history is in the launched run's log, so each log still replays alone.
+`conformance/history.json` holds the selection's vectors.
+
 ### 13.2 Detached runs
 
 Ten of the rebuilt harnesses start a run beside their own and use its result later: Antigravity's, ZCode's, MiniMax
@@ -1484,6 +1669,8 @@ A fixture directory contains:
   those of `host_values.json`), `detached.jsonl` (`{step, id, text}`: a detached run's result, handed over once the
   current step has reached `step`, all those left when the run waits for them, §13.2) and `host_text.jsonl`
   (`{text}`: the host's part of the next engine text that asks for one, §8.2; none left gives `""`)
+- optional `tokens.jsonl` (`{tokens, messages?}`: the host's next token count, §5.5; a count asked for with none left
+  is an infrastructure failure) and `history.json` (the messages a launched run starts from, §13.1)
 - `expected.log.jsonl`: the log
 - `expected.requests.jsonl`: every rendered model request (§9)
 
@@ -1546,7 +1733,16 @@ the harness writes one; the context messages stay in front (§5.4). Mouseion's r
 compacts like pi this way (its handler's binding holds pi's trigger, cut and summary requests). A reply cut off at
 its output limit (`finish: length`) can be answered the same way after the fact: a `post_response` hook returns
 `retry` with a `replace_context`, and the model is asked again with the compacted conversation (pi's
-compact-and-retry).
+compact-and-retry). Since 0.7.4 the trigger and the cut are the file's (§5.5, §5.6), and the handler only writes the
+summary:
+
+```yaml
+- id: compact
+  on: pre_request
+  run: summarise                       # the summary request and the decision
+  when: {count: tokens, min: 111616}   # the window less the reserve, by the host's count
+  cut: {tokens: 20000, at: turn}       # the hook input's cut: {index, keep, turn_start}
+```
 
 **A.4 Completion gate.** A `stop` hook runs `core_last_result {tool: tests_run, path: exit_code,
 eq: 0}`. If the tests didn't pass, the failed check becomes `continue` (§6). If the model can't
@@ -1566,7 +1762,7 @@ agent:
 
 ```yaml
 # title.yaml: the title agent
-spec: harness/0.7.3
+spec: harness/0.7.4
 name: session-title
 prompt: |
   You name chat sessions. Given the user's opening message, write a title of 3 to 7 words.
@@ -1622,7 +1818,7 @@ Hermes's title never enters the conversation.
 inside a template, and ends the run when a command prints its submit line:
 
 ```yaml
-spec: harness/0.7.3
+spec: harness/0.7.4
 name: mini-swe-agent
 prompt: You are a helpful assistant that can interact with a computer.
 argument_text: as_sent                 # LiteLLM sends the model's own text back
@@ -1640,6 +1836,33 @@ hooks:
 
 The handlers are the host's code (mini's templates are Jinja); the file holds every text the model reads. The log
 shows each dropped reply with its `retry` and the error text, and a submitted run ends with `harness_end`.
+
+**A.9 Guards and reminders without handlers (0.7.4).** Cline 3.0.75 stops a run at the fifth identical call in a
+row, at the third step in a row whose calls all failed, and once its completion tool has run; a todo reminder every
+ten steps without a todo update needs no handler either:
+
+```yaml
+hooks:
+  - id: loop-guard
+    on: post_response
+    run: core_end
+    when: {streak: calls, same: call, min: 5}
+    with: {text: "five identical calls in a row"}
+  - id: mistakes
+    on: pre_request
+    run: core_end
+    when: {streak: steps, where: {ok: false}, min: 3}
+  - id: submitted
+    on: post_tool
+    match: submit_and_exit
+    run: core_end
+    when: {streak: calls, where: {ok: true}, min: 1}
+  - id: todo-reminder
+    on: pre_request
+    run: core_context
+    when: [{count: calls, since: "@reply", min: 1}, {count: steps, since: [todo_write, "@fired"], min: 10}]
+    with: {wrap: false, text: "<system-reminder>Update the todo list.</system-reminder>"}
+```
 
 ---
 
@@ -1774,6 +1997,18 @@ call ids, probes, environment verdicts and compaction triggers stay host-side; t
 kept custom are not in 0.7.3. Where the decision left a detail open, 0.7.3 took the simplest form that covers every
 harness cited; the CHANGELOG (0.7.3, "Choices for the user") lists each. Open point 5 (a standard include syntax) is
 resolved by §2's `$include`.
+
+**Resolved 2026-12-04, release 0.7.4 (the user's decision 24, after Mouseion's runner anatomy of the 34 rebuilt
+harnesses, `docs/runner-anatomy.md` there):** review 4 is 0.7.4, with five candidates that recur across the runners and
+differ in parameters: compaction triggers and cut points (24 harnesses, reopened from review 3, the host supplying only
+the token count), reminders on a schedule (counter- and step-based; clock-based ones stay the host's; 13), repeat
+guards (10), launched runs that start from the caller's history (Qwen Code, MiMo Code, Prime Agent) and end rules (8).
+They became one mechanism, conditions on hooks (`when`, §5.5), with a cut point for compactions (§5.6), the host's
+token count, a built-in `core_end` (§6) and `history` on launched runs (§13.1); principle 2 now names that closed set
+of conditions as its one exception. The single-harness items (Continue CLI's per-request omission, Junie's number
+tokens, Cline's shown text, Goose's malformed names, Aider's turn-ending error) stay custom. Where the decision left a
+detail open, 0.7.4 took the simplest form that covers every harness cited; the CHANGELOG (0.7.4, "Choices for the
+user") lists each.
 
 **Still open:**
 1. **Images and other non-text results:** planned for a later version, after more host runs.
