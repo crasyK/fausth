@@ -1,11 +1,23 @@
-# Harness Spec v0.7 (0.7.4)
+# Harness Spec v0.7 (0.7.5)
 
-**Status:** Normative, 2026-12-04. Release 0.7.4 implements it: the TypeScript, Python and Rust engines in this
+**Status:** Normative, 2026-12-09. Release 0.7.5 implements it: the TypeScript, Python and Rust engines in this
 repository produce byte-identical logs and requests for every fixture in `conformance/`. 0.7.x is one spec line: this
 document is changed in place, and each release that changes it names its changes below and bumps the file version
-(`spec: harness/0.7.4`).
+(`spec: harness/0.7.5`).
 
-**Changes in 0.7.4** (the user's decision 24 of 2026-12-04, after Mouseion's runner anatomy: the patterns of the 34
+**Changes in 0.7.5** (the user's decision 29 of 2026-12-09, review 5, after Mouseion's compaction proof, in which the
+copies' `when` triggers held on the same request as every compaction of six rebuilt harnesses, two forms were
+missing):
+- **lists of bounds:** a `tokens` count's `min` or `max` may be a non-empty list of bounds, numbers and `{window,
+  less}`; `min` holds at the list's smallest bound, `max` at its largest, and a window bound drops out of its list
+  when the host gives no window. Codex compacts at the smaller of its configured limit and 90 % of the window, Claude
+  Code with its percentage override at the smaller of two window bounds, MiniMax Code at the smaller of its automatic
+  and its configured trigger; a bound is compared as a number, without rounding (§5.5);
+- **a `pre_request` chain goes on after `replace_context`:** the later hooks run on the replaced context and see it
+  in their input and their conditions; a later `replace_context` replaces it again, and an `end` ends the run without
+  the request (§5.2). MiniMax Code compacts and then adds the same request's step messages from their own hooks.
+
+**0.7.4** (2026-12-04) (the user's decision 24 of 2026-12-04, after Mouseion's runner anatomy: the patterns of the 34
 rebuilt harnesses' runners that recur across harnesses and differ only in their parameters, folded into the file):
 - **conditions on hooks:** `when`, a closed set of counts and streaks over the run's log (steps, replies, calls,
   failed calls, the hook's own firings, the context's messages, the host's token count; since a turn, a reply, a
@@ -82,16 +94,16 @@ recordings of the originals token for token and had to stand in for these four o
   placeholders in the prompt and the tool descriptions are filled when the file is loaded, from a fixed set of
   standard names and the names the file declares (§2.1).
 
-The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7, 0.7.2, 0.7.3 and 0.7.4
-in Appendix B.
+The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7, 0.7.2, 0.7.3, 0.7.4 and
+0.7.5 in Appendix B.
 **Versions:** until the user declares the spec stable, each version may break files of the previous one, and
-an engine runs only files of its own version: a 0.7.4 engine rejects a `harness/0.7.3` file, a `harness/0.7.2` one, a
-`harness/0.7` one and a `harness/0.6` one (§2).
+an engine runs only files of its own version: a 0.7.5 engine rejects a `harness/0.7.4` file, a `harness/0.7.3` one, a
+`harness/0.7.2` one, a `harness/0.7` one and a `harness/0.6` one (§2).
 Backwards compatibility starts once the spec is declared stable. (The user's decision, 2026-11-25.) How to move a
 file from one version to the next, and what then changes in the model's tokens, is in the CHANGELOG (0.7.0, 0.7.2,
-0.7.3, 0.7.4).
+0.7.3, 0.7.4, 0.7.5).
 **Project name:** undecided. Built-ins use the neutral `core_` prefix; harness files declare
-`spec: harness/0.7.4`.
+`spec: harness/0.7.5`.
 **Design target:** someone can write a conforming engine in a weekend. If a section makes that
 impossible, the section is wrong.
 
@@ -172,7 +184,7 @@ Top-level fields (closed set; anything else is a validation error):
 
 | Field | Required | Meaning |
 |---|---|---|
-| `spec` | yes | `harness/0.7.4`. A 0.7.4 engine runs no other value (see Versions, above). |
+| `spec` | yes | `harness/0.7.5`. A 0.7.5 engine runs no other value (see Versions, above). |
 | `name` | yes | Non-empty string. Not shown to the model. |
 | `prompt` | yes | The system prompt text (§9.1). |
 | `tools` | no | Model-facing tools (§3). The model is offered exactly these, in this order (§9). |
@@ -191,7 +203,7 @@ Top-level fields (closed set; anything else is a validation error):
 ### Example: the chess harness from `cb-ability-v1` (arm S1G1p, with the stricter rule)
 
 ```yaml
-spec: harness/0.7.4
+spec: harness/0.7.5
 name: chess-legal-first
 prompt: |
   You are playing chess. Find the best move for the side to move and play it.
@@ -453,7 +465,13 @@ a `tool` list) MUST be a declared tool; so MUST its `since`, unless it is the re
 
 The hooks matching an event run **one after another, in declaration order**. A hook whose `when` doesn't hold
 (§5.5) is left out of the chain: it doesn't run and writes no entry.
-- The first `deny` (or `replace_context`, `continue`, `retry`, `end` or `reject`) ends the chain for that event.
+- The first `deny` (or `continue`, `retry`, `end` or `reject`) ends the chain for that event.
+- `replace_context` chains (since 0.7.5): the next hook runs on the replaced context. Its input (`context`, `system`,
+  `tokens`, `cut`) is built from the log as it now stands, so it shows the replacement, and so do its conditions (a
+  `messages` or `tokens` count; `@compaction` marks the replacement). A later `replace_context` replaces that context
+  again, its `keep` and indexes counting in its own input's `context`; an `add_context` or `rewrite` after it applies
+  to the replaced context, and an `end` ends the run before the request is sent (the replacement stays in the log).
+  MiniMax Code compacts and then adds the same request's step messages, each from its own hook.
 - `rewrite` chains: the next hook's `context` shows the rewritten tool messages.
 - `modify` chains: the next hook sees the modified arguments (`pre_check`, `pre_tool`) or calls
   (`post_response`).
@@ -731,7 +749,7 @@ A condition is one of two forms.
 
 **Counts.** `{count: <unit>, since: <mark> | [<mark>, ...], min: <n>, max: <n>}` holds when the count is at least
 `min` and at most `max` (each a non-negative integer; at least one of the two; for `tokens` also a bound relative to
-the model's context window, below). The units, each counted in the
+the model's context window or a list of bounds, below). The units, each counted in the
 run's own entries (§7: a child's entries are not its parent's, nor the parent's its child's), after the mark:
 
 | Unit | Counts |
@@ -815,9 +833,29 @@ Code at 70 % of it (`min: {window: 0.7}`), Goose at 80 %. When the host's answer
 window the harness doesn't know, where pi and Kimi Code never compact), a condition with such a bound doesn't hold. A replay takes the counts from its recording (§14), so
 the log stays a function of the harness and the recordings.
 
+**Lists of bounds** (since 0.7.5). Several harnesses compact at the smaller of two thresholds, so a `tokens` count's
+`min` or `max` may be a non-empty list of bounds, each a number or `{window: <f>, less: <n>}`. `min` holds when the
+count reaches the smallest bound of the list, `max` when the count is at most the largest. A window bound drops out of
+its list when the host's answer has no `window`, or `0`; a list with no bound left doesn't hold (a single window bound
+is a list of one). Codex compacts at the smaller of its configured limit and 90 % of the window (`min: [20000,
+{window: 0.9}]`; at the limit when the window is unknown); Claude Code, with its percentage override `p`, at
+min(⌊(W − 20,000) × p⌋, W − 33,000) (`min: [{window: 0.22, less: 4400}, {window: 1, less: 33000}]` for 22 %); MiniMax
+Code above the smaller of its automatic trigger and its configured one (`min: [174436, 28001]`: it compares with `>`,
+so each bound is the trigger plus one). A threshold that is the larger of several bounds is several conditions, which
+must all hold (the host is still asked once): Continue CLI compacts at W − M − min(max(M, ⌈0.2 (W − M)⌉), 15,000), M =
+⌈min(0.35 W, 64,000)⌉, which is 0.3 W, 0.65 W − 15,000 or W − 79,000, whichever is largest (`when: [{count: tokens,
+min: {window: 0.3}}, {count: tokens, min: {window: 0.65, less: 15000}}, {count: tokens, min: {window: 1, less:
+79000}}]`).
+
+**Rounding.** A bound is compared as a number, without rounding: `f` × `window` − `n` in IEEE 754 double precision
+(each engine computes the same product), and a count reaches it when it is at least that number. A harness that rounds
+its threshold (Codex's ⌊0.9 W⌋, Claude Code's ⌊(W − 20,000) × p⌋, Continue CLI's ⌈0.35 W⌉) compares the same whenever
+the rounded term is a whole number, as at every window these harnesses were recorded with (272,000, 200,000 and
+40,000); at another window the file's condition can hold one or two tokens later than the original's.
+
 **Checks.** `when` is checked with the harness (§2): a unit or form that doesn't exist, a `messages` or `tokens`
-count on an event that doesn't have it, `since` with `messages` or `tokens`, a count without `min` and `max`, a
-`where` member that doesn't exist, a tool id that isn't declared, or a `matches` that isn't a valid regular
+count on an event that doesn't have it, `since` with `messages` or `tokens`, a count without `min` and `max`, a list
+of bounds that is empty or on another unit than `tokens`, a `where` member that doesn't exist, a tool id that isn't declared, or a `matches` that isn't a valid regular
 expression makes the harness invalid.
 
 ### 5.6 The cut: `cut`
@@ -1775,7 +1813,7 @@ agent:
 
 ```yaml
 # title.yaml: the title agent
-spec: harness/0.7.4
+spec: harness/0.7.5
 name: session-title
 prompt: |
   You name chat sessions. Given the user's opening message, write a title of 3 to 7 words.
@@ -1831,7 +1869,7 @@ Hermes's title never enters the conversation.
 inside a template, and ends the run when a command prints its submit line:
 
 ```yaml
-spec: harness/0.7.4
+spec: harness/0.7.5
 name: mini-swe-agent
 prompt: You are a helpful assistant that can interact with a computer.
 argument_text: as_sent                 # LiteLLM sends the model's own text back
@@ -2022,6 +2060,15 @@ of conditions as its one exception. The single-harness items (Continue CLI's per
 tokens, Cline's shown text, Goose's malformed names, Aider's turn-ending error) stay custom. Where the decision left a
 detail open, 0.7.4 took the simplest form that covers every harness cited; the CHANGELOG (0.7.4, "Choices for the
 user") lists each.
+
+**Resolved 2026-12-09, release 0.7.5 (the user's decision 29, after Mouseion's compaction proof):** review 5 is
+0.7.5, the last loop review before the cross-harness study. A `tokens` bound may be a list, holding at its smallest
+(`min`) or largest (`max`) bound (§5.5): Codex, Claude Code and MiniMax Code compact at the smaller of two thresholds,
+and Continue CLI's larger-of-three threshold is three conditions. A `pre_request` chain goes on after a
+`replace_context`, later hooks seeing the replaced context (§5.2). A bound is compared as a number; no `floor` was
+needed at the windows recorded. MiMo Code's ladder of thresholds (each firing once, a writer lock that defers a
+crossing, re-armed after a rebuild), Continue CLI's reuse of a provider's call ids and Claude Code's order of its
+count requests stay the host's (the same decision).
 
 **Still open:**
 1. **Images and other non-text results:** planned for a later version, after more host runs.
