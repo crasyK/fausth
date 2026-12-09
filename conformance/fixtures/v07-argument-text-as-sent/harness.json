@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7.4",
+  "spec": "harness/0.7.5",
   "name": "v07-argument-text-as-sent",
   "prompt": "Work.",
   "argument_text": "as_sent",

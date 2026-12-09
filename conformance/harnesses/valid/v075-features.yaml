@@ -1,0 +1,11 @@
+spec: harness/0.7.5
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+handlers:
+  h: {}
+hooks:
+  - { id: codex, on: pre_request, run: h, when: { count: tokens, min: [20000, { window: 0.9 }] } }
+  - { id: claude, on: pre_request, run: h, when: { count: tokens, min: [{ window: 0.22, less: 4400 }, { window: 1, less: 33000 }] } }
+  - { id: band, on: stop, run: h, when: [{ count: tokens, min: [{ window: 0.3 }], max: [{ window: 1 }, 500000] }, { count: tokens, min: { window: 0.65, less: 15000 } }] }

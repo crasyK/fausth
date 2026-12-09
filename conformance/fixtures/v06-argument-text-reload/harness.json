@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7.4",
+  "spec": "harness/0.7.5",
   "name": "v06-argument-text-reload",
   "prompt": "Take notes.",
   "tools": {

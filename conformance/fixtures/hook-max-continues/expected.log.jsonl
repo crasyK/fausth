@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"0f2f3b80bb062365ce96c3a511a4329e0c94bd43ded27c0fd73a14f8d923009b","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"79a9ea36af63f3f874f4a167830f22efb90275a72e9e81d3a7d611c80111a15c","seq":1,"type":"run_start"}
 {"seq":2,"text":"Fix the bug.","type":"system"}
 {"seq":3,"text":"The parser crashes.","type":"user"}
 {"seq":4,"step":1,"text":"Fixed.","tool_calls":[],"type":"assistant"}

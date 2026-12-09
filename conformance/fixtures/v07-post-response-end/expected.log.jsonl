@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"edbc48921b8b1c36946382ae337545dca19694d726e604dc7e05d179c6ab628c","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"2f0477dbbc213816e5b6cb02ae183db6725dab5b2781bf236df4d366d061a7be","seq":1,"type":"run_start"}
 {"seq":2,"text":"Work.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"seq":4,"step":1,"text":"First.","tool_calls":[{"args":{},"call_id":"call_1","tool":"ls"}],"type":"assistant"}

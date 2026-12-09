@@ -1,0 +1,5 @@
+{"id": "t", "ok": true, "result": "1"}
+{"id": "t", "ok": true, "result": "2"}
+{"id": "compact", "ok": true, "result": {"decision": "replace_context", "text": "Summary.", "wrap": false, "keep": 2}}
+{"id": "check", "ok": true, "result": {"decision": "add_context", "text": "After.", "wrap": false}}
+{"id": "again", "ok": true, "result": {"decision": "replace_context", "messages": [{"keep": 0}, {"keep": 3}]}}

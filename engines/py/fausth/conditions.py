@@ -116,18 +116,22 @@ def in_range(n: int, c: dict[str, Any]) -> bool:
 
 
 def tokens_in_range(counted: dict[str, Any], c: dict[str, Any]) -> bool:
-    """A `tokens` count's bounds (§5.5): numbers, or `{window, less}` relative to the host's window, which doesn't
-    hold without a positive window."""
+    """A `tokens` count's bounds (§5.5): numbers, `{window, less}` relative to the host's window, or a non-empty list
+    of them; `min` holds at the list's smallest bound, `max` at its largest. A window bound without a positive window
+    drops out of its list, and a bound (or list) left with none doesn't hold."""
+    window = counted.get("window", 0)
+
     def bound(b: Any) -> float | None:
         if not isinstance(b, dict):
             return b
-        window = counted.get("window", 0)
         return b["window"] * window - b.get("less", 0) if window > 0 else None
     for k in ("min", "max"):
         if k not in c:
             continue
-        b = bound(c[k])
-        if b is None or (counted["tokens"] < b if k == "min" else counted["tokens"] > b):
+        bounds = [x for x in map(bound, c[k] if isinstance(c[k], list) else [c[k]]) if x is not None]
+        if not bounds:
+            return False
+        if k == "min" and counted["tokens"] < min(bounds) or k == "max" and counted["tokens"] > max(bounds):
             return False
     return True
 

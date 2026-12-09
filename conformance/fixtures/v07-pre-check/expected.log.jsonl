@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"fd52d96a6252775509f0a506e24679990f18964750f9ccca4bb5f42749f983d8","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"453b3b2449ded2e04c58a1206d82929f9a4074cd29468bc48b019a1f5bcede78","seq":1,"type":"run_start"}
 {"seq":2,"text":"Work.","type":"system"}
 {"seq":3,"text":"Read.","type":"user"}
 {"seq":4,"step":1,"text":"Reading.","tool_calls":[{"args":{"limit":"20","path":"a"},"args_text":"{\"path\":\"a\",\"limit\":\"20\"}","call_id":"call_1","tool":"read"},{"args":{},"call_id":"call_2","malformed":"{\"path\": \"b\",","tool":"read"},{"args":{"path":5},"call_id":"call_3","tool":"read"},{"args":{"path":"c"},"call_id":"call_4","tool":"read"},{"args":{},"call_id":"call_5","malformed":"nope","tool":"read"},{"args":{},"call_id":"call_6","tool":"unknown"}],"type":"assistant"}

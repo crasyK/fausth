@@ -1,0 +1,4 @@
+{"tool_calls": [{"tool": "t", "args": {}, "call_id": "b1"}]}
+{"tool_calls": [{"tool": "t", "args": {}, "call_id": "b2"}]}
+{"tool_calls": [{"tool": "t", "args": {}, "call_id": "b3"}]}
+{"text": "Done."}

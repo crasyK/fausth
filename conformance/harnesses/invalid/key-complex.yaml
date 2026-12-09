@@ -1,5 +1,5 @@
 # a collection as a mapping key
-spec: harness/0.7.4
+spec: harness/0.7.5
 name: base
 prompt: p
 handlers: { h: {} }

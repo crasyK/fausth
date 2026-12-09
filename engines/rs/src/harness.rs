@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 
 pub use crate::yaml::read_harness;
 
-/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.4` files (spec, Versions).
-pub const SPEC: &str = "harness/0.7.4";
+/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.5` files (spec, Versions).
+pub const SPEC: &str = "harness/0.7.5";
 
 /// The engine's texts (§8.2): each one's name, placeholders and default (`tool_error` has none: §9.3).
 pub const TEXTS: [(&str, &[&str], Option<&str>); 4] = [

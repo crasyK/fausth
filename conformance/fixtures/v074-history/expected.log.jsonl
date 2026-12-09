@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"4c598b920eee9cd77f5dcd55b13458420a07aef75dcb934863d0bc0748bc9a33","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"cc3263f2670ebe1c37a6a76b07bf9031cbcc0a5ce3b1035cdd5a83a68f005ecb","seq":1,"type":"run_start"}
 {"seq":2,"text":"Extract memories.","type":"system"}
 {"messages":[{"parts":["ctx","Go."],"role":"user","text":"ctx\n\nGo."},{"role":"assistant","text":"","tool_calls":[{"args":{"f":"a"},"call_id":"p1","tool":"read"}]},{"call_id":"p1","ok":false,"role":"tool","text":"contents","tool":"read"},{"reasoning":"kept","role":"assistant","text":"Read it.","tool_calls":[]},{"role":"user","text":"Next."}],"seq":3,"type":"history"}
 {"seq":4,"text":"Save what matters.","type":"user"}

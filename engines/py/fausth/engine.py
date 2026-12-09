@@ -70,7 +70,7 @@ ALLOWED = {
     "interrupt": ("deny", "add_context"),
 }
 PUSH_BACK = {"pre_tool": "deny", "user_prompt": "deny", "interrupt": "deny", "stop": "continue", "post_tool": "add_context"}
-ENDS_CHAIN = ("deny", "continue", "replace_context", "retry", "end", "reject")
+ENDS_CHAIN = ("deny", "continue", "retry", "end", "reject")
 # The members a `hook` entry logs when its decision has them (§7).
 LOGGED = ("text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply",
           "replace_context", "role", "join", "lead", "transient", "request", "sticky", "results")

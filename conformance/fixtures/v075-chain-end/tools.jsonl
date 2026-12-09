@@ -1,0 +1,2 @@
+{"id": "t", "ok": true, "result": "1"}
+{"id": "compact", "ok": true, "result": {"decision": "replace_context", "text": "Summary.", "wrap": false}}

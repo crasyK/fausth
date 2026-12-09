@@ -1,0 +1,66 @@
+{
+ "spec": "harness/0.7.5",
+ "name": "chain-end",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "compact": {}
+ },
+ "hooks": [
+  {
+   "id": "compact",
+   "on": "pre_request",
+   "run": "compact",
+   "when": {
+    "count": "steps",
+    "min": 1
+   }
+  },
+  {
+   "id": "stop-after",
+   "on": "pre_request",
+   "run": "core_end",
+   "when": [
+    {
+     "count": "steps",
+     "min": 1
+    },
+    {
+     "count": "steps",
+     "since": "@compaction",
+     "max": 0
+    }
+   ],
+   "with": {
+    "text": "Ended after the compaction."
+   }
+  },
+  {
+   "id": "never",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": [
+    {
+     "count": "steps",
+     "min": 1
+    },
+    {
+     "count": "steps",
+     "since": "@compaction",
+     "max": 0
+    }
+   ],
+   "with": {
+    "wrap": false,
+    "text": "Never added."
+   }
+  }
+ ]
+}

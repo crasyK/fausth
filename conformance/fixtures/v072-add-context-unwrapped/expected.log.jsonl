@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"3ee50c2f50ffc614c1c0a1053232b03cef9011a131bf3f20995f02588edc4dcf","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"4c9014fb8a404310c377ade4660c51df1a9aff1c51121e3e6a79c0fb084f2dce","seq":1,"type":"run_start"}
 {"seq":2,"text":"P","type":"system"}
 {"decision":"add_context","event":"user_prompt","hook":"reminder-wrapped","seq":3,"text":"wrapped re…[truncated]","type":"hook"}
 {"decision":"add_context","event":"user_prompt","hook":"reminder-own","seq":4,"text":"<system-reminder>\nA reminder longer than ten.\n</system-reminder>","type":"hook","wrap":false}

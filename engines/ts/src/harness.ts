@@ -80,8 +80,8 @@ export interface Harness {
   request?: RequestParams;
 }
 
-/** The only spec value this engine runs: a 0.7.4 engine runs only `harness/0.7.4` files (spec, Versions). */
-export const SPEC = "harness/0.7.4";
+/** The only spec value this engine runs: a 0.7.5 engine runs only `harness/0.7.5` files (spec, Versions). */
+export const SPEC = "harness/0.7.5";
 
 /** The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3). */
 export const TEXTS: Record<TextName, { placeholders: string[]; default?: string }> = {

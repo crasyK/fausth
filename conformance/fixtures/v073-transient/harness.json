@@ -1,5 +1,5 @@
 {
- "spec": "harness/0.7.4",
+ "spec": "harness/0.7.5",
  "name": "transient",
  "prompt": "P.",
  "tools": {

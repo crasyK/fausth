@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"994db5977f25068f68f0a3f760f4a11e9d214fcd2c88c1a8f33e70d8129cb271","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"bad297206a2ab27b75efaa3f19e7fbc3d28af823bfa58af57062ddca1d1a8fac","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"ctx-session_start","seq":2,"text":"note for session_start","type":"hook"}
 {"seq":3,"text":"Use echo.\n\n<hook event=\"session_start\" id=\"ctx-session_start\" decision=\"add_context\">note for session_start</hook>","type":"system"}
 {"decision":"add_context","event":"user_prompt","hook":"ctx-user_prompt","seq":4,"text":"note for user_prompt","type":"hook"}

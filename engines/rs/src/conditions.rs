@@ -160,8 +160,9 @@ pub fn count(c: &Value, entries: &[Entry], scope: &Scope, hook_id: &str, calls: 
     n
 }
 
-/// A `tokens` count's bounds (§5.5): numbers, or `{window, less}` relative to the host's window, which doesn't hold
-/// without a positive window.
+/// A `tokens` count's bounds (§5.5): numbers, `{window, less}` relative to the host's window, or a non-empty list of
+/// them; `min` holds at the list's smallest bound, `max` at its largest. A window bound without a positive window drops
+/// out of its list, and a bound (or list) left with none doesn't hold.
 pub fn tokens_in_range(tokens: u64, window: u64, c: &Value) -> bool {
     let bound = |b: &Value| -> Option<f64> {
         match b {
@@ -174,10 +175,18 @@ pub fn tokens_in_range(tokens: u64, window: u64, c: &Value) -> bool {
     };
     let n = tokens as f64;
     for k in ["min", "max"] {
-        let Some(b) = c.get(k) else { continue };
-        match bound(b) {
-            Some(b) if (k == "min" && n >= b) || (k == "max" && n <= b) => {}
-            _ => return false,
+        let Some(given) = c.get(k) else { continue };
+        let bounds: Vec<f64> = match given {
+            Value::Array(list) => list.iter().filter_map(bound).collect(),
+            one => bound(one).into_iter().collect(),
+        };
+        let held = if k == "min" {
+            bounds.iter().copied().reduce(f64::min).is_some_and(|b| n >= b)
+        } else {
+            bounds.iter().copied().reduce(f64::max).is_some_and(|b| n <= b)
+        };
+        if !held {
+            return false;
         }
     }
     true

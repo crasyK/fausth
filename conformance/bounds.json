@@ -1,0 +1,386 @@
+{
+ "description": "Vectors for a tokens count's bounds (spec \u00a75.5, 0.7.5): a condition, the host's answer and whether the condition holds.",
+ "vectors": [
+  {
+   "name": "a number",
+   "condition": {
+    "count": "tokens",
+    "min": 100
+   },
+   "counted": {
+    "tokens": 100
+   },
+   "holds": true
+  },
+  {
+   "name": "a number, below",
+   "condition": {
+    "count": "tokens",
+    "min": 100
+   },
+   "counted": {
+    "tokens": 99
+   },
+   "holds": false
+  },
+  {
+   "name": "a window bound",
+   "condition": {
+    "count": "tokens",
+    "min": {
+     "window": 0.9
+    }
+   },
+   "counted": {
+    "tokens": 244800,
+    "window": 272000
+   },
+   "holds": true
+  },
+  {
+   "name": "a window bound, below",
+   "condition": {
+    "count": "tokens",
+    "min": {
+     "window": 0.9
+    }
+   },
+   "counted": {
+    "tokens": 244799,
+    "window": 272000
+   },
+   "holds": false
+  },
+  {
+   "name": "a window bound without a window",
+   "condition": {
+    "count": "tokens",
+    "min": {
+     "window": 0.9
+    }
+   },
+   "counted": {
+    "tokens": 1000000
+   },
+   "holds": false
+  },
+  {
+   "name": "a window bound with window 0",
+   "condition": {
+    "count": "tokens",
+    "min": {
+     "window": 0.9
+    }
+   },
+   "counted": {
+    "tokens": 1000000,
+    "window": 0
+   },
+   "holds": false
+  },
+  {
+   "name": "min list: the smaller bound (the number)",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     20000,
+     {
+      "window": 0.9
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 20000,
+    "window": 272000
+   },
+   "holds": true
+  },
+  {
+   "name": "min list: below both",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     20000,
+     {
+      "window": 0.9
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 19999,
+    "window": 272000
+   },
+   "holds": false
+  },
+  {
+   "name": "min list: the smaller bound (the window's)",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     20000,
+     {
+      "window": 0.9
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 18000,
+    "window": 20000
+   },
+   "holds": true
+  },
+  {
+   "name": "min list: the window bound drops out without a window",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     20000,
+     {
+      "window": 0.9
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 19999
+   },
+   "holds": false
+  },
+  {
+   "name": "min list: the number holds without a window",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     20000,
+     {
+      "window": 0.9
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 20000
+   },
+   "holds": true
+  },
+  {
+   "name": "min list of window bounds: Claude Code at 22 %",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     {
+      "window": 0.22,
+      "less": 4400
+     },
+     {
+      "window": 1,
+      "less": 33000
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 39600,
+    "window": 200000
+   },
+   "holds": true
+  },
+  {
+   "name": "min list of window bounds: Claude Code at 22 %, below",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     {
+      "window": 0.22,
+      "less": 4400
+     },
+     {
+      "window": 1,
+      "less": 33000
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 39599,
+    "window": 200000
+   },
+   "holds": false
+  },
+  {
+   "name": "min list of window bounds: none left without a window",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     {
+      "window": 0.22,
+      "less": 4400
+     },
+     {
+      "window": 1,
+      "less": 33000
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 10000000
+   },
+   "holds": false
+  },
+  {
+   "name": "max list: the larger bound",
+   "condition": {
+    "count": "tokens",
+    "max": [
+     {
+      "window": 0.2
+     },
+     10
+    ]
+   },
+   "counted": {
+    "tokens": 20,
+    "window": 100
+   },
+   "holds": true
+  },
+  {
+   "name": "max list: above both",
+   "condition": {
+    "count": "tokens",
+    "max": [
+     {
+      "window": 0.2
+     },
+     10
+    ]
+   },
+   "counted": {
+    "tokens": 21,
+    "window": 100
+   },
+   "holds": false
+  },
+  {
+   "name": "max list: the window bound drops out",
+   "condition": {
+    "count": "tokens",
+    "max": [
+     {
+      "window": 0.2
+     },
+     10
+    ]
+   },
+   "counted": {
+    "tokens": 10,
+    "window": 0
+   },
+   "holds": true
+  },
+  {
+   "name": "max list: above the number, no window",
+   "condition": {
+    "count": "tokens",
+    "max": [
+     {
+      "window": 0.2
+     },
+     10
+    ]
+   },
+   "counted": {
+    "tokens": 11
+   },
+   "holds": false
+  },
+  {
+   "name": "max list: none left",
+   "condition": {
+    "count": "tokens",
+    "max": [
+     {
+      "window": 0.2
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 0
+   },
+   "holds": false
+  },
+  {
+   "name": "min and max lists",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     {
+      "window": 0.3
+     },
+     5000
+    ],
+    "max": [
+     {
+      "window": 1
+     },
+     500
+    ]
+   },
+   "counted": {
+    "tokens": 3000,
+    "window": 10000
+   },
+   "holds": true
+  },
+  {
+   "name": "min and max lists, over the max",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     {
+      "window": 0.3
+     },
+     5000
+    ],
+    "max": [
+     {
+      "window": 1
+     },
+     500
+    ]
+   },
+   "counted": {
+    "tokens": 10001,
+    "window": 10000
+   },
+   "holds": false
+  },
+  {
+   "name": "a negative bound holds",
+   "condition": {
+    "count": "tokens",
+    "min": {
+     "window": 1,
+     "less": 79000
+    }
+   },
+   "counted": {
+    "tokens": 0,
+    "window": 40000
+   },
+   "holds": true
+  },
+  {
+   "name": "one list item",
+   "condition": {
+    "count": "tokens",
+    "min": [
+     {
+      "window": 0.5
+     }
+    ]
+   },
+   "counted": {
+    "tokens": 50,
+    "window": 100
+   },
+   "holds": true
+  }
+ ]
+}

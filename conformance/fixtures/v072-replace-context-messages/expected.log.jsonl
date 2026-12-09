@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"1afdd283281632117dcb96a0d375b82f35310b58920168c786ef121da1ee6ee1","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"1737dc6dbc88b9ccccc02a3839558d76636035e2acbedf3247d80b83d887854a","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"dev","message":{"role":"developer"},"seq":2,"text":"Developer context.","type":"hook"}
 {"seq":3,"text":"P","type":"system"}
 {"seq":4,"text":"task","type":"user"}

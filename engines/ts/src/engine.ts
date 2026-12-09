@@ -95,7 +95,7 @@ const ALLOWED: Record<Event, string[]> = {
 const PUSH_BACK: Partial<Record<Event, string>> = {
   pre_tool: "deny", user_prompt: "deny", interrupt: "deny", stop: "continue", post_tool: "add_context",
 };
-const ENDS_CHAIN = new Set(["deny", "continue", "replace_context", "retry", "end", "reject"]);
+const ENDS_CHAIN = new Set(["deny", "continue", "retry", "end", "reject"]);
 /** The members a `hook` entry logs when its decision has them (§7). */
 const LOGGED = [
   "text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply", "replace_context",

@@ -1,0 +1,8 @@
+{"depth":0,"harness_hash":"40f1bf6c61f8b51241fac1e39a7477c4224ebb091613aca9380cc259bbffde1f","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"e1","tool":"t"}],"type":"assistant"}
+{"call_id":"e1","ok":true,"result":"1","seq":5,"tool":"t","type":"tool_result"}
+{"decision":"replace_context","event":"pre_request","hook":"compact","seq":6,"text":"Summary.","type":"hook","wrap":false}
+{"decision":"end","event":"pre_request","hook":"stop-after","seq":7,"text":"Ended after the compaction.","type":"hook"}
+{"reason":"harness_end","seq":8,"type":"run_end"}

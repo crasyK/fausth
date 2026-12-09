@@ -1,0 +1,9 @@
+spec: harness/0.7.5
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+handlers:
+  h: {}
+hooks:
+  - { id: x, on: pre_request, run: h, when: { count: tokens, min: [1000, { window: 0.5, less: 1.5 }] } }

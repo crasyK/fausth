@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"a8e59d87efc5d44069d8b4dcd5a547446932bf64780add8affda1073bf3193f7","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"6fa1df71eee31b994e518f18974453c6a81b813d87a5f16c4167fcbfd619c1a6","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"decision":"add_context","event":"pre_request","hook":"small","seq":4,"text":"A short conversation.","type":"hook"}

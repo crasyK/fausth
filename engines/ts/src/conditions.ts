@@ -7,7 +7,8 @@ import { canonical, type Json } from "./values.js";
 export type Mark = string;
 /** A count's bound: a number, or for `tokens` a share of the host's window less some tokens (§5.5). */
 export type Bound = number | { window: number; less?: number };
-export interface CountCondition { count: string; since?: Mark | Mark[]; min?: Bound; max?: Bound }
+/** A `tokens` count's `min` or `max` may also be a non-empty list of bounds (§5.5). */
+export interface CountCondition { count: string; since?: Mark | Mark[]; min?: Bound | Bound[]; max?: Bound | Bound[] }
 export interface CallPredicate { tool?: string | string[]; ok?: boolean; malformed?: boolean; matches?: string }
 export interface StreakCondition {
   streak: "calls" | "steps"; where?: CallPredicate; same?: "call" | "result"; since?: Mark | Mark[]; min: number;
@@ -108,17 +109,20 @@ export function inRange(n: number, c: CountCondition): boolean {
   return (c.min === undefined || n >= (c.min as number)) && (c.max === undefined || n <= (c.max as number));
 }
 
-/** A `tokens` count's bounds (§5.5): numbers, or `{window, less}` relative to the host's window, which doesn't hold
- * without a positive window. */
+/** A `tokens` count's bounds (§5.5): numbers, `{window, less}` relative to the host's window, or a non-empty list of
+ * them; `min` holds at the list's smallest bound, `max` at its largest. A window bound without a positive window drops
+ * out of its list, and a bound (or list) left with none doesn't hold. */
 export function tokensInRange(counted: { tokens: number; window: number }, c: CountCondition): boolean {
   const bound = (b: Bound): number | null => {
     if (typeof b === "number") return b;
     return counted.window > 0 ? b.window * counted.window - (b.less ?? 0) : null;
   };
   for (const k of ["min", "max"] as const) {
-    if (c[k] === undefined) continue;
-    const b = bound(c[k]!);
-    if (b === null || (k === "min" ? counted.tokens < b : counted.tokens > b)) return false;
+    const given = c[k];
+    if (given === undefined) continue;
+    const bounds = (Array.isArray(given) ? given : [given]).map(bound).filter((b): b is number => b !== null);
+    if (bounds.length === 0) return false;
+    if (k === "min" ? counted.tokens < Math.min(...bounds) : counted.tokens > Math.max(...bounds)) return false;
   }
   return true;
 }

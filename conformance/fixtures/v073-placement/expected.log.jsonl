@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"519d879fba427299c787eb227ef342758f389d78332914a07ab2b6adcfa68e34","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"cc2bed20b7b40144ab14917d4fbf6ecd2f62d11e44993998dfe361eacf31a88f","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"env","message":{"group":"env","lead":true,"role":"user"},"seq":2,"text":"<env>cwd</env>","type":"hook"}
 {"decision":"add_context","event":"session_start","hook":"date","message":{"group":"env","lead":true,"role":"user"},"seq":3,"text":"<date>today</date>","type":"hook"}
 {"seq":4,"text":"P.","type":"system"}

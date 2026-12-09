@@ -1,9 +1,9 @@
-{"depth":0,"harness_hash":"6d476d591fa982f0e36a11f75340894c27988cc6801927af25cbe6170919ae85","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"2cdd85acbfdeb6dc2006361faaf9e0b9ba2c0c6cee10bb8213df77f345201195","seq":1,"type":"run_start"}
 {"seq":2,"text":"Delegate.","type":"system"}
 {"seq":3,"text":"Delegate.","type":"user"}
-{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"harness":{"name":"worker","prompt":"Echo.","spec":"harness/0.7.4","tools":{"echo":{"description":"Echo the input.","input":{"type":"object"}}}},"task":"Echo twice."},"args_text":"{\"harness\":{\"spec\":\"harness/0.7.4\",\"name\":\"worker\",\"prompt\":\"Echo.\",\"tools\":{\"echo\":{\"description\":\"Echo the input.\",\"input\":{\"type\":\"object\"}}}},\"task\":\"Echo twice.\"}","call_id":"c4-0","tool":"core_spawn"}],"type":"assistant"}
-{"args":{"harness":{"hooks":[{"id":"echo-once","match":"echo","on":"pre_tool","run":"core_count","with":{"max":1,"tool":"echo"}}],"name":"worker","prompt":"Echo.","spec":"harness/0.7.4","tools":{"echo":{"description":"Echo the input.","input":{"type":"object"}}}},"task":"Echo twice."},"call_id":"c4-0","decision":"modify","event":"pre_tool","hook":"add-rules","seq":5,"text":"added the house rules","type":"hook"}
-{"depth":1,"harness_hash":"10c7b274f5dabdfd8b4823b42fc5038dd8a8b712e9d3f316345b2d18f1b09e98","parent_call":"c4-0","seq":6,"type":"run_start"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"harness":{"name":"worker","prompt":"Echo.","spec":"harness/0.7.5","tools":{"echo":{"description":"Echo the input.","input":{"type":"object"}}}},"task":"Echo twice."},"args_text":"{\"harness\":{\"spec\":\"harness/0.7.5\",\"name\":\"worker\",\"prompt\":\"Echo.\",\"tools\":{\"echo\":{\"description\":\"Echo the input.\",\"input\":{\"type\":\"object\"}}}},\"task\":\"Echo twice.\"}","call_id":"c4-0","tool":"core_spawn"}],"type":"assistant"}
+{"args":{"harness":{"hooks":[{"id":"echo-once","match":"echo","on":"pre_tool","run":"core_count","with":{"max":1,"tool":"echo"}}],"name":"worker","prompt":"Echo.","spec":"harness/0.7.5","tools":{"echo":{"description":"Echo the input.","input":{"type":"object"}}}},"task":"Echo twice."},"call_id":"c4-0","decision":"modify","event":"pre_tool","hook":"add-rules","seq":5,"text":"added the house rules","type":"hook"}
+{"depth":1,"harness_hash":"02460ff7432fa15884924843ee181dd3c4272910c718625f30b6ad6476576753","parent_call":"c4-0","seq":6,"type":"run_start"}
 {"depth":1,"parent_call":"c4-0","seq":7,"text":"Echo.","type":"system"}
 {"depth":1,"parent_call":"c4-0","seq":8,"text":"Echo twice.","type":"user"}
 {"depth":1,"parent_call":"c4-0","seq":9,"step":2,"text":"","tool_calls":[{"args":{"n":1},"call_id":"c9-0","tool":"echo"},{"args":{"n":2},"call_id":"c9-1","tool":"echo"}],"type":"assistant"}

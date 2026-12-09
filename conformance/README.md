@@ -1,4 +1,4 @@
-# Conformance (spec v0.7 §14, release 0.7.4)
+# Conformance (spec v0.7 §14, release 0.7.5)
 
 Both engines must reproduce every expected file here byte for byte.
 
@@ -9,14 +9,17 @@ Both engines must reproduce every expected file here byte for byte.
 | `includes/` | §2's `$include`: `main.yaml` resolves to `main.yaml.expected`; a cycle and a missing file fail |
 | `harnesses/valid/`, `harnesses/invalid/` | §2–§3, §5.1, §6, §8.2: harnesses both engines accept (with the expected canonical JSON in `*.expected`) or reject |
 | `log.json` | §7 log lines and the §5.3 view |
+| `bounds.json` | §5.5 vectors: a `tokens` count's bounds (numbers, `{window, less}`, lists of them) against the host's answer, with and without a window, and whether the condition holds |
 | `history.json` | §13.1 vectors: a launched run's history, the caller's `context` selected by a handler's `history` (`last`, `reasoning`, `strip`, `open_result`, `ack`) |
 | `chess-tools.json` | not the engines: the chess tools both hosts bind (`fausth.chess_tools`, `hosts/web/src/chess-tools.ts`), as python-chess results that chess.js must reproduce; written by `engines/py/tests/test_chess_tools.py` with `FAUSTH_WRITE_VECTORS=1` |
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
 | `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl` / `tokens.jsonl` / `history.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 
-Every harness here declares `spec: harness/0.7.4`: a 0.7.4 engine runs no other version (spec, Versions;
-`harnesses/invalid/v074-spec-0.7.3.yaml` is a 0.7.3 file it rejects, `v073-spec-0.7.2.yaml` a 0.7.2 one and
-`v072-spec-0.7.yaml` a 0.7.0 one). When 0.7.4 dropped 0.7.3's files, every fixture was moved to `harness/0.7.4`; their
+Every harness here declares `spec: harness/0.7.5`: a 0.7.5 engine runs no other version (spec, Versions;
+`harnesses/invalid/v075-spec-0.7.4.yaml` is a 0.7.4 file it rejects, `v074-spec-0.7.3.yaml` a 0.7.3 one,
+`v073-spec-0.7.2.yaml` a 0.7.2 one and `v072-spec-0.7.yaml` a 0.7.0 one). When 0.7.5 dropped 0.7.4's files, every
+fixture was moved to `harness/0.7.5`; their expected files changed only in `harness_hash` (and the spec value inside
+child harnesses): no fixture had a `pre_request` hook after a `replace_context` in the same chain. When 0.7.4 dropped 0.7.3's files, every fixture was moved to `harness/0.7.4`; their
 expected files changed only in `harness_hash` (and the spec value inside child harnesses). When 0.7.3
 dropped 0.7.2's files, every fixture was moved to `harness/0.7.3`; their expected files changed in `harness_hash` (and
 the spec value inside child harnesses), in `"ok": false` on every failed tool message of the requests (§9), and in
@@ -123,6 +126,17 @@ relative to the model's window that the host gives with its count (`{window, les
 `0`, doesn't hold), and a `cut` on `stop`. The harness files
 `valid/v074-features.yaml` and `invalid/v074-*` (23, with the 0.7.3 file) check the structure; `history.json` holds the selection's vectors,
 which the engines' launch tests also run live.
+
+The `v075-*` fixtures cover what 0.7.5 added (§5.2, §5.5). `v075-bound-lists`: `tokens` counts whose `min` or `max`
+is a list of bounds (the smaller of a number and a window bound, the larger of two, window bounds only), with and
+without the host's window and with `0`. `v075-chain-after-replace`: a `pre_request` chain that goes on after a
+`replace_context` (`keep`): a later handler whose `input` schema holds the replaced context adds a message after it, a
+second `replace_context` (`messages`) indexes that context, and a hook after it whose `when` marks the replacement
+(`@compaction`) still runs. `v075-chain-end`: an `end` after a `replace_context` ends the run before the request, and
+the hook after it doesn't run. `bounds.json` holds the bounds' vectors, which each engine's tests run
+(`test_bounds.py`, `bounds.test.ts`, `tests/bounds.rs`). The harness files `valid/v075-features.yaml` and
+`invalid/v075-*` (5, with the 0.7.4 file: an empty list, a list on `steps`, an item that is no bound, a fractional
+`less`) check the structure.
 
 Replay a fixture and compare (`--write` rewrites the expected files):
 

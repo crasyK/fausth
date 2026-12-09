@@ -1,0 +1,72 @@
+{
+ "spec": "harness/0.7.5",
+ "name": "bound-lists",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "low",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "tokens",
+    "min": [
+     60,
+     {
+      "window": 0.9
+     }
+    ]
+   },
+   "with": {
+    "wrap": false,
+    "text": "At the smaller of 60 and 90 % of the window."
+   }
+  },
+  {
+   "id": "high",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "tokens",
+    "max": [
+     {
+      "window": 0.2
+     },
+     10
+    ]
+   },
+   "with": {
+    "wrap": false,
+    "text": "At most the larger of 20 % of the window and 10."
+   }
+  },
+  {
+   "id": "windows",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "tokens",
+    "min": [
+     {
+      "window": 0.5
+     },
+     {
+      "window": 0.8,
+      "less": 5
+     }
+    ]
+   },
+   "with": {
+    "wrap": false,
+    "text": "Window bounds only."
+   }
+  }
+ ]
+}

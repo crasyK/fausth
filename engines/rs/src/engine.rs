@@ -279,7 +279,7 @@ fn push_back(event: Event) -> &'static str {
     }
 }
 
-const ENDS_CHAIN: [&str; 6] = ["deny", "continue", "replace_context", "retry", "end", "reject"];
+const ENDS_CHAIN: [&str; 5] = ["deny", "continue", "retry", "end", "reject"];
 /// The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays.
 const PLACEMENT: [&str; 4] = ["role", "join", "lead", "transient"];
 /// What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14).

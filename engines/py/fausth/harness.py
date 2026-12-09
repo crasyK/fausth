@@ -20,7 +20,7 @@ from yaml.scanner import Scanner
 from .schema import compile_schema, js_regex, structure_validator
 from .values import canonical, hash, json_escaped, member_names, number
 
-SPEC = "harness/0.7.4"  # the only spec value this engine runs (spec, Versions)
+SPEC = "harness/0.7.5"  # the only spec value this engine runs (spec, Versions)
 
 # The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3).
 TEXTS = {
