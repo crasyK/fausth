@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.7.5 — 2026-12-09 (not tagged)
+
+Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.5" in its header; schema `schema/harness.v0.7.json`
+likewise). The user's decision 29 of 2026-12-09 (Mouseion's `plan-automation.md` §4): review 5 is 0.7.5, the last loop
+review before the cross-harness study, after Mouseion's compaction proof (the copies' `when` triggers held on the same
+request as every compaction of six rebuilt harnesses). Two changes: a `tokens` bound may be a list, and a `pre_request`
+chain goes on after `replace_context`. Not in 0.7.5 (the same decision): MiMo Code's ladder of thresholds, Continue
+CLI's reuse of a provider's call ids and Claude Code's order of its count requests stay the host's.
+
+### Moving a file from 0.7.4 to 0.7.5
+- **In the file:** change `spec: harness/0.7.4` to `spec: harness/0.7.5`. A 0.7.5 engine rejects `harness/0.7.4`.
+- **What may change in the tokens:** for a file without a `pre_request` hook after one that can answer
+  `replace_context`, nothing but `harness_hash` (the spec value). Such a later hook now runs in a compaction's request,
+  on the replaced context: a hook that relied on not running there needs a `when` that says so (`{count: steps,
+  since: "@compaction", min: 1}` leaves it out of a compaction's request), and a handler that added a later hook's
+  messages itself no longer needs to. Every conformance fixture changed in `harness_hash` only (none had such a hook);
+  all 34 Mouseion entries moved, and 413 of 413 recordings replay as before, every replay report byte-identical.
+- **New file member forms:** a list of bounds as a `tokens` count's `min` or `max`. A file without one is valid as
+  before.
+- **Hosts:** nothing new. The host's token count (with `window`) is asked once per hook as before, however many
+  `tokens` conditions or bounds the hook has.
+
+### Spec
+- **Lists of bounds** (§5.5). A `tokens` count's `min` or `max` may be a non-empty list of bounds, each a number or
+  `{window, less}`: `min` holds when the count reaches the smallest bound of the list, `max` when it is at most the
+  largest. A window bound drops out of its list when the host's answer has no `window` (or `0`); a list with no bound
+  left doesn't hold. A bound is compared as a number, `f × window − n` in double precision, without rounding. A
+  threshold that is the larger of several bounds is several conditions (all must hold). Covers Codex (min(limit,
+  0.9 W): `[N, {window: 0.9}]`), Claude Code with its percentage override (min(⌊(W − 20,000) × p⌋, W − 33,000):
+  `[{window: p, less: 20,000 p}, {window: 1, less: 33000}]`), MiniMax Code (min(automatic, configured), each + 1 as it
+  compares with `>`) and Continue CLI (the largest of 0.3 W, 0.65 W − 15,000 and W − 79,000: three conditions).
+- **A `pre_request` chain goes on after `replace_context`** (§5.2). The later hooks run on the replaced context: their
+  input (`context`, `system`, `tokens`, `cut`) and their conditions (`messages`, `tokens`, `@compaction`) show it. A
+  later `replace_context` replaces that context again (its `keep` and indexes count in its own input's `context`); an
+  `add_context` or `rewrite` after it applies to the replaced context; an `end` ends the run before the request is sent,
+  the replacement staying in the log. The first `deny`, `continue`, `retry`, `end` or `reject` still ends a chain.
+
+### Engines
+- Python, TypeScript and Rust: `tokens_in_range` / `tokensInRange` take lists of bounds; the schema's `tokens_bound`
+  (an integer, a window bound, or a non-empty list of them, only for `tokens`); `replace_context` left `ENDS_CHAIN`
+  (each later hook's input is already rendered from the log as it stands).
+- Conformance: every fixture moved to `harness/0.7.5` (only `harness_hash` changed); 3 new fixtures (`v075-bound-lists`,
+  `v075-chain-after-replace`, `v075-chain-end`); vectors `conformance/bounds.json` (23), run by `test_bounds.py`,
+  `bounds.test.ts` and `tests/bounds.rs`; harness files `valid/v075-features.yaml` and `invalid/v075-*` (5, with a
+  0.7.4 file). Python 609 tests, TypeScript 576, Rust 38 groups (111 of 111 fixtures), all pass.
+
+### What didn't fit, and choices for the user
+1. **Compared as a number, no `floor`.** The four harnesses round their thresholds (Codex ⌊0.9 W⌋, Claude Code
+   ⌊(W − 20,000) × p⌋, Continue CLI ⌈0.35 W⌉); at every window they were recorded with (272,000, 200,000, 40,000) the
+   rounded term is whole, so the file's bound is the original's exactly, and the spec stays without a rounding member.
+   At other windows a file's condition can hold one or two tokens later than the original's. In double precision
+   p × 200,000 lands just above the whole number for p = 0.07, 0.14, 0.28, 0.55 and 0.56 (e.g. 14,000.000000000002), so
+   Claude Code at those override percentages would compact one token later (not recorded; 22 % is exact). A `floor`
+   member, or comparing with a tolerance, would close both; neither was needed for the four.
+2. **`less` stays a whole number.** Claude Code's `less` is 200 × p (the copy refuses a percentage whose 200 p isn't
+   whole) and MiniMax Code's automatic trigger would need `less: 15564.8` (0.95 × 16,384) as a window bound, so its
+   automatic trigger stays an absolute number in its file (the copy's window is fixed; MiniMax compares with `>`, so
+   each bound is the trigger + 1).
+3. **A largest of several bounds is several conditions**, not a second list form: Continue CLI's three pieces are three
+   `tokens` conditions in one `when` (the host is still asked once).
+4. **What a hook after a compaction sees** is the replaced context rendered from the log, so it needs no new input
+   member; `@compaction` already marks the replacement, which is how a hook leaves a compaction's request out (Kimi
+   Code's date-change reminder).
+
 ## 0.7.4 — 2026-12-04 (not tagged)
 
 Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.4" in its header; schema `schema/harness.v0.7.json`
