@@ -1,5 +1,95 @@
 # Changelog
 
+## 0.7.6 — 2026-12-10 (not tagged)
+
+Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.6" in its header; schema `schema/harness.v0.7.json`
+likewise). The user's decision 37 of 2026-12-10 (Mouseion's `plan-automation.md` §4): review 6 is 0.7.6, over
+Mouseion's specialized pilot and round 2 (AIDE ML, browser-use, pine, Open Deep Research, Nod, little-coder, Vanna,
+AgentLab, PR-Agent, Stagehand, STORM, GPT-Researcher, DR Tulu 2, ChatDev, Prospero): the needs two harnesses share
+(sampling parameters, structured output, a result without the wrapper, a context message only when it changed) and
+nine small forms. Not in 0.7.6 (the same decision): GPT-Researcher's sub-query fallback with another model, Stagehand's
+schema from the user's script, request parameters from a `pre_request` hook, and sessions of runs, workflow graphs and
+call pipelines (the host's, §13 now says so).
+
+### Moving a file from 0.7.5 to 0.7.6
+- **In the file:** change `spec: harness/0.7.5` to `spec: harness/0.7.6`. A 0.7.6 engine rejects `harness/0.7.5`.
+- **What may change in the tokens:** for a file that uses none of the new forms, nothing but `harness_hash` (the spec
+  value). Every 0.7.5 conformance fixture changed in `harness_hash` only; all 49 Mouseion entries moved (the Rust
+  entries' `Cargo.lock` pins too), and 588 of 588 recordings replay as before.
+- **New file member forms:** `request.temperature`, `top_p`, `n`, `response_format`; `wrap: false` on a `pre_tool`
+  `deny` and a `post_tool` `replace`; `when: {changed: <member>, of: <hook id or list>}`; `lead` and `before` on an
+  unwrapped `user_prompt` `add_context`; `start: request`; `message: {role: assistant}` on a context message;
+  the built-in `core_replace`; `argument_text: {form: python_dumps, ascii: false}`; a tool's `max_per_reply` and the
+  text `over_reply_limit`; `${NAME:keep}`; a `key` member on the built-ins (read only by `changed`). A file without them
+  is valid as before.
+- **Hosts:** a response may say `cached: true` (logged); an adapter renders `temperature`, `top_p`, `n` and
+  `response_format` in its provider's form; the hooks after a request with a `response_format` see `reply.output` or
+  `reply.invalid_output`; a request the adapter fails on its own deadline is a failure like any other (§14).
+
+### Spec
+- **Sampling parameters** (§9.5): `temperature` and `top_p` (non-negative numbers) and `n` (a positive integer) in
+  `request`, in the file and on a `retry` or a `continue` (STORM's extension request: `n: 1`, `temperature: 0.0`).
+- **Structured output** (§5.3, §9.5, §14): `request.response_format: {name, schema, strict?}` (`name` matches
+  `^[a-zA-Z0-9_-]{1,64}$`; `schema` a JSON Schema the engine compiles). The engine reads the reply's text as JSON (§1)
+  against it: `reply.output` when it reads and is valid, else `reply.invalid_output` (the reasons); neither on a failed
+  request or one without a format. Chat Completions: `{"type": "json_schema", "json_schema": {name, schema, strict}}`.
+- **The result itself** (§5.4, §9.3): `wrap: false` on a `pre_tool` `deny` and a `post_tool` `replace`: the tool
+  message is the text as given, logged whole.
+- **Only when changed** (§5.5): `{changed: <member>, of?}` compares the hook's filled `with` member with its value at
+  the latest firing (not `allow`, not failed) of this hook or of the hooks `of` names, in this run; it holds when none
+  has fired. It is checked after the log conditions and before `messages` and `tokens`.
+- **The user's message** (§5.4): on an unwrapped `user_prompt` `add_context`, `lead` (the text leads the user's message,
+  joined with `join`) and `before` (a message of its own in front of it). Order: `before` items, `lead` items, the
+  user's message, the rest.
+- **Small ones:** `start: request` (§2, §8: a top-level run's first turn has no user message); an assistant context
+  message (§5.4: no group, no lead; rendered with no calls); no system message for an empty system prompt (§9); the
+  built-in `core_replace` (§6: `with {text, key?}` on `user_prompt`, the text whole); `argument_text: {form:
+  python_dumps, ascii: false}` (§9.4); `max_per_reply` (§3.2, §8: checked after the unknown-tool check, with no hooks;
+  default text `{tool} was not run: at most {max} calls of it per reply`); `${NAME:keep}` (§2.1: no slot);
+  `cached: true` (§7, §14); a note that an adapter may fail a request on its own deadline (§14); and a sentence that
+  sessions, workflow graphs and call pipelines are the host's (§13).
+
+### Engines
+- Python, TypeScript and Rust: the request parameters and `response_format` (schema compiled at load, the reply read
+  after each answered request: `output` / `invalid_output`, not logged); `wrap: false` on the two decisions
+  (`WRAPPED_RESULTS`); the `changed` condition (each run keeps the latest filled value per hook); `lead` and `before`
+  in the renderer; `start: request`; the assistant context message; `core_replace`; `python_dumps_text(raw, indented,
+  ascii)`; `max_per_reply` before the argument check; the `:keep` placeholder form; `cached` among the response extras.
+  The Chat Completions adapter (`to_chat` / `toChat` / `to_chat`) writes `response_format` in its json_schema form.
+- Conformance: every fixture moved to `harness/0.7.6` (only `harness_hash` changed); 10 new fixtures (`v076-*`:
+  request-sampling, response-format, wrap-results, changed, start-request, assistant-context, core-replace,
+  python-dumps-unicode, max-per-reply, cached); harness files `valid/v076-features.yaml` and `invalid/v076-*` (17, with
+  a 0.7.5 file); value vectors for `python_dumps` with `ascii: false`; adapter vectors for the new parameters (with
+  their key order). Python 658 tests, TypeScript 625, Rust 41 groups (121 of 121 fixtures), all pass.
+
+### Mouseion (the entries that use the new forms, each in its own commit)
+GPT-Researcher (`temperature` in its three files), STORM (`temperature`/`top_p` in the file, `n`/`temperature` on the
+extension's `retry`, `cached`), ChatDev (`temperature` in each node file), Open Deep Research (`response_format`,
+`python_dumps` with `ascii: false`, `max_per_reply`), little-coder (the write guard as a `pre_tool` `deny`, `wrap:
+false`), DR Tulu 2 (the budget notices as a `post_tool` `replace`, `wrap: false`), pine (the acknowledgement as an
+assistant context message, the note with `changed`, `lead` and `join`, the judge's `core_replace`), Nod (the changed
+owner context with `before` and `changed`), AIDE (`start: request`), AgentLab (`${AXTREE:keep}`). Each runner's
+stand-in for the form is gone; verify 588 of 588.
+
+### What didn't fit, and choices for the user
+1. **Only the Chat Completions adapter is in the engines.** `response_format` and the sampling parameters are rendered
+   for Chat Completions; the Responses and Messages forms stay with the Mouseion wires that need them (none of 0.7.6's
+   users does).
+2. **`changed` compares with the latest firing, not the latest evaluation.** A hook that didn't fire leaves the value
+   it compares against unchanged; that is what pine's note and Nod's owner context need ("what the conversation was
+   last told"). `of` lets two hooks share it (Nod's first copy and its updates).
+3. **`before` only on an unwrapped `user_prompt` `add_context`, not with `join` or `lead`**; an assistant context
+   message only without `group` or `lead`.
+4. **pine's introduction alone** (the note isn't due, but the owner writes for the first time) stays a small handler:
+   no condition says "not changed". A `{changed: …, not: true}` form would take it.
+5. **`reply.output` is not logged** (the log holds the reply's text, from which it is read again); `max_per_reply` runs
+   no hooks for the calls it refuses (ODR writes no hook there).
+6. **Open Deep Research's check is the schema's**: pydantic would accept extra members that `additionalProperties:
+   false` refuses. No recording has one; the stricter check is the format's own meaning.
+7. **Stagehand keeps its stand-ins:** its schema comes from the user's script and each primitive's first request would
+   need `response_format` from a `pre_request` hook (request parameters there are not in 0.7.6); zod's member order is
+   the host's. GPT-Researcher's sub-query fallback (G2) still needs a model change.
+
 ## 0.7.5 — 2026-12-09 (not tagged)
 
 Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.5" in its header; schema `schema/harness.v0.7.json`
