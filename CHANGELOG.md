@@ -1,5 +1,89 @@
 # Changelog
 
+## 0.7.7 — 2026-12-10 (not tagged)
+
+Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.7" in its header). The user's decision 41 of
+2026-12-10 (Mouseion's brief `docs/briefs/fausth-0.7.7.md`): review 7, over Mouseion's specialized round 3 (Skyvern,
+R&D-Agent, DeerFlow, DB-GPT) and the rows of earlier rounds they share: sessions of runs (reversing decision 37's
+sentence that they stay the host's), calls the host runs from a reply, and a lenient reply check. Not in 0.7.7 (the
+same brief): `not` on `changed`, request parameters from `pre_request`, two requests of one run in flight, the retry
+count in `post_response`'s input, program-chosen templates, embeddings.
+
+### Moving a file from 0.7.6 to 0.7.7
+- **In the file:** change `spec: harness/0.7.6` to `spec: harness/0.7.7`. A 0.7.7 engine rejects `harness/0.7.6`.
+- **What may change in the tokens:** for a file that uses none of the new forms, nothing but `harness_hash` (the spec
+  value). Every 0.7.6 conformance fixture changed in `harness_hash` only; all 53 Mouseion entries moved (the Rust
+  entries' `Cargo.lock` pins too), and 634 of 634 recordings replay as before.
+- **New file member forms:** `session: {history: {each?, last?, strip?}}`; `call: {tool, input}` (or a list) and
+  `render` on a `post_response` `allow`, `retry` or `end`; `carry` on a `stop` decision; the standard host value
+  `${CARRY}`; `request.reply_check: {schema?, lenient?}`. A file without them is valid as before.
+- **Hosts:** a host may answer `session()` with `{id, position, runs?, carry?}` before a top-level run (none: the run
+  has no session, as before); the bindings of tools named in `call` answer as tool bindings do; the hooks after a
+  request with a `reply_check` see `reply.output` and `reply.output_text`, or `reply.invalid_output`.
+
+### Spec
+- **Sessions of runs** (§2, §2.1, §7, §8, §9.3, new §13.3), three layers. (1) The host may hand a top-level run its
+  session, `{id, position}` (and the session's earlier runs, `runs: [{task, answer}]`, and `carry`); `run_start`
+  logs `session: {id, position, carry?}`. A malformed answer is an infrastructure failure after `run_start`. (2)
+  `session: {history: {each, last, strip}}` in the file renders the earlier runs as the run's first messages: `each`
+  picks the members of a run (`task`, `answer`), `last` how many runs (the latest), `strip` is accepted for symmetry
+  with §13.1 and drops nothing here; they are logged as one `history` entry, before a launched run's own history.
+  (3) `carry`, a string on any `stop` decision, is logged in the hook entry and in `run_end`, and the session's next
+  run reads it as `${CARRY}` (engine-filled in `with`, over the host's map; a launched run inherits it).
+- **Calls the host runs from a reply** (§5.4, §7, §8, §9.3): `call` on a `post_response` `allow`, `retry` or `end`,
+  one `{tool, input}` or a non-empty list; the tool declared (an `offered: false` one too, not `core_spawn`), the
+  input checked by its schema (`check_arguments`). The engine runs them right after the hook's entry, in order, with
+  no hooks: they count toward `max_tool_calls`, their results are logged as `tool_result`s, the hook entry logs
+  `call: [{call_id, tool, args, args_text?}]` with ids `c<seq of the hook entry>-<index>`, and they are calls of the
+  reply's step for views, counts and streaks. Not rendered by default; `render: true` appends them to the reply's
+  assistant message and their tool messages after its own (while the reply stays rendered).
+- **A lenient reply check** (§5.3, §9.5, §14): `request.reply_check: {schema?, lenient?}`, never sent and not in
+  `params`. Under it the engine reads the reply's text as JSON (against `schema`, else `response_format`'s, else
+  any JSON); `lenient` is `true` or a list of repairs: `fence` (the first ```` ```json ```` block, else the first
+  ```` ``` ```` block), `prose` (the value the text begins with, trailing text dropped), `literals`
+  (`True`/`False`/`None`), `quotes` (single-quoted strings), `commas` (trailing commas). §14 gives the steps
+  precisely (candidates, reading, one left-to-right repair pass). `output_text` is the value written back in
+  `python_dumps` form (`", "`, `": "`, member order kept, `ensure_ascii`); the conversation keeps the reply's text.
+- §13's introduction no longer says sessions are the host's; Appendix B lists what 0.7.7 resolves.
+
+### Engines
+- Python, TypeScript and Rust: `Host.session()` and the session's `run_start`/`history`/`run_end` entries; `carry` and
+  `${CARRY}`; `call`/`render` on `post_response` (the decision split from its calls, the calls' entries, `max_tool_calls`,
+  the view); `reply_check` excluded from `params` and read after each answered request (the lenient reader with its
+  five repairs and `output_text`); load-time checks for `session` and `reply_check`. `replay` reads a fixture's
+  `session.json`.
+- Conformance: every fixture moved to `harness/0.7.7` (only `harness_hash` changed); 6 new fixtures (`v077-*`:
+  session-linked, session-history, carry, post-response-call, post-response-call-render, reply-check-lenient);
+  `valid/v077-features.yaml` and 11 `invalid/v077-*` files (with a 0.7.6 file); `lenient.json` (31 vectors: each
+  repair, their combinations, and the written-back form) and `session.json` (6 vectors of §13.3's selection).
+  Python 726 tests, TypeScript 693, Rust 49 groups (127 of 127 fixtures), all pass.
+
+### Mouseion (the entries that use the new forms, each in its own commit)
+Vanna (each question's run gets its session `{id, position}`), DB-GPT (a question's earlier turns as
+`session.history`, kept with `replace_context` `{keep}`; the ToolPack's native and text-ReAct calls as `call` on the
+reply's `retry`), AgentLab (the `<action>` as a call of `act`, `offered: false`; the next step's hook ends the run),
+GPT-Researcher (the sub-queries' searches as calls of the queries run's reply), R&D-Agent (JSONParser as
+`reply_check {lenient: [fence, prose, literals]}`, `output_text`), Skyvern (each action Skyvern runs as a call of
+the reply after which it runs, 51 of 51; the reply's JSON by `reply_check {lenient: true}`). PR-Agent unchanged (YAML
+is not in the lenient check). Verify 634 of 634.
+
+### What didn't fit, and choices for the user
+1. **`session.history` takes `task` and `answer` only.** §13.1's reasoning, open results and acknowledgements don't
+   apply to a session's runs; `strip` is accepted and drops nothing.
+2. **No built-in `carry`.** A `stop` handler writes it; the engine only logs it and fills `${CARRY}`.
+3. **`call` is a `post_response` decision only.** GPT-Researcher's first search comes before any reply and stays host
+   code; DeerFlow's and DB-GPT's other host steps likewise.
+4. **The lenient check reads JSON only.** PR-Agent's YAML repair is left for a later item. json_repair's further
+   repairs (closing a reply cut at the length limit, unquoted strings) are outside the five: Skyvern's 4 such replies
+   keep Skyvern's parse.
+5. **The reading replaces nothing in the conversation.** `output_text` is for the hooks; the reply's text stays as
+   sent (the brief's "where the harness says" form is not taken: no entry needed it).
+6. **`reply_check` is a request parameter**, so a file sets it for every request; R&D-Agent's non-JSON calls ignore
+   the reading. Setting it per request from `pre_request` stays out with request parameters from `pre_request`.
+7. **R&D-Agent's reading differs from JSONParser's in edge cases** (a bare ```` ``` ```` block, leading white space
+   before a value with trailing text), none in the recordings (85 of 85 JSON replies read the same value). The joined
+   parts of a reply cut at the length limit and pydantic's lax types stay host code.
+
 ## 0.7.6 — 2026-12-10 (not tagged)
 
 Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.6" in its header; schema `schema/harness.v0.7.json`

@@ -1,7 +1,7 @@
 # Fausth engine in Rust (spec v0.7)
 
 The third engine for [spec v0.7](../../docs/spec-v0.7.md), next to `engines/py` and `engines/ts`. It runs only
-`harness/0.7.6` files and reproduces every conformance fixture byte for byte: the log and the rendered requests. It is
+`harness/0.7.7` files and reproduces every conformance fixture byte for byte: the log and the rendered requests. It is
 here so that Mouseion can give a Rust harness (Codex) a runner in its own language.
 
 ## Build, test, replay
@@ -24,8 +24,9 @@ ports of `engine.test.ts`, `schema.test.ts` and `launch.test.ts`), `tests/fire_v
 with the host's values each time they fire) and `tests/includes.rs` (0.7.3: `$include`, `conformance/includes/`);
 `tests/launch.rs` also runs a launched run from the caller's history and `conformance/history.json` (0.7.4);
 `tests/bounds.rs` runs `conformance/bounds.json` (0.7.5: a `tokens` count's bounds and lists of them); `tests/engine.rs`
-also checks what a `post_response` handler reads of a structured reply (0.7.6: `reply.output`, `invalid_output`).
-All pass (release 0.7.6):
+also checks what a `post_response` handler reads of a structured reply (0.7.6: `reply.output`, `invalid_output`);
+`tests/v077.rs` runs `conformance/lenient.json` and `conformance/session.json` and checks host-run calls, sessions,
+`carry` and `reply_check` where a fixture can't (0.7.7). All pass (release 0.7.7):
 
 | Category | Cases |
 |---|---|
@@ -35,14 +36,16 @@ All pass (release 0.7.6):
 | `values.json`: `sorted_ascii` (compact and indented), plus 7 texts that must fail | 9 + 7 |
 | `values.json`: `python_dumps` (compact and indented, written by CPython) | 16 |
 | `values.json`: `python_dumps_unicode` (`ascii: false`, compact and indented, written by CPython) | 17 |
-| `harnesses/valid` (canonical form equals `*.expected`) | 25 |
-| `harnesses/invalid` (each rejected; reasons checked by hand to be the intended ones) | 213 |
+| `harnesses/valid` (canonical form equals `*.expected`) | 26 |
+| `harnesses/invalid` (each rejected; reasons checked by hand to be the intended ones) | 224 |
 | `host-values.json`: filled harnesses and load errors (§2.1) | 53 |
 | `log.json`: log text, views, call ids | 1 text, 3 views, 3 ids |
 | `openai.json`: request, answers, `reasoning_replay` cases, default, invalid values, `params`, `params_076` | 25 |
 | `includes/`: a resolved file, a cycle, a missing file, a non-string `$include` | 3 |
-| `fixtures/*` replayed: `expected.log.jsonl` and `expected.requests.jsonl` byte for byte | 121 of 121 |
+| `fixtures/*` replayed: `expected.log.jsonl` and `expected.requests.jsonl` byte for byte | 127 of 127 |
 | `bounds.json`: a `tokens` count's bounds against the host's answer (§5.5) | 23 |
+| `lenient.json`: the lenient reading and `output_text` (§14) | 31 |
+| `session.json`: a session's earlier runs selected (§13.3) | 6 |
 | launch pair `v06-stop-context` + `v06-stop-title-run`, binding live, both fixtures' expected files | 1 (+ 9 launch tests) |
 
 The differential checks (`examples/differential/run.sh`, needs `node` with `engines/ts` installed and `python3`)
