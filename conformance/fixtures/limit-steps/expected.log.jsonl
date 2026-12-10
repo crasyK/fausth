@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"79e6e58c4acd7647df25c50e259978c348b717ff9abe0a0a88f00556f6497ebb","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"b48afe9a32d88c67e4855b39db68eaf183ae06572edfeb1745fc8ef20086c23c","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use echo.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"n":1},"call_id":"c4-0","tool":"echo"}],"type":"assistant"}

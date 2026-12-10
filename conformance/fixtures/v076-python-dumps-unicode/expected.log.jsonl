@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"5d3309b86755733b1444b4dc7d042067fcbeb930dbea980e525b576fbb2400f1","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"be9050de92c884adf25a442bd1b797e7f875ae30d56cfd74886f2626dba3426d","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"c":"\u0001 ","n":1,"q":"café 日本 🙂"},"args_text":"{\"q\": \"café 日本 🙂\", \"c\": \"\\u0001 \", \"n\": 1.0}","call_id":"u1","tool":"run"},{"args":{"z":"ü"},"args_text":"{\"z\": \"ü\"}","call_id":"u2","tool":"run"}],"type":"assistant"}

@@ -1,9 +1,9 @@
-{"depth":0,"harness_hash":"81b78c794d1ff7b1242a27a4e3c9a17886c2912c1e90ae6c351d76d1732ef164","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"ee873c6cead8b81f1dcaeabeb6c62ac8af36c34cfbd68372028b898a442aa6ca","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use the tools.","type":"system"}
 {"seq":3,"text":"Call zeta.","type":"user"}
 {"seq":4,"step":1,"text":"Calling.","tool_calls":[{"args":{},"call_id":"c4-0","tool":"zeta"}],"type":"assistant"}
 {"call_id":"c4-0","ok":true,"result":"z","seq":5,"tool":"zeta","type":"tool_result"}
-{"harness_hash":"21e1ac35ddc955c2013ae2ebf9272b4198e82cb405991e672ff7fd381b46250e","seq":6,"type":"harness_changed"}
+{"harness_hash":"eb89f55c50199ff48aa904a908f6ee8b3e84bdeb4ff5bc0bf5d546352fb9e91a","seq":6,"type":"harness_changed"}
 {"seq":7,"text":"Use the tools.","type":"system"}
 {"seq":8,"step":2,"text":"Done.","tool_calls":[],"type":"assistant"}
 {"reason":"stop","seq":9,"type":"run_end"}

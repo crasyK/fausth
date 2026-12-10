@@ -1,0 +1,7 @@
+{"depth":0,"harness_hash":"01e692f5fbb3ec5e6de4e3000aa50ecae0a74c2b209dfe58c0ead4fe0cfa6523","seq":1,"session":{"id":"dbgpt-conv-1","position":4},"type":"run_start"}
+{"seq":2,"text":"You are a data assistant.","type":"system"}
+{"messages":[{"role":"user","text":"Q2: name the largest table"},{"role":"assistant","text":"frpm","tool_calls":[]},{"role":"user","text":"Q3: how many rows does it have?"},{"role":"assistant","text":"","tool_calls":[]}],"seq":3,"type":"history"}
+{"seq":4,"text":"Q4: and the smallest?","type":"user"}
+{"decision":"replace_context","event":"pre_request","hook":"memory","messages":[{"keep":0},{"keep":1},{"keep":2},{"keep":3},{"role":"user","text":"Question: Q4: and the smallest?"}],"seq":5,"type":"hook"}
+{"seq":6,"step":1,"text":"satscores","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":7,"type":"run_end"}

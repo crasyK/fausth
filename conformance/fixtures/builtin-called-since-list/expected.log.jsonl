@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"254dab8bea5294d38cf28e9ec601f18cb0b8894d264ea0517424fc28fdf60a15","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"5e9dc6d4f09d74daf33550615af70579ee538b607d7bbcd4bdd01ca5fbb45086","seq":1,"type":"run_start"}
 {"seq":2,"text":"Play chess.","type":"system"}
 {"seq":3,"text":"Your move.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"move":"e2e4"},"call_id":"c4-0","tool":"board_move"}],"type":"assistant"}

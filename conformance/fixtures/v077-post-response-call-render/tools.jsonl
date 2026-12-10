@@ -1,0 +1,4 @@
+{"id": "reply", "ok": true, "result": {"decision": "allow", "render": true, "call": {"tool": "fetch", "input": {"url": "https://example.org/é"}}}}
+{"id": "fetch", "ok": true, "result": {"status": 200}}
+{"id": "search", "ok": true, "result": "one hit"}
+{"id": "reply", "ok": true, "result": {"decision": "allow"}}

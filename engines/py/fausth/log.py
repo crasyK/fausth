@@ -52,12 +52,17 @@ def view(entries: list[dict[str, Any]], scope: Scope, resolve: Callable[[str], s
     runs it was handed (§13.2). `resolve` gives the tool a call's name resolves to (§8.3)."""
     calls: dict[str, dict[str, Any]] = {}
     out: list[dict[str, Any]] = []
+    step = 0
     for e in entries:
         if not in_scope(e, scope):
             continue
         if e["type"] == "assistant":
+            step = e["step"]
             for c in e["tool_calls"]:
                 calls[c["call_id"]] = {"step": e["step"], "tool": resolve(c["tool"]), "args": c["args"]}
+        elif e["type"] == "hook" and "call" in e:
+            for c in e["call"]:  # a `post_response` decision's host-run calls (§5.4), of the reply's step
+                calls[c["call_id"]] = {"step": step, "tool": resolve(c["tool"]), "args": c["args"]}
         elif e["type"] == "hook" and e["event"] == "post_response" and e["decision"] == "modify":
             for c in e["calls"]:  # a renamed call runs under its new name (§5.4)
                 if c["call_id"] in calls:

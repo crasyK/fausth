@@ -1,0 +1,2 @@
+{"messages":[{"role":"user","text":"Page 1: a button [13]."}],"system":"Answer with <action>…</action>.","tools":[]}
+{"messages":[{"role":"user","text":"Page 2: clicked."}],"system":"Answer with <action>…</action>.","tools":[]}

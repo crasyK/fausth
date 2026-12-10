@@ -8,9 +8,10 @@ from . import conditions as cond
 from .harness import (SPAWN_INPUT, TEXTS, TURN, fill, fill_with, harness_errors, harness_hash, live_names, refresh_names,
                       resolve_tool, with_has_placeholders)
 from .log import TOP, Log, Scope, call_id, in_scope, view
-from .render import args_text, hook_wrapper, render, render_parts, values_of
+from .render import args_text, hook_wrapper, render, render_parts, reply_check, values_of
 from .schema import argument_reasons, compile_schema, required_reasons
-from .values import argument_text, canonical, excerpt, parse_json, python_dumps_text, sorted_ascii_text
+from .values import (REPAIRS, argument_text, canonical, excerpt, lenient_read, parse_json, python_dumps_text,
+                     sorted_ascii_text)
 
 
 class InfraFailure(Exception):
@@ -50,6 +51,8 @@ class Host(Protocol):
     # Optional: tokens(input) -> `{tokens}` or `{tokens, messages}`: the host's count of a hook's request (§5.5), for a
     # hook whose `when` or `cut` counts tokens; `input` is the hook input without `view`.
     # Optional: history() -> the messages a launched run starts from (§13.1), or None; asked once, at the run's start.
+    # Optional: session() -> the session a top-level run belongs to (§13.3), `{id, position, runs?, carry?}`, or None;
+    # asked once, before `run_start`.
     # Optional: call_parallel(calls) -> run a reply's calls together (`tool_concurrency: parallel`, §8): `calls` are
     # `{id, input}`; the answers `{index, answer}` in the order they finished. A host without it calls them in turn.
 
@@ -73,7 +76,8 @@ PUSH_BACK = {"pre_tool": "deny", "user_prompt": "deny", "interrupt": "deny", "st
 ENDS_CHAIN = ("deny", "continue", "retry", "end", "reject")
 # The members a `hook` entry logs when its decision has them (§7).
 LOGGED = ("text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply",
-          "replace_context", "role", "join", "lead", "before", "transient", "request", "sticky", "results")
+          "replace_context", "role", "join", "lead", "before", "transient", "request", "sticky", "results", "call",
+          "render", "carry")
 # The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays.
 PLACEMENT = ("role", "join", "lead", "transient")
 # The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too.
@@ -122,6 +126,9 @@ class _Run:
         self.fired: dict[str, tuple[int, dict[str, Any]]] = {}  # each hook's latest firing: its seq and filled `with`
         self.over: set[str] = set()  # the reply's calls beyond their tool's `max_per_reply` (§8)
         self.formats: dict[str, Callable[[Any], bool]] = {}  # compiled response formats' schemas, by canonical form
+        self.session: dict[str, Any] | None = None  # the session the top-level run belongs to (§13.3)
+        self.carry = parent.carry if parent is not None else ""  # `${CARRY}`: what the session's previous run handed on
+        self.carried: str | None = None  # the latest `carry` of this run's `stop` hooks, for its `run_end` (§13.3)
         self._compile()
 
     def _compile(self) -> None:
@@ -193,8 +200,22 @@ class _Run:
 
     def run(self, task: str | None) -> str:
         """Run to the end. A child's only user message is its task; the top level asks the host."""
-        self.append("run_start", {"harness_hash": harness_hash(self.harness), "depth": self.scope.depth})
+        start: dict[str, Any] = {"harness_hash": harness_hash(self.harness), "depth": self.scope.depth}
+        failed = False
+        if self.parent is None:
+            try:
+                self.session = _check_session(self._ask_none("session"))
+            except InfraFailure:
+                failed = True
+            if self.session is not None:
+                self.carry = self.session.get("carry", "")
+                start["session"] = {k: self.session[k] for k in ("id", "position")}
+                if self.carry != "":
+                    start["session"]["carry"] = self.carry
+        self.append("run_start", start)
         try:
+            if failed:
+                raise InfraFailure("malformed session")
             if self.parent is None:
                 self._refresh(True)
             self._start()
@@ -237,7 +258,7 @@ class _Run:
             reason = "infra_failure"
         except HostEnd:
             reason = "host_end"
-        self.append("run_end", {"reason": reason})
+        self.append("run_end", {"reason": reason, **({"carry": self.carried} if self.carried is not None else {})})
         return reason
 
     def _start(self) -> None:
@@ -250,14 +271,19 @@ class _Run:
         self.append("system", {"text": system})
 
     def _history(self) -> None:
-        """A launched run's first messages, the caller's history its binding hands over (§13.1): logged once, after
-        the `system` entry, when there are any."""
+        """A run's first messages: the session's earlier runs as the file's `session.history` selects them (§13.3),
+        then a launched run's caller's history its binding hands over (§13.1); logged once, after the `system` entry,
+        when there are any."""
+        earlier: list[dict[str, Any]] = []
+        decl = self.harness.get("session", {}).get("history")
+        if decl is not None and self.session is not None:
+            earlier = cond.session_history(self.session.get("runs", []), decl)
         f = getattr(self.host, "history", None)
         messages = f() if f is not None else None
-        if messages is None:
-            return
-        if not (isinstance(messages, list) and _is_json(messages) and all(cond.is_message(m) for m in messages)):
+        if messages is not None and not (isinstance(messages, list) and _is_json(messages)
+                                         and all(cond.is_message(m) for m in messages)):
             raise InfraFailure("malformed history")
+        messages = earlier + (messages or [])
         if messages:
             self.append("history", {"messages": messages})
 
@@ -286,6 +312,11 @@ class _Run:
                 continue
             self.append("interrupt", {"source": source, "text": text, "step": self.step})
         self._take_detached(self._ask("detached", self.step))
+
+    def _ask_none(self, method: str) -> Any:
+        """An optional host method's answer, or None for a host without it."""
+        f = getattr(self.host, method, None)
+        return f() if f is not None else None
 
     def _ask(self, method: str, *args: Any) -> Any:
         """An optional host method's answer, or [] for a host without it."""
@@ -340,6 +371,7 @@ class _Run:
             if any(d["decision"] == "end" for d in self._chain("pre_request", {})):
                 raise _Ended("harness_end")
             request, head, groups = render_parts(self.harness, self.log.entries, self.scope)
+            check = reply_check(self.harness, self.log.entries, self.scope)
             response = _check_response(self.host.model(request))
             response_format = request.get("params", {}).get("response_format")
             self.counter["step"] += 1
@@ -357,7 +389,11 @@ class _Run:
             reply = {"text": self.last_text,
                      "tool_calls": [{**call, **({"raw": c["raw"]} if "raw" in c else {})} for call, c in zip(calls, given)]}
             reply.update((k, response[k]) for k in RESPONSE_EXTRAS if k in response and k != "usage")
-            if response_format is not None and "failure" not in response:
+            if check is not None and "failure" not in response:
+                schema = check.get("schema", (response_format or {}).get("schema"))
+                reply.update(self._read_output({"schema": schema} if schema is not None else {}, self.last_text,
+                                               check.get("lenient", False)))
+            elif response_format is not None and "failure" not in response:
                 reply.update(self._read_output(response_format, self.last_text))
             decisions = self._chain("post_response", {"reply": reply, "context": request["messages"], "head": head,
                                                       "groups": groups})
@@ -391,17 +427,30 @@ class _Run:
                     continue
             return
 
-    def _read_output(self, response_format: dict[str, Any], text: str) -> dict[str, Any]:
-        """The engine's reading of a structured reply (§5.3): `output`, the text read as JSON when it is valid against
-        the format's schema, else `invalid_output: true`."""
+    def _read_output(self, response_format: dict[str, Any], text: str, lenient: Any = False) -> dict[str, Any]:
+        """The engine's reading of a structured reply (§5.3, §14): `output`, the text read as JSON (with a lenient check,
+        after its repairs, and `output_text`, the value written back) when it is valid against the schema, else
+        `invalid_output: true`."""
+        raw: str | None = text
+        if lenient is not False:
+            raw = lenient_read(text, REPAIRS if lenient is True else lenient)
         try:
-            value = parse_json(text)
+            if raw is None:
+                raise ValueError("no reading")
+            value = parse_json(raw)
+            canonical(value)
         except (ValueError, RecursionError):
             return {"invalid_output": True}
-        key = canonical(response_format["schema"])
-        if key not in self.formats:
-            self.formats[key] = compile_schema(response_format["schema"])
-        return {"output": value} if self.formats[key](value) else {"invalid_output": True}
+        if "schema" in response_format:
+            key = canonical(response_format["schema"])
+            if key not in self.formats:
+                self.formats[key] = compile_schema(response_format["schema"])
+            if not self.formats[key](value):
+                return {"invalid_output": True}
+        out: dict[str, Any] = {"output": value}
+        if lenient is not False:
+            out["output_text"] = python_dumps_text(raw)
+        return out
 
     def _over_limit(self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> set[str]:
         """The calls of a reply beyond their tool's `max_per_reply` (§3.2, §8): each tool's later calls, in run order."""
@@ -647,7 +696,8 @@ class _Run:
             if with_has_placeholders(w):
                 values = getattr(self.host, "host_values", None)
                 try:
-                    w = fill_with(owner.harness, w, values() if values is not None else {})
+                    # `${CARRY}` is the session's (§13.3), whatever the host's values say.
+                    w = fill_with(owner.harness, w, {**(values() if values is not None else {}), "CARRY": self.carry})
                 except ValueError as e:
                     raise InfraFailure(f"hook {hook['id']}: {e}") from None
             # `changed` (§5.5): the filled member against its text at the latest firing of this hook or those `of` names.
@@ -710,9 +760,17 @@ class _Run:
                 if hook.get("on_failure", "end") == "end":
                     raise InfraFailure(f"hook {hook['id']} failed")
                 continue
+            if "call" in d:
+                # The host's calls get ids of the engine's form, from this entry's `seq` (§5.4, §7).
+                seq = len(self.log.entries) + 1
+                d["call"] = [self._host_call_entry(call_id(seq, i), c) for i, c in enumerate(d["call"])]
             entry = {"hook": hook["id"], "event": event, "decision": d["decision"]}
             entry.update((k, d[k]) for k in LOGGED if k in d)
             logged = self.append("hook", {**entry, **where})
+            if "carry" in d:
+                self.carried = d["carry"]
+            if "call" in d:
+                self._host_calls(d["call"])
             if d["decision"] == "allow":
                 continue
             self.fired[hook["id"]] = (logged["seq"], w)
@@ -731,6 +789,26 @@ class _Run:
             if d["decision"] in ENDS_CHAIN:
                 break
         return acting
+
+    def _host_call_entry(self, cid: str, c: dict[str, Any]) -> dict[str, Any]:
+        """A host-run call as its `hook` entry logs it (§5.4, §7): its id, tool, arguments and their text in the
+        harness's form when it differs from the canonical one."""
+        entry = {"call_id": cid, "tool": c["tool"], "args": c["args"]}
+        text = self.argument_text({"args": c["args"]})
+        if text != canonical(c["args"]):
+            entry["args_text"] = text
+        return entry
+
+    def _host_calls(self, calls: list[dict[str, Any]]) -> None:
+        """A `post_response` decision's calls (§5.4): each counted as a call, run by its tool's binding, its answer
+        logged as its `tool_result`; no hooks run for them."""
+        for c in calls:
+            if self.tool_calls_used >= self.limits["max_tool_calls"]:
+                raise _Ended("limit")
+            for r in self._ancestry():
+                r.tool_calls_used += 1
+            answer = _check_answer(self.host.call(c["tool"], c["args"]), self.schemas.get(f"tools.{c['tool']}.output"))
+            self._result(c, c["tool"], answer)
 
     def _changed(self, c: dict[str, Any], hook: dict[str, Any], w: dict[str, Any]) -> bool:
         """A `changed` condition (§5.5): whether the member's filled text differs from its text at the latest firing of
@@ -820,6 +898,52 @@ class _Run:
         if not isinstance(decision, str) or (decision != "allow" and decision not in ALLOWED[event]):
             return None
         members = sorted(k for k in out if k != "decision")
+        # A `post_response` decision's host-run calls (§5.4), a `stop` decision's carry (§13.3).
+        extra: dict[str, Any] = {}
+        if event == "post_response" and ("call" in out or "render" in out):
+            if decision not in ("allow", "retry", "end"):
+                return None
+            calls = self._calls_of(out)
+            if calls is None:
+                return None
+            extra = {"call": calls, **({"render": out["render"]} if "render" in out else {})}
+            members = [k for k in members if k not in ("call", "render")]
+            out = {k: v for k, v in out.items() if k not in ("call", "render")}
+        if event == "stop" and "carry" in out:
+            if not (isinstance(out["carry"], str) and _is_json(out["carry"])):
+                return None
+            extra = {"carry": out["carry"]}
+            members = [k for k in members if k != "carry"]
+            out = {k: v for k, v in out.items() if k != "carry"}
+        d = self._decision(hook, owner, event, inp, out, decision, members, head, groups, tool, ids, cap, cap_context)
+        return None if d is None else {**d, **extra}
+
+    def _calls_of(self, out: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """A decision's `call`: one `{tool, input}` or a non-empty list of them, each `tool` a declared tool and its
+        `input` passing the tool's check (§8); `render` a boolean. None if they are wrong."""
+        given = out.get("call")
+        if "render" in out and not isinstance(out["render"], bool):
+            return None
+        items = given if isinstance(given, list) else [given]
+        if not items or not _is_json(items):
+            return None
+        tools = self.harness.get("tools", {})
+        calls = []
+        for c in items:
+            if not (isinstance(c, dict) and set(c) == {"tool", "input"} and isinstance(c["tool"], str)
+                    and c["tool"] in tools and c["tool"] != "core_spawn"):
+                return None
+            level = tools[c["tool"]].get("check_arguments", self.harness.get("check_arguments", "schema"))
+            if level == "schema" and not self.schemas[f"tools.{c['tool']}.input"](c["input"]):
+                return None
+            if level == "required" and required_reasons(tools[c["tool"]].get("input"), c["input"]):
+                return None
+            calls.append({"tool": c["tool"], "args": c["input"]})
+        return calls
+
+    def _decision(self, hook: dict[str, Any], owner: _Run, event: str, inp: dict[str, Any], out: dict[str, Any],
+                  decision: str, members: list[str], head: int, groups: list[str], tool: str | None,
+                  ids: list[str] | None, cap: Callable[[str], str], cap_context: Callable[[str], str]) -> dict[str, Any] | None:
         if decision == "allow":
             return {"hook": hook, "decision": decision} if not members else None
         if decision == "modify" and event == "pre_check":
@@ -1099,8 +1223,47 @@ def request_params(v: Any, harness: dict[str, Any]) -> dict[str, Any] | None:
             continue
         if k == "response_format" and _is_response_format(x):
             continue
+        if k == "reply_check" and _is_reply_check(x):
+            continue
         return None
     return v
+
+
+def _is_reply_check(v: Any) -> bool:
+    """A `reply_check` (§9.5, §14, 0.7.7): an optional JSON Schema object `schema` that compiles, and `lenient`, a
+    boolean or a non-empty list of distinct repairs."""
+    if not (isinstance(v, dict) and set(v) <= {"schema", "lenient"}):
+        return False
+    lenient = v.get("lenient", False)
+    if not (isinstance(lenient, bool) or (isinstance(lenient, list) and lenient and len(set(map(str, lenient))) == len(lenient)
+                                          and all(isinstance(r, str) and r in REPAIRS for r in lenient))):
+        return False
+    if "schema" not in v:
+        return True
+    if not isinstance(v["schema"], dict):
+        return False
+    try:
+        compile_schema(v["schema"])
+        return True
+    except ValueError:
+        return False
+
+
+def _check_session(v: Any) -> dict[str, Any] | None:
+    """The host's session (§13.3): None, or `{id, position}` with optional `runs` (each `{task, answer}`, strings) and
+    `carry` (a string). Anything else is an infrastructure failure."""
+    if v is None:
+        return None
+    ok = (isinstance(v, dict) and {"id", "position"} <= set(v) <= {"id", "position", "runs", "carry"}
+          and isinstance(v["id"], str) and v["id"] != "" and _is_count(v["position"]) and v["position"] >= 1
+          and isinstance(v.get("carry", ""), str)
+          and isinstance(v.get("runs", []), list)
+          and all(isinstance(r, dict) and set(r) == {"task", "answer"} and isinstance(r["task"], str)
+                  and isinstance(r["answer"], str) for r in v.get("runs", []))
+          and _is_json(v))
+    if not ok:
+        raise InfraFailure("malformed session")
+    return {**v, "position": int(v["position"])}
 
 
 _FORMAT_NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")

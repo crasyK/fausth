@@ -48,9 +48,18 @@ export function inScope(e: Entry, scope: Scope): boolean {
 export function view(entries: readonly Entry[], scope: Scope, resolve: (name: string) => string = (n) => n): ViewEntry[] {
   const calls = new Map<string, { step: number; tool: string; args: Json }>();
   const out: ViewEntry[] = [];
+  let step = 0;
   for (const e of entries) {
     if (!inScope(e, scope)) continue;
+    if (e.type === "hook" && Array.isArray(e.call)) {
+      // A `post_response` decision's host-run calls (§5.4), of the reply's step.
+      for (const c of e.call as { call_id: string; tool: string; args: Json }[]) {
+        calls.set(c.call_id, { step, tool: resolve(c.tool), args: c.args });
+      }
+      continue;
+    }
     if (e.type === "assistant") {
+      step = e.step as number;
       for (const c of e.tool_calls as { call_id: string; tool: string; args: Json }[]) {
         calls.set(c.call_id, { step: e.step as number, tool: resolve(c.tool), args: c.args });
       }

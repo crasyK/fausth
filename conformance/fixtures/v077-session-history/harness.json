@@ -1,0 +1,39 @@
+{
+ "spec": "harness/0.7.7",
+ "name": "session-history",
+ "prompt": "You are a data assistant.",
+ "session": {
+  "history": {
+   "each": [
+    "task",
+    "answer"
+   ],
+   "last": 2,
+   "strip": "<note>[^<]*</note>"
+  }
+ },
+ "handlers": {
+  "memory": {
+   "input": {
+    "type": "object",
+    "required": [
+     "context"
+    ],
+    "properties": {
+     "context": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "memory",
+   "on": "pre_request",
+   "run": "memory"
+  }
+ ]
+}

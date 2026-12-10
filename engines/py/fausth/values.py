@@ -171,3 +171,152 @@ def hash(value: Any) -> str:  # noqa: A001 (the spec's name)
 def excerpt(s: str, n: int) -> str:
     """`s` if it has at most `n` code points, else its first `n` code points and `…[truncated]`."""
     return s if len(s) <= n else s[:n] + TRUNCATED
+
+
+# The lenient reading of a reply (§14, 0.7.7): the repairs, in the order a list names them for nobody but the reader.
+REPAIRS = ("fence", "prose", "literals", "quotes", "commas")
+_WS = " \t\n\r"
+_FENCE = re.compile(r"```\r?\n")
+_SCALAR = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null")
+_LITERALS = {"True": "true", "False": "false", "None": "null"}
+
+
+def _strict(text: str) -> bool:
+    try:
+        canonical(parse_json(text))
+        return True
+    except (ValueError, RecursionError):
+        return False
+
+
+def fenced(text: str) -> str | None:
+    """The text of a reply's first fenced block (§14): after the first "```json", else after the first "```" that
+    ends its line, up to the next "```", trimmed of JSON white space; None without one."""
+    i = text.find("```json")
+    if i >= 0:
+        start = i + 7
+    else:
+        m = _FENCE.search(text)
+        if m is None:
+            return None
+        start = m.start() + 3
+    end = text.find("```", start)
+    return None if end < 0 else text[start:end].strip(_WS)
+
+
+def leading_value(text: str) -> str | None:
+    """The JSON value a text begins with, after JSON white space (§14): an object or array to its matching bracket, a
+    string to its closing quote (each read with JSON's strings and escapes), else the longest number or literal; None
+    when there is none."""
+    i = len(text) - len(text.lstrip(_WS))
+    if i >= len(text):
+        return None
+    ch = text[i]
+    if ch in "{[\"":
+        depth, j, n = 0, i, len(text)
+        while j < n:
+            c = text[j]
+            if c == '"':
+                j += 1
+                while j < n and text[j] != '"':
+                    j += 2 if text[j] == "\\" else 1
+                if j >= n:
+                    return None
+                if depth == 0:
+                    return text[i:j + 1]
+            elif c in "{[":
+                depth += 1
+            elif c in "}]":
+                depth -= 1
+                if depth == 0:
+                    return text[i:j + 1]
+            j += 1
+        return None
+    m = _SCALAR.match(text, i)
+    return text[i:m.end()] if m else None
+
+
+def repaired(text: str, repairs: tuple[str, ...] | list[str]) -> str:
+    """A text with the literal repairs (§14) made in one pass from left to right, outside JSON strings: `literals`
+    writes the words True, False and None as true, false and null; `quotes` writes a string in single quotes in double
+    ones (`\\'` becomes `'`, a `"` inside is escaped, other escapes stay); `commas` drops a comma that only white space
+    separates from a closing `}` or `]`."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+            out.append(text[i:j])
+            i = j
+        elif ch == "'" and "quotes" in repairs:
+            j, buf, closed = i + 1, ['"'], False
+            while j < n:
+                d = text[j]
+                if d == "\\" and j + 1 < n:
+                    buf.append("'" if text[j + 1] == "'" else text[j:j + 2])
+                    j += 2
+                elif d == "'":
+                    closed = True
+                    j += 1
+                    break
+                else:
+                    buf.append('\\"' if d == '"' else d)
+                    j += 1
+            if not closed:
+                out.append(text[i:])
+                break
+            out.append("".join(buf) + '"')
+            i = j
+        elif ch == "," and "commas" in repairs:
+            k = i + 1
+            while k < n and text[k] in _WS:
+                k += 1
+            if not (k < n and text[k] in "}]"):
+                out.append(ch)
+            i += 1
+        elif ch.isascii() and (ch.isalpha() or ch == "_"):
+            j = i + 1
+            while j < n and text[j].isascii() and (text[j].isalnum() or text[j] == "_"):
+                j += 1
+            word = text[i:j]
+            out.append(_LITERALS.get(word, word) if "literals" in repairs else word)
+            i = j
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def lenient_read(text: str, repairs: tuple[str, ...] | list[str]) -> str | None:
+    """A reply's text read with the named repairs (§14, 0.7.7): the JSON text it reads as, or None. The candidates are
+    the text and (`fence`) its fenced block's text; each is read as JSON, with `prose` also as the value it begins
+    with; then, with any literal repair named, each candidate repaired, read the same way. The first that reads wins."""
+    candidates = [text]
+    if "fence" in repairs:
+        inner = fenced(text)
+        if inner is not None:
+            candidates.append(inner)
+
+    def read(c: str) -> str | None:
+        if _strict(c):
+            return c
+        if "prose" in repairs:
+            v = leading_value(c)
+            if v is not None and _strict(v):
+                return v
+        return None
+
+    for c in candidates:
+        r = read(c)
+        if r is not None:
+            return r
+    if any(k in repairs for k in ("literals", "quotes", "commas")):
+        for c in candidates:
+            r = read(repaired(c, repairs))
+            if r is not None:
+                return r
+    return None

@@ -1,0 +1,41 @@
+{
+ "spec": "harness/0.7.7",
+ "name": "call-render",
+ "prompt": "P.",
+ "argument_text": "python_dumps",
+ "tools": {
+  "search": {
+   "description": "Search.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "q": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "fetch": {
+   "description": "Fetch a page.",
+   "offered": false,
+   "input": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ "handlers": {
+  "reply": {}
+ },
+ "hooks": [
+  {
+   "id": "reply",
+   "on": "post_response",
+   "run": "reply"
+  }
+ ]
+}

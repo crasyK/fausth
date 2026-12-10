@@ -24,6 +24,8 @@ export interface FixtureFiles {
   tokens?: string;
   /** `history.json`: the messages a launched run starts from (§13.1, §14). */
   history?: string;
+  /** `session.json`: the session the run belongs to (§13.3, §14). */
+  session?: string;
 }
 
 type Line = { [member: string]: unknown };
@@ -46,6 +48,7 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
   const hostTexts = lines(files.host_text);
   const counts = lines(files.tokens);
   const history = files.history === undefined ? null : (JSON.parse(files.history) as unknown);
+  const session = files.session === undefined ? null : (JSON.parse(files.session) as unknown);
   const requests: string[] = [];
   /** Answers recorded in tools.jsonl, taken in order. */
   const answer = (id: string) => {
@@ -111,6 +114,9 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
     },
     history() {
       return history;
+    },
+    session() {
+      return session;
     },
     hostText() {
       // The next line's text; none when the file has no more lines (the engine writes "").

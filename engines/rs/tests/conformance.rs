@@ -233,13 +233,14 @@ fn harness_tool_order_hash_and_fill() {
         ))
         .unwrap()
     };
-    let h = Harness::new(ordered("harness/0.7.6"));
+    let h = Harness::new(ordered("harness/0.7.7"));
     assert_eq!(h.tool_ids(), ["2", "10", "zeta", "Alpha", "007"]);
     assert!(fausth::harness_errors(h.value()).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.6")).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.7.2")).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.7.4")).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.7.5")).is_empty());
+    assert!(!fausth::harness_errors(&ordered("harness/0.7.6")).is_empty());
     let ids = Value::Array(["2", "10", "zeta", "Alpha", "007"].map(Value::from).to_vec());
     assert_eq!(h.hash(), hash(&Value::Array(vec![h.value().clone(), ids])).unwrap());
 

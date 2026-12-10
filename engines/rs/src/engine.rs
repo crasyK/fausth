@@ -5,11 +5,11 @@ use crate::harness::{
     Hook, TEXTS, TURN,
 };
 use crate::log::{call_id, in_scope, kind, view_resolved, Log, Scope};
-use crate::render::{render_parts, values_of, ToolCall};
+use crate::render::{render_parts, reply_check, values_of, ToolCall};
 use crate::schema::{argument_reasons, compile_schema, required_reasons, Check};
 use crate::value::{
-    argument_text, canon, canonical, excerpt, is_json, parse_json, python_dumps_text, sorted_ascii_text, ArgumentForm,
-    Map, Value,
+    argument_text, canon, canonical, excerpt, is_json, lenient_read, parse_json, python_dumps_text, sorted_ascii_text,
+    ArgumentForm, Map, Value, REPAIRS,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -92,6 +92,11 @@ pub trait Host {
     fn history(&mut self) -> Option<Value> {
         None
     }
+    /// The session a top-level run belongs to (§13.3), `{id, position, runs?, carry?}`, or `None`; asked once, before
+    /// `run_start`.
+    fn session(&mut self) -> Option<Value> {
+        None
+    }
 }
 
 impl<H: Host + ?Sized> Host for &mut H {
@@ -134,6 +139,9 @@ impl<H: Host + ?Sized> Host for &mut H {
     fn history(&mut self) -> Option<Value> {
         (**self).history()
     }
+    fn session(&mut self) -> Option<Value> {
+        (**self).session()
+    }
 }
 
 impl<H: Host + ?Sized> Host for Box<H> {
@@ -175,6 +183,9 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn history(&mut self) -> Option<Value> {
         (**self).history()
+    }
+    fn session(&mut self) -> Option<Value> {
+        (**self).session()
     }
 }
 
@@ -309,8 +320,11 @@ struct Decision {
     message: Option<Value>,
     messages: Option<Value>,
     system: Option<String>,
-    /// 0.7.3's members, logged as given: `role`, `join`, `lead`, `transient`, `request`, `sticky`, `results`.
+    /// 0.7.3's members, logged as given: `role`, `join`, `lead`, `transient`, `request`, `sticky`, `results`; 0.7.7's
+    /// `render` and `carry`.
     extra: Map,
+    /// A `post_response` decision's host-run calls (§5.4): each tool and its arguments.
+    host_calls: Option<Vec<(String, Value)>>,
 }
 
 impl Decision {
@@ -332,6 +346,7 @@ impl Decision {
             messages: None,
             system: None,
             extra: Map::new(),
+            host_calls: None,
         }
     }
 
@@ -345,6 +360,9 @@ impl Decision {
         d
     }
 }
+
+/// What a handler's decision adds beside its own members (§5.4, §13.3): host-run calls, and `render` or `carry`.
+type More = (Option<Vec<(String, Value)>>, Map);
 
 /// The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too.
 const WRAPS: [Event; 3] = [Event::UserPrompt, Event::PreRequest, Event::Stop];
@@ -392,6 +410,8 @@ struct Run {
     over: HashSet<String>,
     /// Compiled response formats' schemas, by canonical form (§5.3).
     formats: HashMap<String, Check>,
+    /// The latest `carry` of this run's `stop` hooks, for its `run_end` (§13.3).
+    carried: Option<String>,
 }
 
 fn compile(harness: &Harness) -> HashMap<String, Check> {
@@ -436,6 +456,7 @@ impl Run {
             fired: HashMap::new(),
             over: HashSet::new(),
             formats: HashMap::new(),
+            carried: None,
         }
     }
 
@@ -505,11 +526,14 @@ struct Engine<'h> {
     /// The current step (§8), shared by every run in the log.
     step: u64,
     runs: Vec<Run>,
+    /// The session the top-level run belongs to (§13.3), and `${CARRY}`, what its previous run handed on.
+    session: Option<Value>,
+    carry: String,
 }
 
 /// Run a valid harness to its end on a host and return the log (§8).
 pub fn run(harness: &Harness, host: &mut dyn Host) -> Log {
-    let mut engine = Engine { host, log: Log::new(), step: 0, runs: Vec::new() };
+    let mut engine = Engine { host, log: Log::new(), step: 0, runs: Vec::new(), session: None, carry: String::new() };
     engine.runs.push(Run::new(harness.clone(), Scope::TOP, Limits::top(harness), Vec::new()));
     engine.run(None);
     engine.log
@@ -562,18 +586,39 @@ impl Engine<'_> {
 
     /// Run the current run to its end. A child's only user message is its task; the top level asks the host.
     fn run(&mut self, task: Option<String>) -> Reason {
-        let members = obj(vec![
+        let mut members = obj(vec![
             ("harness_hash", Value::from(self.cur().harness.hash())),
             ("depth", Value::from(self.cur().scope.depth)),
         ]);
+        let mut failed = false;
+        if !self.is_child() {
+            match check_session(self.host.session()) {
+                Ok(s) => self.session = s,
+                Err(()) => failed = true,
+            }
+            if let Some(s) = &self.session {
+                self.carry = s.get_str("carry").unwrap_or_default().to_owned();
+                let mut shown = obj(vec![("id", s.get("id").cloned().unwrap_or(Value::Null))]);
+                shown.insert("position", s.get("position").cloned().unwrap_or(Value::Null));
+                if !self.carry.is_empty() {
+                    shown.insert("carry", Value::from(self.carry.clone()));
+                }
+                members.insert("session", Value::Object(shown));
+            }
+        }
         self.append("run_start", members);
-        let reason = match self.body(task) {
+        let body = if failed { Err(Halt::Infra) } else { self.body(task) };
+        let reason = match body {
             Err(Halt::Ended(r)) => r,
             Err(Halt::Infra) => Reason::InfraFailure,
             Err(Halt::HostEnd) => Reason::HostEnd,
             Ok(()) => unreachable!("a run ends by a halt"),
         };
-        self.append("run_end", obj(vec![("reason", Value::from(reason.name()))]));
+        let mut end = obj(vec![("reason", Value::from(reason.name()))]);
+        if let Some(c) = self.cur().carried.clone() {
+            end.insert("carry", Value::from(c));
+        }
+        self.append("run_end", end);
         reason
     }
 
@@ -633,14 +678,24 @@ impl Engine<'_> {
     /// A launched run's first messages, the caller's history its binding hands over (§13.1): logged once, after the
     /// `system` entry, when there are any.
     fn history(&mut self) -> Step<()> {
-        let Some(messages) = self.host.history().filter(|v| !v.is_null()) else { return Ok(()) };
-        let fine =
-            messages.as_array().is_some_and(|m| m.iter().all(crate::conditions::is_message)) && is_json(&messages);
-        if !fine {
-            return Err(Halt::Infra);
+        // The session's earlier runs as the file's `session.history` selects them (§13.3), first.
+        let mut all = Vec::new();
+        if let (Some(decl), Some(session)) =
+            (self.cur().harness.0.get("session").and_then(|s| s.get("history")), &self.session)
+        {
+            let runs = session.get("runs").and_then(Value::as_array).cloned().unwrap_or_default();
+            all = crate::conditions::session_history(&runs, decl);
         }
-        if !messages.as_array().is_some_and(Vec::is_empty) {
-            self.append("history", obj(vec![("messages", messages)]));
+        if let Some(messages) = self.host.history().filter(|v| !v.is_null()) {
+            let fine =
+                messages.as_array().is_some_and(|m| m.iter().all(crate::conditions::is_message)) && is_json(&messages);
+            if !fine {
+                return Err(Halt::Infra);
+            }
+            all.extend(messages.as_array().cloned().unwrap_or_default());
+        }
+        if !all.is_empty() {
+            self.append("history", obj(vec![("messages", Value::Array(all))]));
         }
         Ok(())
     }
@@ -769,6 +824,7 @@ impl Engine<'_> {
                 return Err(Halt::Ended(Reason::HarnessEnd));
             }
             let (request, head, groups) = render_parts(&self.cur().harness, &self.log.entries, &self.cur().scope);
+            let check = reply_check(&self.cur().harness, &self.log.entries, &self.cur().scope);
             let response = check_response(self.host.model(&request)?)?;
             let response_format = request.params.as_ref().and_then(|p| p.get("response_format")).cloned();
             self.step += 1;
@@ -810,8 +866,17 @@ impl Engine<'_> {
                     reply.insert(k, v.clone());
                 }
             }
-            if let (Some(format), None) = (&response_format, response.get("failure")) {
-                for (k, v) in self.read_output(format, &text).iter() {
+            if response.get("failure").is_none() {
+                let read = match (&check, &response_format) {
+                    (Some(check), format) => {
+                        let schema = check.get("schema").or_else(|| format.as_ref().and_then(|f| f.get("schema")));
+                        let lenient = check.get("lenient").cloned().unwrap_or(Value::Bool(false));
+                        Some(self.read_output(schema.cloned().as_ref(), &text, &lenient))
+                    }
+                    (None, Some(format)) => Some(self.read_output(format.get("schema"), &text, &Value::Bool(false))),
+                    (None, None) => None,
+                };
+                for (k, v) in read.iter().flat_map(Map::iter) {
                     reply.insert(k.clone(), v.clone());
                 }
             }
@@ -886,19 +951,42 @@ impl Engine<'_> {
         }
     }
 
-    /// The engine's reading of a structured reply (§5.3): `output`, the text read as JSON when it is valid against the
-    /// format's schema, else `invalid_output: true`.
-    fn read_output(&mut self, format: &Value, text: &str) -> Map {
+    /// The engine's reading of a structured reply (§5.3, §14): `output`, the text read as JSON (with a lenient check,
+    /// after its repairs, and `output_text`, the value written back) when it is valid against the schema, else
+    /// `invalid_output: true`.
+    fn read_output(&mut self, schema: Option<&Value>, text: &str, lenient: &Value) -> Map {
         let mut out = Map::new();
-        let schema = format.get("schema").expect("a checked response_format");
-        let key = canon(schema);
-        let run = self.cur_mut();
-        let check = run
-            .formats
-            .entry(key)
-            .or_insert_with(|| compile_schema(schema).expect("a checked response_format's schema compiles"));
-        match parse_json(text) {
-            Ok(value) if check.is_valid(&value) => out.insert("output", value),
+        let repairs: Option<Vec<&str>> = match lenient {
+            Value::Bool(true) => Some(REPAIRS.to_vec()),
+            Value::Array(a) => Some(a.iter().filter_map(Value::as_str).collect()),
+            _ => None,
+        };
+        let raw = match &repairs {
+            Some(r) => lenient_read(text, r),
+            None => Some(text.to_owned()),
+        };
+        let value = raw.as_deref().and_then(|r| parse_json(r).ok()).filter(|v| canonical(v).is_ok());
+        let valid = match (&value, schema) {
+            (None, _) => false,
+            (Some(_), None) => true,
+            (Some(v), Some(schema)) => {
+                let key = canon(schema);
+                let run = self.cur_mut();
+                let check = run
+                    .formats
+                    .entry(key)
+                    .or_insert_with(|| compile_schema(schema).expect("a checked schema compiles"));
+                check.is_valid(v)
+            }
+        };
+        match value {
+            Some(v) if valid => {
+                out.insert("output", v);
+                if repairs.is_some() {
+                    let text = python_dumps_text(raw.as_deref().unwrap_or_default(), false, true);
+                    out.insert("output_text", Value::from(text.unwrap_or_default()));
+                }
+            }
             _ => out.insert("invalid_output", Value::Bool(true)),
         }
         out
@@ -1322,7 +1410,9 @@ impl Engine<'_> {
             }
             // The strings of `with`, filled with the host's values now (§2.1).
             let with = if with_has_placeholders(Some(&hook.with)) {
-                let values = self.host.host_values().unwrap_or_default();
+                let mut values = self.host.host_values().unwrap_or_default();
+                // `${CARRY}` is the session's (§13.3), whatever the host's values say.
+                values.insert("CARRY", Value::from(self.carry.clone()));
                 match fill_with(&self.runs[owner].harness.0, &hook.with, &values) {
                     Ok(w) => w,
                     Err(_) => return Err(Halt::Infra),
@@ -1489,10 +1579,39 @@ impl Engine<'_> {
             for (k, v) in d.extra.iter() {
                 entry.insert(k.clone(), v.clone());
             }
+            // The host's calls get ids of the engine's form, from this entry's `seq` (§5.4, §7).
+            let host_calls: Vec<(String, String, Value)> = d
+                .host_calls
+                .iter()
+                .flatten()
+                .enumerate()
+                .map(|(i, (tool, args))| {
+                    (crate::log::call_id(self.log.entries.len() + 1, i), tool.clone(), args.clone())
+                })
+                .collect();
+            if d.host_calls.is_some() {
+                let logged = host_calls
+                    .iter()
+                    .map(|(id, tool, args)| {
+                        let mut m = obj(vec![("call_id", id.clone().into()), ("tool", tool.clone().into())]);
+                        m.insert("args", args.clone());
+                        let text = self.cur().argument_text(args, None, false);
+                        if text != canon(args) {
+                            m.insert("args_text", text.into());
+                        }
+                        Value::Object(m)
+                    })
+                    .collect();
+                entry.insert("call", Value::Array(logged));
+            }
             if let Some(id) = call_id {
                 entry.insert("call_id", id.into());
             }
             self.append("hook", entry);
+            if let Some(c) = d.extra.get_str("carry") {
+                self.cur_mut().carried = Some(c.to_owned());
+            }
+            self.host_calls(host_calls)?;
             if d.decision == "allow" {
                 continue;
             }
@@ -1600,6 +1719,97 @@ impl Engine<'_> {
         tool: Option<&str>,
         ids: &[String],
     ) -> Step<Option<Decision>> {
+        let mut more = None;
+        let d = self.decide_core(hook, owner, event, input, w, head, tool, ids, &mut more)?;
+        Ok(d.map(|mut d| {
+            if let Some((calls, extra)) = more {
+                d.host_calls = calls;
+                for (k, v) in extra.iter() {
+                    d.extra.insert(k.clone(), v.clone());
+                }
+            }
+            d
+        }))
+    }
+
+    /// A `post_response` decision's calls (§5.4): each counted as a call, run by its tool's binding, its answer logged
+    /// as its `tool_result`; no hooks run for them.
+    fn host_calls(&mut self, calls: Vec<(String, String, Value)>) -> Step<()> {
+        for (id, tool, args) in calls {
+            if self.cur().tool_calls_used as f64 >= self.cur().limits.get("max_tool_calls") {
+                return Err(Halt::Ended(Reason::Limit));
+            }
+            for run in &mut self.runs {
+                run.tool_calls_used += 1;
+            }
+            let answer = self.host.call(&tool, &args)?;
+            let (ok, value) = check_answer(answer, self.cur().schemas.get(&format!("tools.{tool}.output")))?;
+            let call = Call {
+                logged: Value::Null,
+                id,
+                tool: tool.clone(),
+                args,
+                args_text: None,
+                malformed: None,
+                raw: None,
+                parse_error: String::new(),
+            };
+            self.result(&call, &tool, ok, value);
+        }
+        Ok(())
+    }
+
+    /// A decision's `call`: one `{tool, input}` or a non-empty list of them, each `tool` a declared tool and its `input`
+    /// passing the tool's check (§8); `render` a boolean. `None` if they are wrong.
+    fn calls_of(&self, out: &Map) -> Option<Vec<(String, Value)>> {
+        if out.get("render").is_some_and(|r| r.as_bool().is_none()) {
+            return None;
+        }
+        let given = out.get("call")?;
+        let items = match given {
+            Value::Array(a) => a.clone(),
+            other => vec![other.clone()],
+        };
+        if items.is_empty() || !items.iter().all(is_json) {
+            return None;
+        }
+        let harness = &self.cur().harness;
+        let mut calls = Vec::new();
+        for c in items {
+            let o = c.as_object()?;
+            if o.len() != 2 || !o.contains_key("input") {
+                return None;
+            }
+            let tool = o.get_str("tool")?;
+            let t = harness.tool(tool).filter(|_| tool != "core_spawn")?;
+            let input = o.get("input")?;
+            let level = t.get_str("check_arguments").or(harness.option("check_arguments")).unwrap_or("schema");
+            if level == "schema"
+                && !self.cur().schemas.get(&format!("tools.{tool}.input")).is_some_and(|s| s.is_valid(input))
+            {
+                return None;
+            }
+            if level == "required" && !required_reasons(t.get("input").unwrap_or(&Value::Null), input).is_empty() {
+                return None;
+            }
+            calls.push((tool.to_owned(), input.clone()));
+        }
+        Some(calls)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn decide_core(
+        &mut self,
+        hook: &Hook,
+        owner: usize,
+        event: Event,
+        input: &Value,
+        w: &Value,
+        head: (usize, &[String]),
+        tool: Option<&str>,
+        ids: &[String],
+        more: &mut Option<More>,
+    ) -> Step<Option<Decision>> {
         let max = self.cur().limits.hook_text();
         let max_context = self.cur().limits.context_text();
         let cap = |t: &str| excerpt(t, max);
@@ -1655,6 +1865,29 @@ impl Engine<'_> {
         if decision != "allow" && !allowed(event).contains(&decision) {
             return Ok(None);
         }
+        // A `post_response` decision's host-run calls (§5.4), a `stop` decision's carry (§13.3).
+        let mut stripped = out.clone();
+        let decision = decision.to_owned();
+        let decision = decision.as_str();
+        if event == Event::PostResponse && (out.contains_key("call") || out.contains_key("render")) {
+            if !matches!(decision, "allow" | "retry" | "end") {
+                return Ok(None);
+            }
+            let Some(calls) = self.calls_of(out) else { return Ok(None) };
+            let mut extra = Map::new();
+            if let Some(r) = out.get("render") {
+                extra.insert("render", r.clone());
+            }
+            *more = Some((Some(calls), extra));
+            stripped.remove("call");
+            stripped.remove("render");
+        }
+        if event == Event::Stop && out.contains_key("carry") {
+            let Some(c) = out.get("carry").filter(|c| c.as_str().is_some() && is_json(c)) else { return Ok(None) };
+            *more = Some((None, obj(vec![("carry", c.clone())])));
+            stripped.remove("carry");
+        }
+        let out = &stripped;
         let mut names: Vec<&String> = out.keys().filter(|k| *k != "decision").collect();
         names.sort();
         let members = names.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",");
@@ -1937,6 +2170,7 @@ pub fn request_params(v: &Value, harness: &Harness) -> Option<Value> {
             "temperature" | "top_p" => matches!(x, Value::Number(n) if *n >= 0.0),
             "n" => x.as_f64().is_some_and(|n| n >= 1.0 && n.fract() == 0.0),
             "response_format" => is_response_format(x),
+            "reply_check" => is_reply_check(x),
             _ => false,
         };
         if !ok {
@@ -1944,6 +2178,58 @@ pub fn request_params(v: &Value, harness: &Harness) -> Option<Value> {
         }
     }
     Some(v.clone())
+}
+
+/// A `reply_check` (§9.5, §14, 0.7.7): an optional JSON Schema object `schema` that compiles, and `lenient`, a boolean
+/// or a non-empty list of distinct repairs.
+fn is_reply_check(v: &Value) -> bool {
+    let Some(m) = v.as_object() else { return false };
+    if !m.keys().all(|k| k == "schema" || k == "lenient") {
+        return false;
+    }
+    let lenient_ok = match m.get("lenient") {
+        None | Some(Value::Bool(_)) => true,
+        Some(Value::Array(a)) => {
+            !a.is_empty()
+                && a.iter()
+                    .enumerate()
+                    .all(|(i, r)| r.as_str().is_some_and(|r| REPAIRS.contains(&r)) && !a[..i].contains(r))
+        }
+        _ => false,
+    };
+    if !lenient_ok {
+        return false;
+    }
+    match m.get("schema") {
+        None => true,
+        Some(schema @ Value::Object(_)) => compile_schema(schema).is_ok(),
+        _ => false,
+    }
+}
+
+/// The host's session (§13.3): `None`, or `{id, position}` with optional `runs` (each `{task, answer}`, strings) and
+/// `carry` (a string). Anything else is an infrastructure failure (`Err`).
+fn check_session(v: Option<Value>) -> Result<Option<Value>, ()> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(None) };
+    let Some(m) = v.as_object() else { return Err(()) };
+    let ok = m.keys().all(|k| ["id", "position", "runs", "carry"].contains(&k.as_str()))
+        && m.get_str("id").is_some_and(|id| !id.is_empty())
+        && m.get("position").and_then(Value::as_f64).is_some_and(|p| p >= 1.0 && p.fract() == 0.0)
+        && m.get("carry").is_none_or(|c| c.as_str().is_some())
+        && m.get("runs").is_none_or(|r| {
+            r.as_array().is_some_and(|runs| {
+                runs.iter().all(|r| {
+                    r.as_object()
+                        .is_some_and(|o| o.len() == 2 && o.get_str("task").is_some() && o.get_str("answer").is_some())
+                })
+            })
+        })
+        && is_json(&v);
+    if ok {
+        Ok(Some(v))
+    } else {
+        Err(())
+    }
 }
 
 /// A `rewrite` (§5.4, `pre_request`): `results`, a non-empty list of `{call_id, text}` naming tool messages of the

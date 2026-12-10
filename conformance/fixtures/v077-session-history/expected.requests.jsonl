@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","text":"Q2: name the largest table"},{"role":"assistant","text":"frpm","tool_calls":[]},{"role":"user","text":"Q3: how many rows does it have?"},{"role":"assistant","text":"","tool_calls":[]},{"role":"user","text":"Question: Q4: and the smallest?"}],"system":"You are a data assistant.","tools":[]}

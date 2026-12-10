@@ -53,15 +53,31 @@ pub fn finished_calls(entries: &[Entry], scope: &Scope, resolve: &dyn Fn(&str) -
     let mut calls: Vec<(String, Item)> = Vec::new();
     let mut out = Vec::new();
     let find = |calls: &mut Vec<(String, Item)>, id: &str| calls.iter().position(|(c, _)| c == id);
+    let mut step = 0;
     for e in entries.iter().filter(|e| in_scope(e, scope)) {
         match kind(e) {
             "assistant" => {
+                step = num(e, "step");
                 for c in e.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
                     let item = Item {
                         tool: resolve(c.get_str("tool").unwrap_or_default()),
                         args: c.get("args").cloned().unwrap_or(Value::Null),
                         malformed: c.get("malformed").is_some(),
                         step: num(e, "step"),
+                        seq: 0,
+                        done: None,
+                    };
+                    calls.push((c.get_str("call_id").unwrap_or_default().to_owned(), item));
+                }
+            }
+            "hook" if e.get("call").is_some() => {
+                // A `post_response` decision's host-run calls (§5.4), of the reply's step.
+                for c in e.get("call").and_then(Value::as_array).into_iter().flatten() {
+                    let item = Item {
+                        tool: resolve(c.get_str("tool").unwrap_or_default()),
+                        args: c.get("args").cloned().unwrap_or(Value::Null),
+                        malformed: false,
+                        step,
                         seq: 0,
                         done: None,
                     };
@@ -490,6 +506,42 @@ pub fn select_history(context: &[Value], decl: &Value) -> Vec<Value> {
             a.insert("text", Value::from(text));
             a.insert("tool_calls", Value::Array(Vec::new()));
             msgs.push(Value::Object(a));
+        }
+    }
+    msgs
+}
+
+/// The messages a run starts from, its session's earlier runs (§13.3): the newest `last` runs, each its task as a user
+/// message and its answer as an assistant message (those `each` names), with `strip` applied as §13.1's step 3 but no
+/// message dropped.
+pub fn session_history(runs: &[Value], decl: &Value) -> Vec<Value> {
+    let chosen = match decl.get("last").and_then(Value::as_f64) {
+        Some(last) => &runs[runs.len().saturating_sub(last as usize)..],
+        None => runs,
+    };
+    let each: Vec<String> = match decl.get("each").and_then(Value::as_array) {
+        Some(a) => a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        None => vec!["task".into(), "answer".into()],
+    };
+    let re = decl.get_str("strip").map(|p| ecma_regex(p).expect("a valid harness's patterns compile"));
+    let text = |t: &str| match &re {
+        Some(re) => trim_js(&re.replace_all(t, "")),
+        None => t.to_owned(),
+    };
+    let mut msgs = Vec::new();
+    for r in chosen {
+        if each.iter().any(|k| k == "task") {
+            let mut m = Map::new();
+            m.insert("role", Value::from("user"));
+            m.insert("text", Value::from(text(r.get_str("task").unwrap_or_default()).as_str()));
+            msgs.push(Value::Object(m));
+        }
+        if each.iter().any(|k| k == "answer") {
+            let mut m = Map::new();
+            m.insert("role", Value::from("assistant"));
+            m.insert("text", Value::from(text(r.get_str("answer").unwrap_or_default()).as_str()));
+            m.insert("tool_calls", Value::Array(vec![]));
+            msgs.push(Value::Object(m));
         }
     }
     msgs

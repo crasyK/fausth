@@ -369,6 +369,20 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
                         c.update(model)
                 continue
             if event == "post_response":
+                if reply is not None and e.get("render") is True:
+                    # The host's calls join the reply as calls of it, their tool messages after its own (§5.4, §9.3).
+                    item, tool_items = reply["item"], reply["tools"]
+                    at = next(i for i, x in enumerate(items) if x is item) + 1 + len(tool_items)
+                    added = []
+                    for c in e["call"]:
+                        shown_call = {k: v for k, v in c.items()}
+                        item["tool_calls"].append(shown_call)
+                        slot = {"call_id": c["call_id"], "tool": c["tool"], "modifies": [], "contexts": [], "ok": True,
+                                "reply": item, "finished": False}
+                        slots[c["call_id"]] = slot
+                        added.append({"role": "tool", "slot": slot})
+                    items[at:at] = added
+                    reply["tools"] = tool_items + added
                 if reply is not None and decision == "modify":
                     # The listed calls, in that order, under their names; their tool messages likewise (§9.3).
                     item, tool_items = reply["item"], reply["tools"]
@@ -486,8 +500,26 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
         t = shown_tool(tid, declared[tid])
         tools.append({"name": tid, **t, "description": _live(harness, t["description"], values)})
     request: dict[str, Any] = {"system": system, "tools": tools, "messages": messages}
-    rest = {k: v for k, v in params.items() if k != "tools"}
+    rest = {k: v for k, v in params.items() if k not in ("tools", "reply_check")}  # neither is sent (§9.5)
     if rest:
         request["params"] = rest
     front_groups = list(dict.fromkeys(m["group"] for m in head if "group" in m))
     return request, len(in_front), front_groups
+
+
+def reply_check(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> dict[str, Any] | None:
+    """The next request's `reply_check` (§9.5, §14): the request's parameters as `params` are made (the file's
+    `request`, the sticky ones, the latest decision's after the last `assistant` entry), which adapters don't send."""
+    sticky: dict[str, Any] = {}
+    once: dict[str, Any] = {}
+    for e in entries:
+        if not in_scope(e, scope):
+            continue
+        if e["type"] == "assistant":
+            once = {}
+        elif e["type"] == "hook" and "request" in e:
+            if e.get("sticky") is True:
+                sticky = {**sticky, **e["request"]}
+            else:
+                once = dict(e["request"])
+    return {**harness.get("request", {}), **sticky, **once}.get("reply_check")

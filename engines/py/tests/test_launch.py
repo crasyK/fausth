@@ -93,9 +93,9 @@ def test_a_stop_handler_launches_the_harness_its_hook_hands_it_and_both_logs_sta
     assert [e["hook"] for e in logs[0].entries if e["type"] == "hook"] == ["save"]
 
 
-SUMMARIZER = {"spec": "harness/0.7.6", "name": "summarizer", "prompt": "Summarize the text in one line."}
+SUMMARIZER = {"spec": "harness/0.7.7", "name": "summarizer", "prompt": "Summarize the text in one line."}
 ORCHESTRATOR = {
-    "spec": "harness/0.7.6", "name": "orchestrator", "prompt": "Delegate.",
+    "spec": "harness/0.7.7", "name": "orchestrator", "prompt": "Delegate.",
     "tools": {"run_agent": {"description": "Run a sub-agent harness on a task.", "input": {
         "type": "object", "required": ["harness", "task"], "additionalProperties": False,
         "properties": {"harness": {"type": "object"}, "task": {"type": "string"}}}}},
@@ -143,7 +143,7 @@ def test_a_handed_harness_that_cannot_run_is_world_feedback_for_a_tool(harness):
 
 
 def test_a_handed_harness_that_cannot_run_fails_a_handlers_hook():
-    caller = {"spec": "harness/0.7.6", "name": "c", "prompt": "p", "handlers": {"make_title": {}},
+    caller = {"spec": "harness/0.7.7", "name": "c", "prompt": "p", "handlers": {"make_title": {}},
               "hooks": [{"id": "title", "on": "stop", "run": "make_title", "with": {"harness": {"name": "x"}}}]}
     log = run(caller, Scripted([{"text": "Hi."}], {"make_title": harness_binding(Scripted([]), lambda i: "t")}, user=["Hello."]))
     assert [e.get("decision") for e in log.entries if e["type"] == "hook"] == ["failed"]
@@ -161,7 +161,7 @@ def test_a_launched_run_that_ends_without_an_answer_is_the_bindings_infrastructu
     log = run(ORCHESTRATOR, orchestrator_host(harness_binding(Scripted([reply]), task_argument)))
     assert log.entries[-1]["reason"] == "infra_failure"
     # ... and fails a handler's hook, which on_failure: skip lets pass.
-    caller = {"spec": "harness/0.7.6", "name": "c", "prompt": "p", "handlers": {"make_title": {}},
+    caller = {"spec": "harness/0.7.7", "name": "c", "prompt": "p", "handlers": {"make_title": {}},
               "hooks": [{"id": "title", "on": "stop", "run": "make_title", "on_failure": "skip",
                          "with": {"harness": SUMMARIZER}}]}
     log = run(caller, Scripted([{"text": "Hi."}], {"make_title": harness_binding(Scripted([reply]), lambda i: "t")},
@@ -197,7 +197,7 @@ def test_a_launched_harness_gets_the_launching_hosts_values():
 def test_a_launched_run_starts_from_the_callers_history():
     """0.7.4 (§13.1): a handler's `history` hands the launched run the hook input's `context`, selected, as its first
     messages; the launched run logs them as its `history` entry and its requests start with them."""
-    handed = {"spec": "harness/0.7.6", "name": "extract", "prompt": "Extract."}
+    handed = {"spec": "harness/0.7.7", "name": "extract", "prompt": "Extract."}
     context = [{"role": "user", "text": "<system-reminder>r</system-reminder>\n\nTask."},
                {"role": "assistant", "text": "", "tool_calls": [{"call_id": "c1", "tool": "t", "args": {}}], "reasoning": "x"}]
     logs = []

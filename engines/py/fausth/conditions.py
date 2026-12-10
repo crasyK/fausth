@@ -41,13 +41,18 @@ def finished_calls(entries: list[dict[str, Any]], scope: Scope, resolve: Callabl
     its step, the tool it ran as, the arguments it ran with, how it finished and whether its text was malformed."""
     calls: dict[str, dict[str, Any]] = {}
     out: list[dict[str, Any]] = []
+    step = 0
     for e in entries:
         if not in_scope(e, scope):
             continue
         if e["type"] == "assistant":
+            step = e["step"]
             for c in e["tool_calls"]:
                 calls[c["call_id"]] = {"step": e["step"], "tool": resolve(c["tool"]), "args": c["args"],
                                        "malformed": "malformed" in c}
+        elif e["type"] == "hook" and "call" in e:
+            for c in e["call"]:  # a `post_response` decision's host-run calls (§5.4), of the reply's step
+                calls[c["call_id"]] = {"step": step, "tool": resolve(c["tool"]), "args": c["args"], "malformed": False}
         elif e["type"] == "hook" and e["event"] == "post_response" and e["decision"] == "modify":
             for c in e["calls"]:
                 if c["call_id"] in calls:
@@ -280,6 +285,25 @@ def select_history(context: list[dict[str, Any]], decl: dict[str, Any]) -> list[
                  for c in last["tool_calls"]]
     if "ack" in decl and msgs[-1]["role"] != "assistant":
         msgs.append({"role": "assistant", "text": decl["ack"], "tool_calls": []})
+    return msgs
+
+
+def session_history(runs: list[dict[str, Any]], decl: dict[str, Any]) -> list[dict[str, Any]]:
+    """The messages a run starts from, its session's earlier runs (§13.3): the newest `last` runs, each its task as a
+    user message and its answer as an assistant message (those `each` names), with `strip` applied as §13.1's step 3."""
+    chosen = runs[-decl["last"]:] if "last" in decl else runs
+    each = decl.get("each", ["task", "answer"])
+    msgs: list[dict[str, Any]] = []
+    for r in chosen:
+        if "task" in each:
+            msgs.append({"role": "user", "text": r["task"]})
+        if "answer" in each:
+            msgs.append({"role": "assistant", "text": r["answer"], "tool_calls": []})
+    if "strip" in decl:
+        # Each match removed and the text trimmed, as §13.1's step 3, but no message is dropped: an earlier run's
+        # empty answer is a message too.
+        pattern = re.compile(js_regex(decl["strip"]))
+        msgs = [{**m, "text": _trim(pattern.sub("", m["text"]))} for m in msgs]
     return msgs
 
 

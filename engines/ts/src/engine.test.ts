@@ -7,7 +7,7 @@ import type { Request } from "./render.js";
 import type { Json } from "./values.js";
 
 const harness: Harness = {
-  spec: "harness/0.7.6", name: "n", prompt: "p",
+  spec: "harness/0.7.7", name: "n", prompt: "p",
   tools: { edit: { description: "Edit.", input: { type: "object", required: ["path"], properties: { path: { type: "string" } } } } },
   texts: { invalid_arguments: "Validation failed for tool \"{tool}\":\n{reasons}" },
 };
@@ -76,7 +76,7 @@ for (const extra of [{ finish: 1 }, { failure: null }]) {
 }
 
 const format: Harness = {
-  spec: "harness/0.7.6", name: "f", prompt: "p", handlers: { check: {} },
+  spec: "harness/0.7.7", name: "f", prompt: "p", handlers: { check: {} },
   hooks: [{ id: "check", on: "post_response", run: "check" }],
   request: { response_format: { name: "answer", schema: { type: "object", properties: { a: { type: "string" } }, required: ["a"] } } },
 };

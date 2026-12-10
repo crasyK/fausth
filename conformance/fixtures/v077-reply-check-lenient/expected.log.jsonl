@@ -1,0 +1,12 @@
+{"depth":0,"harness_hash":"deddccf2b771fca8855a7e09ecdbdf2a89aaddb9195f762edc23580767b88126","seq":1,"type":"run_start"}
+{"seq":2,"text":"Answer in JSON.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"Here:\n```json\n{\"ok\": True, \"n\": [1, 2.5,], \"s\": \"café\"}\n```\nDone.","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"r1","request":{"reply_check":{"lenient":["quotes","literals"],"schema":{"type":"object"}}},"seq":5,"text":"Again, strictly.","type":"hook"}
+{"seq":6,"step":2,"text":"{'ok': None, 'why': 'it\\'s \"done\"'}","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"r2","seq":7,"type":"hook"}
+{"seq":8,"step":3,"text":"no JSON here","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"r3","request":{"reply_check":{"lenient":["prose"]}},"seq":9,"sticky":true,"type":"hook"}
+{"seq":10,"step":4,"text":"{\"ok\": false, \"b\": 1} and some words after","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"r4","seq":11,"type":"hook"}
+{"reason":"stop","seq":12,"type":"run_end"}

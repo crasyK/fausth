@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"669741446a162ad38aa62ab3b4f6541bf685b85fb94db1f50c242ff73ff27905","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"9eda25e6459a8793fb86fb2321d09761a838881ab686891ea9597dcd0b842bc9","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"decision":"replace","event":"user_prompt","hook":"judge","seq":3,"text":"Judge this:\nx = 1 \"quoted\"","type":"hook"}
 {"seq":4,"text":"Judge this:\nx = 1 \"quoted\"","type":"user"}

@@ -1,0 +1,56 @@
+{
+ "spec": "harness/0.7.7",
+ "name": "action-from-text",
+ "prompt": "Answer with <action>…</action>.",
+ "tools": {
+  "act": {
+   "description": "Run a browser action.",
+   "offered": false,
+   "input": {
+    "type": "object",
+    "required": [
+     "action"
+    ],
+    "properties": {
+     "action": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "note": {
+   "description": "Write a note.",
+   "offered": false,
+   "check_arguments": "none",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "step": {
+   "input": {
+    "type": "object",
+    "properties": {
+     "view": {
+      "type": "array"
+     }
+    }
+   }
+  },
+  "reply": {}
+ },
+ "hooks": [
+  {
+   "id": "step",
+   "on": "pre_request",
+   "run": "step"
+  },
+  {
+   "id": "reply",
+   "on": "post_response",
+   "run": "reply"
+  }
+ ]
+}

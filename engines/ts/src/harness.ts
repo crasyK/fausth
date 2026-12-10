@@ -39,7 +39,13 @@ export interface Handler {
 export interface RequestParams {
   max_tokens?: number; reasoning_effort?: string; tool_choice?: string; tools?: string[];
   temperature?: number; top_p?: number; n?: number; response_format?: ResponseFormat;
+  /** The engine's reading of the reply, not sent (§9.5, §14, 0.7.7). */
+  reply_check?: ReplyCheck;
 }
+/** A reply check (§14, 0.7.7): an optional schema and the lenient reading's repairs. */
+export interface ReplyCheck { schema?: Schema; lenient?: boolean | string[] }
+/** How a run starts from its session's earlier runs (§13.3, 0.7.7). */
+export interface SessionHistory { each?: ("task" | "answer")[]; last?: number; strip?: string }
 /** A structured reply's format (§9.5, 0.7.6). */
 export interface ResponseFormat { name: string; schema: Schema; strict?: boolean }
 export type HostValue = string | { name: string; refresh?: "request" };
@@ -87,10 +93,12 @@ export interface Harness {
   request?: RequestParams;
   /** What starts the run (§8 step 2): the user's message, or with `request` the first request (0.7.6). */
   start?: "user" | "request";
+  /** How the run starts from its session's earlier runs (§13.3, 0.7.7). */
+  session?: { history?: SessionHistory };
 }
 
-/** The only spec value this engine runs: a 0.7.6 engine runs only `harness/0.7.6` files (spec, Versions). */
-export const SPEC = "harness/0.7.6";
+/** The only spec value this engine runs: a 0.7.7 engine runs only `harness/0.7.7` files (spec, Versions). */
+export const SPEC = "harness/0.7.7";
 
 /** The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3). */
 export const TEXTS: Record<TextName, { placeholders: string[]; default?: string }> = {
@@ -144,7 +152,7 @@ export function harnessHash(h: Harness): Promise<string> {
 }
 
 /** The standard host values (§2.1); a file declares any other name it uses in `host_values`. */
-export const STANDARD_VALUES = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER"] as const;
+export const STANDARD_VALUES = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER", "CARRY"] as const;
 const BLOCK = /\n\n\$\{if (!?)([A-Z][A-Z0-9_]*)\}\n([\s\S]*?)\n\$\{end\}(?=\n\n|$)/g;
 const LINE_IF = /^\$\{if (!?)([A-Z][A-Z0-9_]*)\}$/;
 const SLOT = /\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|$)/g;
@@ -488,6 +496,16 @@ export function harnessErrors(value: unknown): string[] {
     } catch (e) {
       errors.push(`request.response_format.schema: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+  if (h.request?.reply_check?.schema !== undefined) {
+    try {
+      compileSchema(h.request.reply_check.schema);
+    } catch (e) {
+      errors.push(`request.reply_check.schema: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (h.session?.history?.strip !== undefined && !compiles(h.session.history.strip)) {
+    errors.push("session.history.strip: not a valid regular expression");
   }
   const declared = new Set<string>();
   for (const v of h.host_values ?? []) {

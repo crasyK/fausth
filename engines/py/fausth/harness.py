@@ -20,7 +20,7 @@ from yaml.scanner import Scanner
 from .schema import compile_schema, js_regex, structure_validator
 from .values import canonical, hash, json_escaped, member_names, number
 
-SPEC = "harness/0.7.6"  # the only spec value this engine runs (spec, Versions)
+SPEC = "harness/0.7.7"  # the only spec value this engine runs (spec, Versions)
 
 # The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3).
 TEXTS = {
@@ -76,7 +76,7 @@ def harness_hash(harness: dict[str, Any]) -> str:
 
 
 # The standard host values (§2.1); a file declares any other name it uses in `host_values`.
-STANDARD_VALUES = ("CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER")
+STANDARD_VALUES = ("CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER", "CARRY")
 _BLOCK = re.compile(r"\n\n\$\{if (!?)([A-Z][A-Z0-9_]*)\}\n(.*?)\n\$\{end\}(?=\n\n|\Z)", re.S)
 _SLOT = re.compile(r"\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|\Z)")
 _TOKEN = re.compile(r"\$\$\{|\$\{([A-Z][A-Z0-9_]*)(:json|:keep)?\}|\$\{(?:if |end\}|else\})")
@@ -535,6 +535,14 @@ def harness_errors(value: Any) -> list[str]:
             compile_schema(value["request"]["response_format"]["schema"])
         except ValueError as e:
             errors.append(f"request.response_format.schema: {e}")
+    if "schema" in value.get("request", {}).get("reply_check", {}):
+        try:
+            compile_schema(value["request"]["reply_check"]["schema"])
+        except ValueError as e:
+            errors.append(f"request.reply_check.schema: {e}")
+    strip = value.get("session", {}).get("history", {}).get("strip")
+    if strip is not None and not _compiles(strip):
+        errors.append("session.history.strip: not a valid regular expression")
     declared: set[str] = set()
     for n, _ in _declared(value):
         if n in declared:

@@ -1,0 +1,4 @@
+{"messages":[{"role":"user","text":"Go."}],"system":"Answer in JSON.","tools":[]}
+{"messages":[{"role":"user","text":"Go.\n\n<hook event=\"post_response\" id=\"r1\" decision=\"retry\">Again, strictly.</hook>"}],"system":"Answer in JSON.","tools":[]}
+{"messages":[{"role":"user","text":"Go.\n\n<hook event=\"post_response\" id=\"r1\" decision=\"retry\">Again, strictly.</hook>"}],"system":"Answer in JSON.","tools":[]}
+{"messages":[{"role":"user","text":"Go.\n\n<hook event=\"post_response\" id=\"r1\" decision=\"retry\">Again, strictly.</hook>"}],"system":"Answer in JSON.","tools":[]}

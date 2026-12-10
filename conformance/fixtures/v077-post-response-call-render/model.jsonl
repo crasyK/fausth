@@ -1,0 +1,2 @@
+{"text": "Searching.", "tool_calls": [{"tool": "search", "args": {"q": "fausth"}, "call_id": "call_1"}]}
+{"text": "Found it."}

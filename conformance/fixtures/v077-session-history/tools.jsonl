@@ -1,0 +1,1 @@
+{"id": "memory", "ok": true, "result": {"decision": "replace_context", "messages": [{"keep": 0}, {"keep": 1}, {"keep": 2}, {"keep": 3}, {"role": "user", "text": "Question: Q4: and the smallest?"}]}}

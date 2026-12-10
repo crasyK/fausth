@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"c5db3a967943158a5b1442c598cee2f67a02a905f16f7bfbddd44bbcfa3e9c62","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"05c64887cc3ff5658eb46a03ce0aac0782d172e366e5ad7fe70798663b2c4191","seq":1,"type":"run_start"}
 {"seq":2,"text":"Play chess.","type":"system"}
 {"seq":3,"text":"Open.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"move":"E2E4"},"call_id":"c4-0","tool":"board_move"},{"args":{"move":"e7e5"},"call_id":"c4-1","tool":"board_move"}],"type":"assistant"}

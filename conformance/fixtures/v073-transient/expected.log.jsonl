@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"b9c046241d01a4b0519a72dfb05e894bd30ef164835b06bdb65290093ea994ff","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"63635d08c218211c521b3cec9efc49fca54308cebffe94abc3a10d8e581f426a","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"decision":"failed","event":"pre_request","hook":"bad","seq":4,"type":"hook"}

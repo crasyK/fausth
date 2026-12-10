@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"59c41f9ee6d65067ea862bd5ba3c8decbf62de027a72d1d9dde3a9a9a1817cbc","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"80ffaab7c19c03ec2704ef737d1cfe182ef3091860d7dfc6fcded0880c68e4f9","seq":1,"type":"run_start"}
 {"seq":2,"text":"Take notes.","type":"system"}
 {"seq":3,"text":"Note it.","type":"user"}
 {"reason":"infra_failure","seq":4,"type":"run_end"}

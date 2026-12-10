@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"b9b125e5fe42a061b9ae76e0c17d7ab21ae0d8f83df715a054d284ae58b6230b","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"5026d9c468e832b6f2f7673f7b5934ac6b848277eefff4538a8b1011fc67c349","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"list-skills","seq":2,"text":"Skills: chess-openings.","type":"hook"}
 {"decision":"add_context","event":"session_start","hook":"house-rules","seq":3,"text":"Answer in one line.","type":"hook"}
 {"seq":4,"text":"You are a chess coach.\n\n<hook event=\"session_start\" id=\"list-skills\" decision=\"add_context\">Skills: chess-openings.</hook>\n\n<hook event=\"session_start\" id=\"house-rules\" decision=\"add_context\">Answer in one line.</hook>","type":"system"}

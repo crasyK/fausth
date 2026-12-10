@@ -1,0 +1,18 @@
+{
+ "id": "dbgpt-conv-1",
+ "position": 4,
+ "runs": [
+  {
+   "task": "Q1: how many tables?",
+   "answer": "Seven."
+  },
+  {
+   "task": "Q2: name the largest table <note>(the user's aside)</note>",
+   "answer": "frpm"
+  },
+  {
+   "task": "Q3: how many rows does it have?",
+   "answer": ""
+  }
+ ]
+}

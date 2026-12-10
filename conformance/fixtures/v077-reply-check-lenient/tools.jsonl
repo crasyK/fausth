@@ -1,0 +1,4 @@
+{"id": "r1", "ok": true, "result": {"decision": "retry", "text": "Again, strictly.", "request": {"reply_check": {"lenient": ["quotes", "literals"], "schema": {"type": "object"}}}}}
+{"id": "r2", "ok": true, "result": {"decision": "retry"}}
+{"id": "r3", "ok": true, "result": {"decision": "retry", "request": {"reply_check": {"lenient": ["prose"]}}, "sticky": true}}
+{"id": "r4", "ok": true, "result": {"decision": "allow"}}

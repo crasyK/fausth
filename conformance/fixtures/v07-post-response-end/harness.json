@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7.6",
+  "spec": "harness/0.7.7",
   "name": "v07-post-response-end",
   "prompt": "Work.",
   "tools": {

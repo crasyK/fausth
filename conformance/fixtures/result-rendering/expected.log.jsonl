@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"2726609ac1454d3485a264c5a3fd3a92556724d136282b53a6c4faab42a3ee17","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"750ef79b8fbafbd8cb95f70fff2547ae6915e459f5847775ab0dc2b650bfd895","seq":1,"type":"run_start"}
 {"seq":2,"text":"Report the record.","type":"system"}
 {"seq":3,"text":"Fetch it.","type":"user"}
 {"reasoning_opaque":{"data":"c2lnbmVk","provider":"example"},"seq":4,"step":1,"text":"","tool_calls":[{"args":{"id":1},"call_id":"c4-0","tool":"data_get"},{"args":{"id":2},"call_id":"c4-1","tool":"data_get"},{"args":{"id":3},"call_id":"c4-2","tool":"data_get"},{"args":{"id":4},"call_id":"c4-3","tool":"data_get"}],"type":"assistant"}

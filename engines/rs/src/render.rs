@@ -825,8 +825,35 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                     continue;
                 }
                 if event == "post_response" {
-                    let Some((seq, own_slots)) = reply.clone() else { continue };
+                    let Some((seq, mut own_slots)) = reply.clone() else { continue };
                     let Some(at) = index_of(&st.items, seq) else { continue };
+                    if e.get("render") == Some(&Value::Bool(true)) {
+                        // The host's calls join the reply as calls of it, their tool messages after its own (§5.4).
+                        let calls: Vec<ToolCall> = e
+                            .get("call")
+                            .and_then(Value::as_array)
+                            .map(|c| c.iter().map(ToolCall::from_value).collect())
+                            .unwrap_or_default();
+                        if let Item::Message(Message::Assistant { tool_calls, .. }, _) = &mut st.items[at] {
+                            tool_calls.extend(calls.iter().cloned());
+                        }
+                        let insert_at = at + 1 + own_slots.len();
+                        let mut added = Vec::new();
+                        for c in calls {
+                            st.slots.push(Slot {
+                                call_id: c.call_id.clone(),
+                                tool: c.tool.clone(),
+                                reply: seq,
+                                ..Slot::default()
+                            });
+                            let i = st.slots.len() - 1;
+                            slot_of.insert(c.call_id, i);
+                            own_slots.push(i);
+                            added.push(Item::Slot(i, None));
+                        }
+                        st.items.splice(insert_at..insert_at, added);
+                        reply = Some((seq, own_slots.clone()));
+                    }
                     if decision == "modify" {
                         // The listed calls, in that order, under their names; their tool messages likewise (§9.3).
                         let listed: Vec<Value> = e.get("calls").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1029,6 +1056,7 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
         })
         .unwrap_or_default();
     params.remove("tools");
+    params.remove("reply_check"); // neither is sent (§9.5)
     let params = (!params.is_empty()).then_some(params);
     let mut front_groups: Vec<String> = Vec::new();
     for c in &st.head {
@@ -1039,4 +1067,33 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
         }
     }
     (Request { system, tools, messages, params }, count, front_groups)
+}
+
+/// The next request's `reply_check` (§9.5, §14): the request's parameters as `params` are made (the file's `request`,
+/// the sticky ones, the latest decision's after the last `assistant` entry), which adapters don't send.
+pub fn reply_check(harness: &Harness, entries: &[Entry], scope: &Scope) -> Option<Value> {
+    let mut sticky = Map::new();
+    let mut once = Map::new();
+    for e in entries.iter().filter(|e| in_scope(e, scope)) {
+        match kind(e) {
+            "assistant" => once = Map::new(),
+            "hook" => {
+                if let Some(Value::Object(r)) = e.get("request") {
+                    if e.get("sticky") == Some(&Value::Bool(true)) {
+                        for (k, v) in r.iter() {
+                            sticky.insert(k.clone(), v.clone());
+                        }
+                    } else {
+                        once = r.clone();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut params = harness.0.get("request").and_then(Value::as_object).cloned().unwrap_or_default();
+    for (k, v) in sticky.iter().chain(once.iter()) {
+        params.insert(k.clone(), v.clone());
+    }
+    params.get("reply_check").cloned()
 }

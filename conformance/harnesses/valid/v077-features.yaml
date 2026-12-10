@@ -1,0 +1,19 @@
+spec: harness/0.7.7
+name: features
+prompt: "Your notes: ${CARRY}"
+session:
+  history: { each: [task, answer], last: 3, strip: "<note>[^<]*</note>" }
+request:
+  reply_check: { lenient: [fence, prose, literals], schema: { type: object, required: [ok] } }
+tools:
+  act: { description: "Run an action.", offered: false, input: { type: object } }
+handlers:
+  reply: {}
+  notes: {}
+hooks:
+  - id: carry-in
+    on: user_prompt
+    run: core_context
+    with: { text: "Notes: ${CARRY}", wrap: false }
+  - { id: reply, on: post_response, run: reply }
+  - { id: notes, on: stop, run: notes }

@@ -380,6 +380,20 @@ export function renderParts(
         continue;
       }
       if (event === "post_response") {
+        if (reply && e.render === true) {
+          // The host's calls join the reply as calls of it, their tool messages after its own (§5.4, §9.3).
+          const { item, tools } = reply;
+          const at = items.indexOf(item) + 1 + tools.length;
+          const added: ToolItem[] = [];
+          for (const c of e.call as LoggedCall[]) {
+            item.tool_calls.push({ ...c });
+            const slot: Slot = { call_id: c.call_id, tool: c.tool, modifies: [], contexts: [], ok: true, reply: item, finished: false };
+            slots.set(c.call_id, slot);
+            added.push({ role: "tool", slot });
+          }
+          items.splice(at, 0, ...added);
+          reply.tools = [...tools, ...added];
+        }
         if (reply && decision === "modify") {
           // The listed calls, in that order, under their names; their tool messages likewise (§9.3).
           const { item, tools } = reply;
@@ -505,7 +519,7 @@ export function renderParts(
     const t = shownTool(id, declared[id]!);
     return { name: id, ...t, description: live(harness, t.description, values) };
   });
-  const { tools: _, ...rest } = params;
+  const { tools: _, reply_check: __, ...rest } = params; // neither is sent (§9.5)
   const request: Request = { system, tools, messages, ...(Object.keys(rest).length > 0 && { params: rest }) };
   const front_groups = [...new Set(head.filter((m) => m.group !== undefined).map((m) => m.group!))];
   return { request, head: inFront.length, groups: front_groups };
@@ -518,4 +532,20 @@ function fillOr(text: string, values: Record<string, string>, logged: string): s
   } catch {
     return logged;
   }
+}
+
+/** The next request's `reply_check` (§9.5, §14): the request's parameters as `params` are made (the file's
+ * `request`, the sticky ones, the latest decision's after the last `assistant` entry), which adapters don't send. */
+export function replyCheck(harness: Harness, entries: readonly Entry[], scope: Scope): RequestParams["reply_check"] {
+  let sticky: RequestParams = {};
+  let once: RequestParams = {};
+  for (const e of entries) {
+    if (!inScope(e, scope)) continue;
+    if (e.type === "assistant") once = {};
+    else if (e.type === "hook" && e.request !== undefined) {
+      if (e.sticky === true) sticky = { ...sticky, ...(e.request as RequestParams) };
+      else once = { ...(e.request as RequestParams) };
+    }
+  }
+  return { ...(harness.request ?? {}), ...sticky, ...once }.reply_check;
 }

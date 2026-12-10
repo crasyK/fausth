@@ -6,10 +6,12 @@ import {
 import * as cond from "./conditions.js";
 import { Log, TOP, callId, inScope, view, type Scope, type ViewEntry } from "./log.js";
 import {
-  argsText, hookWrapper, render, renderParts, valuesOf, type ListItem, type LoggedCall, type Message, type Request,
+  argsText, hookWrapper, render, renderParts, replyCheck, valuesOf, type ListItem, type LoggedCall, type Message, type Request,
 } from "./render.js";
 import { argumentReasons, compileSchema, requiredReasons, type Check } from "./schema.js";
-import { argumentText, canonical, excerpt, pythonDumpsText, sortedAsciiText, type Json } from "./values.js";
+import {
+  REPAIRS, argumentText, canonical, excerpt, lenientRead, pythonDumpsText, sortedAsciiText, type Json,
+} from "./values.js";
 
 /** A tool call as the model response gives it (§14): its arguments, with the model's text for them (`raw`), or
  * the text that wasn't JSON. */
@@ -69,6 +71,9 @@ export interface Host {
   tokens?(input: Json): unknown;
   /** Optional: the messages a launched run starts from (§13.1), or null; asked once, at the run's start. */
   history?(): unknown;
+  /** Optional: the session a top-level run belongs to (§13.3), `{id, position, runs?, carry?}`, or null; asked once,
+   * before `run_start`. */
+  session?(): unknown;
 }
 
 export class InfraFailure extends Error {}
@@ -102,6 +107,7 @@ const ENDS_CHAIN = new Set(["deny", "continue", "retry", "end", "reject"]);
 const LOGGED = [
   "text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply", "replace_context",
   "role", "join", "lead", "before", "transient", "request", "sticky", "results",
+  "call", "render", "carry",
 ] as const;
 /** The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays. */
 const PLACEMENT = ["role", "join", "lead", "transient"] as const;
@@ -123,10 +129,16 @@ interface Decision extends Replacement {
   replace_context?: Replacement;
   role?: string; join?: string; lead?: boolean; before?: boolean; transient?: Json; request?: RequestParams;
   sticky?: boolean; results?: { call_id: string; text: string }[];
+  /** A `post_response` decision's host-run calls and whether they render (§5.4); a `stop` decision's carry (§13.3). */
+  call?: HostCall[]; render?: boolean; carry?: string;
   /** A pre_check hook's own `args_text`, as it gave it (not logged as such). */
   given?: string;
 }
 type ReplyCall = LoggedCall & { raw?: string };
+/** A host-run call: its tool and arguments; once logged, its id and argument text too (§5.4, §7). */
+interface HostCall { tool: string; args: Json; call_id?: string; args_text?: string }
+/** The host's session (§13.3). */
+interface Session { id: string; position: number; runs?: { task: string; answer: string }[]; carry?: string }
 interface Reply { text: string; tool_calls: ReplyCall[]; [k: string]: Json | undefined }
 interface Members {
   call?: { tool: string; args: Json; raw?: string; malformed?: string }; result?: Answer; message?: string;
@@ -182,6 +194,12 @@ class Run {
   over = new Set<string>();
   /** Compiled response formats' schemas, by canonical form (§5.3). */
   formats = new Map<string, Check>();
+  /** The session the top-level run belongs to (§13.3). */
+  session: Session | null = null;
+  /** `${CARRY}`: what the session's previous run handed on (§13.3); a child's is its parent's. */
+  carry = "";
+  /** The latest `carry` of this run's `stop` hooks, for its `run_end` (§13.3). */
+  carried: string | undefined;
 
   constructor(
     public harness: Harness,
@@ -194,6 +212,7 @@ class Run {
     readonly parent: Run | undefined,
     readonly inherited: Owned[],
   ) {
+    if (parent) this.carry = parent.carry;
     this.compile();
   }
 
@@ -259,9 +278,24 @@ class Run {
 
   /** Run to the end. A child's only user message is its task; the top level asks the host. */
   async run(task: string | null): Promise<Reason> {
-    this.append("run_start", { harness_hash: await harnessHash(this.harness), depth: this.scope.depth });
+    const start: { [k: string]: Json } = { harness_hash: await harnessHash(this.harness), depth: this.scope.depth };
+    let failed = false;
+    if (!this.parent) {
+      try {
+        this.session = checkSession(this.host.session?.() ?? null);
+      } catch (e) {
+        if (!(e instanceof InfraFailure)) throw e;
+        failed = true;
+      }
+      if (this.session !== null) {
+        this.carry = this.session.carry ?? "";
+        start.session = { id: this.session.id, position: this.session.position, ...(this.carry !== "" && { carry: this.carry }) };
+      }
+    }
+    this.append("run_start", start);
     let reason: Reason;
     try {
+      if (failed) throw new InfraFailure("malformed session");
       if (!this.parent) this.refresh(true);
       await this.start();
       if (!this.parent) this.history();
@@ -300,16 +334,20 @@ class Run {
       else if (e instanceof HostEnd) reason = "host_end";
       else throw e;
     }
-    this.append("run_end", { reason });
+    this.append("run_end", { reason, ...(this.carried !== undefined && { carry: this.carried }) });
     return reason;
   }
 
-  /** A launched run's first messages, the caller's history its binding hands over (§13.1): logged once, after the
-   * `system` entry, when there are any. */
+  /** A run's first messages: the session's earlier runs as the file's `session.history` selects them (§13.3), then a
+   * launched run's caller's history its binding hands over (§13.1); logged once, after the `system` entry, when there
+   * are any. */
   private history(): void {
-    const messages = this.host.history?.();
-    if (messages === undefined || messages === null) return;
-    if (!Array.isArray(messages) || !isJson(messages) || !messages.every(cond.isMessage)) throw new InfraFailure("malformed history");
+    const decl = this.harness.session?.history;
+    const earlier = decl !== undefined && this.session !== null ? cond.sessionHistory(this.session.runs ?? [], decl) : [];
+    const given = this.host.history?.();
+    if (given !== undefined && given !== null
+      && (!Array.isArray(given) || !isJson(given) || !given.every(cond.isMessage))) throw new InfraFailure("malformed history");
+    const messages = [...earlier, ...((given as Json[] | null | undefined) ?? [])];
     if (messages.length > 0) this.append("history", { messages: messages as Json });
   }
 
@@ -391,6 +429,7 @@ class Run {
       const pre = await this.chain("pre_request", {});
       if (pre.some((d) => d.decision === "end")) throw new Ended("harness_end");
       const { request, head, groups } = renderParts(this.harness, this.log.entries, this.scope);
+      const check = replyCheck(this.harness, this.log.entries, this.scope);
       const response = checkResponse(await this.host.model(request));
       const responseFormat = request.params?.response_format;
       this.counter.step += 1;
@@ -409,7 +448,12 @@ class Run {
         tool_calls: calls.map((c, i) => { const raw = (given[i] as { raw?: string }).raw; return raw === undefined ? c : { ...c, raw }; }),
         ...replyExtras,
       };
-      if (responseFormat !== undefined && response.failure === undefined) Object.assign(reply, this.readOutput(responseFormat, this.lastText));
+      if (check !== undefined && response.failure === undefined) {
+        const schema = check.schema ?? responseFormat?.schema;
+        Object.assign(reply, this.readOutput(schema, this.lastText, check.lenient ?? false));
+      } else if (responseFormat !== undefined && response.failure === undefined) {
+        Object.assign(reply, this.readOutput(responseFormat.schema, this.lastText));
+      }
       const decisions = await this.chain("post_response", { reply, context: request.messages as Json[], head, groups });
       if (decisions.some((d) => d.decision === "end")) throw new Ended("harness_end");
       if (decisions.some((d) => d.decision === "retry")) continue;
@@ -439,18 +483,25 @@ class Run {
     }
   }
 
-  /** The engine's reading of a structured reply (§5.3): `output`, the text read as JSON when it is valid against the
-   * format's schema, else `invalid_output: true`. */
-  private readOutput(format: ResponseFormat, text: string): { output: Json } | { invalid_output: true } {
+  /** The engine's reading of a structured reply (§5.3, §14): `output`, the text read as JSON (with a lenient check,
+   * after its repairs, and `output_text`, the value written back) when it is valid against the schema, else
+   * `invalid_output: true`. */
+  private readOutput(schema: ResponseFormat["schema"] | undefined, text: string, lenient: boolean | string[] = false):
+    { output: Json; output_text?: string } | { invalid_output: true } {
+    const raw = lenient === false ? text : lenientRead(text, lenient === true ? REPAIRS : lenient);
     let value: Json;
     try {
-      value = JSON.parse(text) as Json;
+      if (raw === null) return { invalid_output: true };
+      value = JSON.parse(raw) as Json;
     } catch {
       return { invalid_output: true };
     }
-    const key = canonical(format.schema as Json);
-    if (!this.formats.has(key)) this.formats.set(key, compileSchema(format.schema));
-    return this.formats.get(key)!(value) ? { output: value } : { invalid_output: true };
+    if (schema !== undefined) {
+      const key = canonical(schema as Json);
+      if (!this.formats.has(key)) this.formats.set(key, compileSchema(schema));
+      if (!this.formats.get(key)!(value)) return { invalid_output: true };
+    }
+    return { output: value, ...(lenient !== false && { output_text: pythonDumpsText(raw!) }) };
   }
 
   /** The calls of a reply beyond their tool's `max_per_reply` (§3.2, §8): each tool's later calls, in run order. */
@@ -683,7 +734,8 @@ class Run {
       let w = hook.with ?? {};
       if (withHasPlaceholders(hook.with)) {
         try {
-          w = fillWith(owner.harness, w, this.host.hostValues?.() ?? {});
+          // `${CARRY}` is the session's (§13.3), whatever the host's values say.
+          w = fillWith(owner.harness, w, { ...(this.host.hostValues?.() ?? {}), CARRY: this.carry });
         } catch (e) {
           throw new InfraFailure(`hook ${hook.id}: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -739,9 +791,16 @@ class Run {
         if ((hook.on_failure ?? "end") === "end") throw new InfraFailure(`hook ${hook.id} failed`);
         continue;
       }
+      if (d.call !== undefined) {
+        // The host's calls get ids of the engine's form, from this entry's `seq` (§5.4, §7).
+        const seq = this.log.entries.length + 1;
+        d.call = d.call.map((c, i) => this.hostCallEntry(callId(seq, i), c));
+      }
       const logged: { [k: string]: Json } = {};
       for (const k of LOGGED) if (d[k] !== undefined) logged[k] = d[k] as Json;
       const entry = this.append("hook", { hook: hook.id, event, decision: d.decision, ...logged, ...where });
+      if (d.carry !== undefined) this.carried = d.carry;
+      if (d.call !== undefined) await this.hostCalls(d.call);
       if (d.decision === "allow") continue;
       this.fired.set(hook.id, { seq: entry.seq as number, with: w });
       acting.push(d);
@@ -756,6 +815,43 @@ class Run {
       if (ENDS_CHAIN.has(d.decision)) break;
     }
     return acting;
+  }
+
+  /** A host-run call as its `hook` entry logs it (§5.4, §7): its id, tool, arguments and their text in the harness's
+   * form when it differs from the canonical one. */
+  private hostCallEntry(cid: string, c: HostCall): HostCall {
+    const text = this.argumentText({ args: c.args });
+    return { call_id: cid, tool: c.tool, args: c.args, ...(text !== canonical(c.args) && { args_text: text }) };
+  }
+
+  /** A `post_response` decision's calls (§5.4): each counted as a call, run by its tool's binding, its answer logged as
+   * its `tool_result`; no hooks run for them. */
+  private async hostCalls(calls: HostCall[]): Promise<void> {
+    for (const c of calls) {
+      if (this.toolCallsUsed >= this.limits.max_tool_calls) throw new Ended("limit");
+      for (let r: Run | undefined = this; r; r = r.parent) r.toolCallsUsed += 1;
+      const answer = checkAnswer(await this.host.call(c.tool, c.args), this.schemas.get(`tools.${c.tool}.output`));
+      this.result(c as LoggedCall, c.tool, answer);
+    }
+  }
+
+  /** A decision's `call`: one `{tool, input}` or a non-empty list of them, each `tool` a declared tool and its `input`
+   * passing the tool's check (§8); `render` a boolean. Null if they are wrong. */
+  private callsOf(out: Record<string, unknown>): HostCall[] | null {
+    if (out.render !== undefined && typeof out.render !== "boolean") return null;
+    const items = Array.isArray(out.call) ? out.call : [out.call];
+    if (items.length === 0 || !isJson(items)) return null;
+    const tools = this.harness.tools ?? {};
+    const calls: HostCall[] = [];
+    for (const c of items) {
+      if (!isObject(c) || Object.keys(c).length !== 2 || !("tool" in c) || !("input" in c) || typeof c.tool !== "string"
+        || !Object.hasOwn(tools, c.tool) || c.tool === "core_spawn") return null;
+      const level = tools[c.tool]!.check_arguments ?? this.harness.check_arguments ?? "schema";
+      if (level === "schema" && !this.schemas.get(`tools.${c.tool}.input`)!(c.input)) return null;
+      if (level === "required" && requiredReasons(tools[c.tool]!.input, c.input as Json).length > 0) return null;
+      calls.push({ tool: c.tool, args: c.input as Json });
+    }
+    return calls;
   }
 
   /** A `changed` condition (§5.5): whether the member's filled text differs from its text at the latest firing of this
@@ -844,9 +940,36 @@ class Run {
       throw e;
     }
     if (!isObject(answer) || answer.ok !== true || Object.keys(answer).length !== 2 || !isObject(answer.result)) return null;
-    const out = answer.result;
+    let out = answer.result;
     const decision = out.decision;
     if (typeof decision !== "string" || (decision !== "allow" && !ALLOWED[event].includes(decision))) return null;
+    // A `post_response` decision's host-run calls (§5.4), a `stop` decision's carry (§13.3).
+    const extra: Partial<Decision> = {};
+    if (event === "post_response" && ("call" in out || "render" in out)) {
+      if (decision !== "allow" && decision !== "retry" && decision !== "end") return null;
+      const calls = this.callsOf(out);
+      if (calls === null) return null;
+      extra.call = calls;
+      if (out.render !== undefined) extra.render = out.render as boolean;
+      const { call: _, render: __, ...rest } = out;
+      out = rest;
+    }
+    if (event === "stop" && "carry" in out) {
+      if (typeof out.carry !== "string" || !isJson(out.carry)) return null;
+      extra.carry = out.carry;
+      const { carry: _, ...rest } = out;
+      out = rest;
+    }
+    const d = this.decision(hook, event, input, out, decision, head, groups, cap, capContext, context, tool, ids);
+    return d === null ? null : { ...d, ...extra };
+  }
+
+  /** A handler's decision without its `call`, `render` and `carry` (§5.4), or null if it is wrong. */
+  private decision(
+    hook: Hook, event: Event, input: { [k: string]: Json }, out: Record<string, unknown>, decision: string, head: number,
+    groups: string[], cap: (text: string) => string, capContext: (text: string) => string, context: () => number,
+    tool?: string, ids?: string[],
+  ): Decision | null {
     const members = Object.keys(out).filter((k) => k !== "decision").sort().join(",");
     const names = members === "" ? [] : members.split(",");
     if (decision === "allow") return members === "" ? { hook, decision } : null;
@@ -1097,9 +1220,42 @@ export function requestParams(v: unknown, harness: Harness): RequestParams | nul
     if ((k === "temperature" || k === "top_p") && typeof x === "number" && x >= 0) continue;
     if (k === "n" && Number.isInteger(x) && (x as number) >= 1) continue;
     if (k === "response_format" && isResponseFormat(x)) continue;
+    if (k === "reply_check" && isReplyCheck(x)) continue;
     return null;
   }
   return v as RequestParams;
+}
+
+/** A `reply_check` (§9.5, §14, 0.7.7): an optional JSON Schema object `schema` that compiles, and `lenient`, a boolean
+ * or a non-empty list of distinct repairs. */
+function isReplyCheck(v: unknown): boolean {
+  if (!isObject(v) || !Object.keys(v).every((k) => k === "schema" || k === "lenient")) return false;
+  const lenient = v.lenient ?? false;
+  if (!(typeof lenient === "boolean" || (Array.isArray(lenient) && lenient.length > 0 && new Set(lenient).size === lenient.length
+    && lenient.every((r) => typeof r === "string" && (REPAIRS as readonly string[]).includes(r))))) return false;
+  if (v.schema === undefined) return true;
+  if (!isObject(v.schema)) return false;
+  try {
+    compileSchema(v.schema);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The host's session (§13.3): null, or `{id, position}` with optional `runs` (each `{task, answer}`, strings) and
+ * `carry` (a string). Anything else is an infrastructure failure. */
+function checkSession(v: unknown): Session | null {
+  if (v === null || v === undefined) return null;
+  const ok = isObject(v) && "id" in v && "position" in v
+    && Object.keys(v).every((k) => ["id", "position", "runs", "carry"].includes(k))
+    && typeof v.id === "string" && v.id !== "" && typeof v.position === "number" && Number.isInteger(v.position) && v.position >= 1
+    && typeof (v.carry ?? "") === "string" && Array.isArray(v.runs ?? [])
+    && ((v.runs ?? []) as unknown[]).every((r) => isObject(r) && Object.keys(r).length === 2 && typeof r.task === "string"
+      && typeof r.answer === "string")
+    && isJson(v);
+  if (!ok) throw new InfraFailure("malformed session");
+  return v as unknown as Session;
 }
 
 const FORMAT_NAME = /^[a-zA-Z0-9_-]{1,64}$/;

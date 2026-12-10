@@ -34,6 +34,8 @@ def replay(directory: str | Path) -> tuple[str, str]:
     counts = _lines(d / "tokens.jsonl")  # `{tokens, messages?}`: the host's token counts, in order (§5.5)
     history_file = d / "history.json"  # the messages a launched run starts from (§13.1)
     history = parse_json(history_file.read_text("utf-8")) if history_file.exists() else None
+    session_file = d / "session.json"  # the session the run belongs to (§13.3)
+    session = parse_json(session_file.read_text("utf-8")) if session_file.exists() else None
 
     def answer(id: str) -> Any:
         line = tools.pop(0) if tools else None
@@ -104,6 +106,9 @@ def replay(directory: str | Path) -> tuple[str, str]:
 
         def history(self) -> Any:
             return history
+
+        def session(self) -> Any:
+            return session
 
         def interrupts(self, step: int) -> list[dict[str, str]]:
             due = [line for line in pending if line["step"] <= step]

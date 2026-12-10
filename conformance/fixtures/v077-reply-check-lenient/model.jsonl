@@ -1,0 +1,4 @@
+{"text": "Here:\n```json\n{\"ok\": True, \"n\": [1, 2.5,], \"s\": \"café\"}\n```\nDone."}
+{"text": "{'ok': None, 'why': 'it\\'s \"done\"'}"}
+{"text": "no JSON here"}
+{"text": "{\"ok\": false, \"b\": 1} and some words after"}

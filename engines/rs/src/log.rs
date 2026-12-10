@@ -89,11 +89,20 @@ pub fn view_resolved(entries: &[Entry], scope: &Scope, resolve: &dyn Fn(&str) ->
         m.insert("args", args.clone());
         m
     };
+    let mut step = Value::from(0.0);
     for e in entries.iter().filter(|e| in_scope(e, scope)) {
         match kind(e) {
             "assistant" => {
-                let step = e.get("step").cloned().unwrap_or(Value::Null);
+                step = e.get("step").cloned().unwrap_or(Value::Null);
                 for c in e.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+                    let id = c.get_str("call_id").unwrap_or_default().to_owned();
+                    let tool = resolve(c.get_str("tool").unwrap_or_default());
+                    calls.insert(id, (step.clone(), tool, c.get("args").cloned().unwrap_or(Value::Null)));
+                }
+            }
+            "hook" if e.get("call").is_some() => {
+                // A `post_response` decision's host-run calls (§5.4), of the reply's step.
+                for c in e.get("call").and_then(Value::as_array).into_iter().flatten() {
                     let id = c.get_str("call_id").unwrap_or_default().to_owned();
                     let tool = resolve(c.get_str("tool").unwrap_or_default());
                     calls.insert(id, (step.clone(), tool, c.get("args").cloned().unwrap_or(Value::Null)));

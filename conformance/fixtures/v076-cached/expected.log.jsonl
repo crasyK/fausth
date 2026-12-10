@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"2e0349fe485c0eb1366f0791d3ca70f15e3afb147b9d1026b4a0e9e1563636f1","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"2d54fb6814b9c675aa932ac25add0aa95ceea3ad40971d31ecf9e669359a30ad","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"cached":true,"seq":4,"step":1,"text":"From the cache.","tool_calls":[],"type":"assistant","usage":{"prompt_tokens":10}}

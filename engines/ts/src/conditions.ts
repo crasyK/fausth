@@ -1,5 +1,5 @@
 // Conditions on hooks (spec §5.5), the cut of a compaction (§5.6) and a launched run's history (§13.1).
-import type { Hook } from "./harness.js";
+import type { Hook, SessionHistory } from "./harness.js";
 import { inScope, type Entry, type Scope } from "./log.js";
 import type { Message } from "./render.js";
 import { canonical, type Json } from "./values.js";
@@ -48,9 +48,18 @@ export function needsTokens(hook: Hook): boolean {
 export function finishedCalls(entries: readonly Entry[], scope: Scope, resolve: (name: string) => string): Item[] {
   const calls = new Map<string, Item>();
   const out: Item[] = [];
+  let step = 0;
   for (const e of entries) {
     if (!inScope(e, scope)) continue;
+    if (e.type === "hook" && Array.isArray(e.call)) {
+      // A `post_response` decision's host-run calls (§5.4), of the reply's step.
+      for (const c of e.call as { call_id: string; tool: string; args: Json }[]) {
+        calls.set(c.call_id, { step, tool: resolve(c.tool), args: c.args, malformed: false, finished: false });
+      }
+      continue;
+    }
     if (e.type === "assistant") {
+      step = e.step as number;
       for (const c of e.tool_calls as { call_id: string; tool: string; args: Json; malformed?: string }[]) {
         calls.set(c.call_id, { step: e.step as number, tool: resolve(c.tool), args: c.args, malformed: c.malformed !== undefined, finished: false });
       }
@@ -275,6 +284,24 @@ export function selectHistory(context: Message[], decl: HistorySelection): Messa
     for (const c of last.tool_calls) msgs.push({ role: "tool", call_id: c.call_id, tool: c.tool, text: decl.open_result });
   }
   if (decl.ack !== undefined && msgs.at(-1)!.role !== "assistant") msgs.push({ role: "assistant", text: decl.ack, tool_calls: [] });
+  return msgs;
+}
+
+/** The messages a run starts from, its session's earlier runs (§13.3): the newest `last` runs, each its task as a
+ * user message and its answer as an assistant message (those `each` names), with `strip` applied as §13.1's step 3
+ * but no message dropped. */
+export function sessionHistory(runs: { task: string; answer: string }[], decl: SessionHistory): Message[] {
+  const chosen = decl.last !== undefined ? runs.slice(Math.max(0, runs.length - decl.last)) : runs;
+  const each = decl.each ?? ["task", "answer"];
+  let msgs: Message[] = [];
+  for (const r of chosen) {
+    if (each.includes("task")) msgs.push({ role: "user", text: r.task });
+    if (each.includes("answer")) msgs.push({ role: "assistant", text: r.answer, tool_calls: [] });
+  }
+  if (decl.strip !== undefined) {
+    const pattern = new RegExp(decl.strip, "gu");
+    msgs = msgs.map((m) => ({ ...m, text: m.text.replace(pattern, "").trim() }) as Message);
+  }
   return msgs;
 }
 

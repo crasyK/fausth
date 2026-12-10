@@ -1,0 +1,301 @@
+{
+ "description": "§14 vectors (0.7.7): a reply's text read by a lenient reply check with the named repairs: `read`, the JSON text it reads as (null: none), and `output_text`, the value written back in the python_dumps form (§9.4).",
+ "cases": [
+  {
+   "name": "strict",
+   "text": "{\"a\": 1}",
+   "repairs": [],
+   "read": "{\"a\": 1}",
+   "output_text": "{\"a\": 1}"
+  },
+  {
+   "name": "strict-fails",
+   "text": "{\"a\": 1,}",
+   "repairs": [],
+   "read": null
+  },
+  {
+   "name": "fence-json",
+   "text": "Here it is:\n```json\n{\"a\": [1, 2]}\n```\nthanks",
+   "repairs": [
+    "fence"
+   ],
+   "read": "{\"a\": [1, 2]}",
+   "output_text": "{\"a\": [1, 2]}"
+  },
+  {
+   "name": "fence-plain",
+   "text": "```\n{\"a\": \"b\"}\n```",
+   "repairs": [
+    "fence"
+   ],
+   "read": "{\"a\": \"b\"}",
+   "output_text": "{\"a\": \"b\"}"
+  },
+  {
+   "name": "fence-other-language",
+   "text": "```python\nx = 1\n```",
+   "repairs": [
+    "fence"
+   ],
+   "read": null
+  },
+  {
+   "name": "fence-json-first",
+   "text": "```python\nx\n```\n```json\n[1]\n```",
+   "repairs": [
+    "fence"
+   ],
+   "read": "[1]",
+   "output_text": "[1]"
+  },
+  {
+   "name": "fence-unclosed",
+   "text": "```json\n{\"a\": 1}",
+   "repairs": [
+    "fence"
+   ],
+   "read": null
+  },
+  {
+   "name": "fence-whole-text-first",
+   "text": "{\"code\": \"```json\\n[2]\\n```\"}",
+   "repairs": [
+    "fence"
+   ],
+   "read": "{\"code\": \"```json\\n[2]\\n```\"}",
+   "output_text": "{\"code\": \"```json\\n[2]\\n```\"}"
+  },
+  {
+   "name": "prose-after",
+   "text": "{\"a\": 1} I hope this helps.",
+   "repairs": [
+    "prose"
+   ],
+   "read": "{\"a\": 1}",
+   "output_text": "{\"a\": 1}"
+  },
+  {
+   "name": "prose-leading-space",
+   "text": "  [1, {\"b\": \"]\"}] trailing",
+   "repairs": [
+    "prose"
+   ],
+   "read": "[1, {\"b\": \"]\"}]",
+   "output_text": "[1, {\"b\": \"]\"}]"
+  },
+  {
+   "name": "prose-string",
+   "text": "\"text\" and more",
+   "repairs": [
+    "prose"
+   ],
+   "read": "\"text\"",
+   "output_text": "\"text\""
+  },
+  {
+   "name": "prose-number",
+   "text": "12.5e3abc",
+   "repairs": [
+    "prose"
+   ],
+   "read": "12.5e3",
+   "output_text": "12500.0"
+  },
+  {
+   "name": "prose-literal",
+   "text": "truex",
+   "repairs": [
+    "prose"
+   ],
+   "read": "true",
+   "output_text": "true"
+  },
+  {
+   "name": "prose-before-fails",
+   "text": "Sure: {\"a\": 1}",
+   "repairs": [
+    "prose"
+   ],
+   "read": null
+  },
+  {
+   "name": "prose-unclosed",
+   "text": "{\"a\": [1, 2}",
+   "repairs": [
+    "prose"
+   ],
+   "read": null
+  },
+  {
+   "name": "literals",
+   "text": "{\"a\": True, \"b\": False, \"c\": None, \"d\": \"True stays\"}",
+   "repairs": [
+    "literals"
+   ],
+   "read": "{\"a\": true, \"b\": false, \"c\": null, \"d\": \"True stays\"}",
+   "output_text": "{\"a\": true, \"b\": false, \"c\": null, \"d\": \"True stays\"}"
+  },
+  {
+   "name": "literals-in-words",
+   "text": "{\"Trueish\": NoneType}",
+   "repairs": [
+    "literals"
+   ],
+   "read": null
+  },
+  {
+   "name": "quotes",
+   "text": "{'a': 'it\\'s', 'b': 'say \"hi\"', 'c': '\\n'}",
+   "repairs": [
+    "quotes"
+   ],
+   "read": "{\"a\": \"it's\", \"b\": \"say \\\"hi\\\"\", \"c\": \"\\n\"}",
+   "output_text": "{\"a\": \"it's\", \"b\": \"say \\\"hi\\\"\", \"c\": \"\\n\"}"
+  },
+  {
+   "name": "quotes-unclosed",
+   "text": "{'a': 'b}",
+   "repairs": [
+    "quotes"
+   ],
+   "read": null
+  },
+  {
+   "name": "quotes-inside-double",
+   "text": "{\"a\": \"it's\"}",
+   "repairs": [
+    "quotes"
+   ],
+   "read": "{\"a\": \"it's\"}",
+   "output_text": "{\"a\": \"it's\"}"
+  },
+  {
+   "name": "commas",
+   "text": "{\"a\": [1, 2, ], \"b\": {\"c\": 3,\n},}",
+   "repairs": [
+    "commas"
+   ],
+   "read": "{\"a\": [1, 2 ], \"b\": {\"c\": 3\n}}",
+   "output_text": "{\"a\": [1, 2], \"b\": {\"c\": 3}}"
+  },
+  {
+   "name": "commas-in-string",
+   "text": "{\"a\": \",]\"}",
+   "repairs": [
+    "commas"
+   ],
+   "read": "{\"a\": \",]\"}",
+   "output_text": "{\"a\": \",]\"}"
+  },
+  {
+   "name": "literals-not-named",
+   "text": "{\"a\": True}",
+   "repairs": [
+    "commas"
+   ],
+   "read": null
+  },
+  {
+   "name": "all-fence-literals",
+   "text": "```json\n{\"ok\": True,}\n```",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": "{\"ok\": true}",
+   "output_text": "{\"ok\": true}"
+  },
+  {
+   "name": "all-prose-fence",
+   "text": "Answer: ```json\n{\"x\": None}\n``` end",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": "{\"x\": null}",
+   "output_text": "{\"x\": null}"
+  },
+  {
+   "name": "all-unicode",
+   "text": "{'café': '☃', 'n': 1.0, 'big': 12345678901234567890}",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": "{\"café\": \"☃\", \"n\": 1.0, \"big\": 12345678901234567890}",
+   "output_text": "{\"caf\\u00e9\": \"\\u2603\", \"n\": 1.0, \"big\": 12345678901234567890}"
+  },
+  {
+   "name": "all-duplicate",
+   "text": "{\"a\": 1, \"b\": 2, \"a\": 3}",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": "{\"a\": 1, \"b\": 2, \"a\": 3}",
+   "output_text": "{\"a\": 3, \"b\": 2}"
+  },
+  {
+   "name": "all-nested-order",
+   "text": "{\"z\": {\"y\": 1, \"x\": [True, None]}, \"a\": 0}",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": "{\"z\": {\"y\": 1, \"x\": [true, null]}, \"a\": 0}",
+   "output_text": "{\"z\": {\"y\": 1, \"x\": [true, null]}, \"a\": 0}"
+  },
+  {
+   "name": "all-nothing",
+   "text": "I cannot answer.",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": null
+  },
+  {
+   "name": "all-empty",
+   "text": "",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": null
+  },
+  {
+   "name": "all-nan",
+   "text": "{\"a\": NaN}",
+   "repairs": [
+    "fence",
+    "prose",
+    "literals",
+    "quotes",
+    "commas"
+   ],
+   "read": null
+  }
+ ]
+}

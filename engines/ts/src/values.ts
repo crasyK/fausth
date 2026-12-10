@@ -235,3 +235,161 @@ export function pythonDumpsText(raw: string, indented = false, ascii = true): st
 export function jsonEscaped(s: string): string {
   return JSON.stringify(s).slice(1, -1);
 }
+
+/** The lenient reading's repairs (§14, 0.7.7). */
+export const REPAIRS = ["fence", "prose", "literals", "quotes", "commas"] as const;
+export type Repair = (typeof REPAIRS)[number];
+const WS = " \t\n\r";
+const SCALAR = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null/y;
+const LITERALS: Record<string, string> = { True: "true", False: "false", None: "null" };
+
+function trimWs(s: string): string {
+  let i = 0;
+  let j = s.length;
+  while (i < j && WS.includes(s[i]!)) i++;
+  while (j > i && WS.includes(s[j - 1]!)) j--;
+  return s.slice(i, j);
+}
+
+function strict(text: string): boolean {
+  try {
+    canonical(JSON.parse(text));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The text of a reply's first fenced block (§14): after the first "```json", else after the first "```" that ends its
+ * line, up to the next "```", trimmed of JSON white space; null without one. */
+export function fenced(text: string): string | null {
+  let start: number;
+  const i = text.indexOf("```json");
+  if (i >= 0) start = i + 7;
+  else {
+    const m = /```\r?\n/.exec(text);
+    if (m === null) return null;
+    start = m.index + 3;
+  }
+  const end = text.indexOf("```", start);
+  return end < 0 ? null : trimWs(text.slice(start, end));
+}
+
+/** The JSON value a text begins with, after JSON white space (§14): an object or array to its matching bracket, a
+ * string to its closing quote, else the longest number or literal; null when there is none. */
+export function leadingValue(text: string): string | null {
+  let i = 0;
+  while (i < text.length && WS.includes(text[i]!)) i++;
+  if (i >= text.length) return null;
+  const ch = text[i]!;
+  if (ch === "{" || ch === "[" || ch === '"') {
+    let depth = 0;
+    let j = i;
+    const n = text.length;
+    while (j < n) {
+      const c = text[j]!;
+      if (c === '"') {
+        j++;
+        while (j < n && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+        if (j >= n) return null;
+        if (depth === 0) return text.slice(i, j + 1);
+      } else if (c === "{" || c === "[") depth++;
+      else if (c === "}" || c === "]") {
+        depth--;
+        if (depth === 0) return text.slice(i, j + 1);
+      }
+      j++;
+    }
+    return null;
+  }
+  SCALAR.lastIndex = i;
+  const m = SCALAR.exec(text);
+  return m === null ? null : text.slice(i, i + m[0].length);
+}
+
+const isWordStart = (c: string) => /^[A-Za-z_]$/.test(c);
+const isWord = (c: string) => /^[A-Za-z0-9_]$/.test(c);
+
+/** A text with the literal repairs (§14) made in one pass from left to right, outside JSON strings. */
+export function repaired(text: string, repairs: readonly string[]): string {
+  const out: string[] = [];
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const ch = text[i]!;
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < n && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      j = Math.min(j + 1, n);
+      out.push(text.slice(i, j));
+      i = j;
+    } else if (ch === "'" && repairs.includes("quotes")) {
+      let j = i + 1;
+      const buf = ['"'];
+      let closed = false;
+      while (j < n) {
+        const d = text[j]!;
+        if (d === "\\" && j + 1 < n) {
+          buf.push(text[j + 1] === "'" ? "'" : text.slice(j, j + 2));
+          j += 2;
+        } else if (d === "'") {
+          closed = true;
+          j++;
+          break;
+        } else {
+          buf.push(d === '"' ? '\\"' : d);
+          j++;
+        }
+      }
+      if (!closed) {
+        out.push(text.slice(i));
+        break;
+      }
+      out.push(buf.join("") + '"');
+      i = j;
+    } else if (ch === "," && repairs.includes("commas")) {
+      let k = i + 1;
+      while (k < n && WS.includes(text[k]!)) k++;
+      if (!(k < n && (text[k] === "}" || text[k] === "]"))) out.push(ch);
+      i++;
+    } else if (isWordStart(ch)) {
+      let j = i + 1;
+      while (j < n && isWord(text[j]!)) j++;
+      const word = text.slice(i, j);
+      out.push(repairs.includes("literals") && Object.hasOwn(LITERALS, word) ? LITERALS[word]! : word);
+      i = j;
+    } else {
+      out.push(ch);
+      i++;
+    }
+  }
+  return out.join("");
+}
+
+/** A reply's text read with the named repairs (§14, 0.7.7): the JSON text it reads as, or null. */
+export function lenientRead(text: string, repairs: readonly string[]): string | null {
+  const candidates = [text];
+  if (repairs.includes("fence")) {
+    const inner = fenced(text);
+    if (inner !== null) candidates.push(inner);
+  }
+  const read = (c: string): string | null => {
+    if (strict(c)) return c;
+    if (repairs.includes("prose")) {
+      const v = leadingValue(c);
+      if (v !== null && strict(v)) return v;
+    }
+    return null;
+  };
+  for (const c of candidates) {
+    const r = read(c);
+    if (r !== null) return r;
+  }
+  if (repairs.some((k) => k === "literals" || k === "quotes" || k === "commas")) {
+    for (const c of candidates) {
+      const r = read(repaired(c, repairs));
+      if (r !== null) return r;
+    }
+  }
+  return null;
+}

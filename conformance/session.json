@@ -1,0 +1,256 @@
+{
+ "description": "§13.3 vectors (0.7.7): the messages a run starts from, its session's earlier runs selected by the file's `session.history` (last, each, strip).",
+ "cases": [
+  {
+   "name": "all",
+   "runs": [
+    {
+     "task": "Q1 <x>a</x>",
+     "answer": "A1"
+    },
+    {
+     "task": "Q2",
+     "answer": ""
+    },
+    {
+     "task": "  Q3  ",
+     "answer": "A3 <x>b</x> end"
+    }
+   ],
+   "history": {},
+   "messages": [
+    {
+     "role": "user",
+     "text": "Q1 <x>a</x>"
+    },
+    {
+     "role": "assistant",
+     "text": "A1",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "Q2"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "  Q3  "
+    },
+    {
+     "role": "assistant",
+     "text": "A3 <x>b</x> end",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "last",
+   "runs": [
+    {
+     "task": "Q1 <x>a</x>",
+     "answer": "A1"
+    },
+    {
+     "task": "Q2",
+     "answer": ""
+    },
+    {
+     "task": "  Q3  ",
+     "answer": "A3 <x>b</x> end"
+    }
+   ],
+   "history": {
+    "last": 2
+   },
+   "messages": [
+    {
+     "role": "user",
+     "text": "Q2"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "  Q3  "
+    },
+    {
+     "role": "assistant",
+     "text": "A3 <x>b</x> end",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "tasks",
+   "runs": [
+    {
+     "task": "Q1 <x>a</x>",
+     "answer": "A1"
+    },
+    {
+     "task": "Q2",
+     "answer": ""
+    },
+    {
+     "task": "  Q3  ",
+     "answer": "A3 <x>b</x> end"
+    }
+   ],
+   "history": {
+    "each": [
+     "task"
+    ]
+   },
+   "messages": [
+    {
+     "role": "user",
+     "text": "Q1 <x>a</x>"
+    },
+    {
+     "role": "user",
+     "text": "Q2"
+    },
+    {
+     "role": "user",
+     "text": "  Q3  "
+    }
+   ]
+  },
+  {
+   "name": "answers-last",
+   "runs": [
+    {
+     "task": "Q1 <x>a</x>",
+     "answer": "A1"
+    },
+    {
+     "task": "Q2",
+     "answer": ""
+    },
+    {
+     "task": "  Q3  ",
+     "answer": "A3 <x>b</x> end"
+    }
+   ],
+   "history": {
+    "each": [
+     "answer"
+    ],
+    "last": 1
+   },
+   "messages": [
+    {
+     "role": "assistant",
+     "text": "A3 <x>b</x> end",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "strip",
+   "runs": [
+    {
+     "task": "Q1 <x>a</x>",
+     "answer": "A1"
+    },
+    {
+     "task": "Q2",
+     "answer": ""
+    },
+    {
+     "task": "  Q3  ",
+     "answer": "A3 <x>b</x> end"
+    }
+   ],
+   "history": {
+    "strip": "<x>[^<]*</x>"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "text": "Q1"
+    },
+    {
+     "role": "assistant",
+     "text": "A1",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "Q2"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "Q3"
+    },
+    {
+     "role": "assistant",
+     "text": "A3  end",
+     "tool_calls": []
+    }
+   ]
+  },
+  {
+   "name": "last-more-than-runs",
+   "runs": [
+    {
+     "task": "Q1 <x>a</x>",
+     "answer": "A1"
+    },
+    {
+     "task": "Q2",
+     "answer": ""
+    },
+    {
+     "task": "  Q3  ",
+     "answer": "A3 <x>b</x> end"
+    }
+   ],
+   "history": {
+    "last": 9
+   },
+   "messages": [
+    {
+     "role": "user",
+     "text": "Q1 <x>a</x>"
+    },
+    {
+     "role": "assistant",
+     "text": "A1",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "Q2"
+    },
+    {
+     "role": "assistant",
+     "text": "",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "  Q3  "
+    },
+    {
+     "role": "assistant",
+     "text": "A3 <x>b</x> end",
+     "tool_calls": []
+    }
+   ]
+  }
+ ]
+}

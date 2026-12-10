@@ -1,0 +1,147 @@
+{
+ "spec": "harness/0.7.7",
+ "name": "reply-check-lenient",
+ "prompt": "Answer in JSON.",
+ "request": {
+  "reply_check": {
+   "lenient": true,
+   "schema": {
+    "type": "object",
+    "required": [
+     "ok"
+    ]
+   }
+  }
+ },
+ "handlers": {
+  "r1": {
+   "input": {
+    "type": "object",
+    "required": [
+     "reply"
+    ],
+    "properties": {
+     "reply": {
+      "type": "object",
+      "required": [
+       "output",
+       "output_text"
+      ],
+      "properties": {
+       "output_text": {
+        "const": "{\"ok\": true, \"n\": [1, 2.5], \"s\": \"caf\\u00e9\"}"
+       }
+      }
+     }
+    }
+   }
+  },
+  "r2": {
+   "input": {
+    "type": "object",
+    "required": [
+     "reply"
+    ],
+    "properties": {
+     "reply": {
+      "type": "object",
+      "required": [
+       "output",
+       "output_text"
+      ],
+      "properties": {
+       "output_text": {
+        "const": "{\"ok\": null, \"why\": \"it's \\\"done\\\"\"}"
+       }
+      }
+     }
+    }
+   }
+  },
+  "r3": {
+   "input": {
+    "type": "object",
+    "required": [
+     "reply"
+    ],
+    "properties": {
+     "reply": {
+      "type": "object",
+      "required": [
+       "invalid_output"
+      ],
+      "properties": {
+       "invalid_output": {
+        "const": true
+       }
+      }
+     }
+    }
+   }
+  },
+  "r4": {
+   "input": {
+    "type": "object",
+    "required": [
+     "reply"
+    ],
+    "properties": {
+     "reply": {
+      "type": "object",
+      "required": [
+       "output",
+       "output_text"
+      ],
+      "properties": {
+       "output_text": {
+        "const": "{\"ok\": false, \"b\": 1}"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "r1",
+   "on": "post_response",
+   "run": "r1",
+   "when": {
+    "count": "steps",
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "id": "r2",
+   "on": "post_response",
+   "run": "r2",
+   "when": {
+    "count": "steps",
+    "min": 2,
+    "max": 2
+   }
+  },
+  {
+   "id": "r3",
+   "on": "post_response",
+   "run": "r3",
+   "when": {
+    "count": "steps",
+    "min": 3,
+    "max": 3
+   }
+  },
+  {
+   "id": "r4",
+   "on": "post_response",
+   "run": "r4",
+   "when": {
+    "count": "steps",
+    "min": 4,
+    "max": 4
+   }
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+{"id": "step", "ok": true, "result": {"decision": "replace_context", "messages": [{"role": "user", "text": "Page 1: a button [13]."}]}}
+{"id": "reply", "ok": true, "result": {"decision": "retry", "call": {"tool": "act", "input": {"action": "click('13')"}}}}
+{"id": "act", "ok": true, "result": {"reward": 0, "done": false}}
+{"id": "step", "ok": true, "result": {"decision": "replace_context", "messages": [{"role": "user", "text": "Page 2: clicked."}]}}
+{"id": "reply", "ok": true, "result": {"decision": "end", "text": "the episode is done", "call": [{"tool": "act", "input": {"action": "send_msg_to_user('done')"}}, {"tool": "note", "input": ["anything", 1]}]}}
+{"id": "act", "ok": false, "error": "the page is gone"}
+{"id": "note", "ok": true, "result": "noted"}

@@ -1,3 +1,3 @@
-{"depth":0,"harness_hash":"2c7a4b7793ca041541dbd3fda4e8640a87b997b43666e7d79482e4fcd01968b5","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"54d6601ddc0bd358ad33a6d741dfa90d55c4c0baa6f9c784ea25556cae1173d5","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use echo.","type":"system"}
 {"reason":"infra_failure","seq":3,"type":"run_end"}

@@ -946,3 +946,228 @@ pub fn json_escaped(s: &str) -> String {
     quote(s, &mut out);
     out[1..out.len() - 1].to_owned()
 }
+
+/// The lenient reading of a reply (§14, 0.7.7): the repairs a `reply_check`'s `lenient` list may name.
+pub const REPAIRS: [&str; 5] = ["fence", "prose", "literals", "quotes", "commas"];
+
+fn is_ws(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r')
+}
+
+fn strict(text: &str) -> bool {
+    parse_json(text).and_then(|v| canonical(&v)).is_ok()
+}
+
+/// The text of a reply's first fenced block (§14): after the first "```json", else after the first "```" that ends
+/// its line, up to the next "```", trimmed of JSON white space; None without one.
+pub fn fenced(text: &str) -> Option<String> {
+    let start = if let Some(i) = text.find("```json") {
+        i + 7
+    } else {
+        let mut from = 0;
+        loop {
+            let i = from + text[from..].find("```")?;
+            let rest = &text[i + 3..];
+            if rest.starts_with('\n') || rest.starts_with("\r\n") {
+                break i + 3;
+            }
+            from = i + 1;
+        }
+    };
+    let end = start + text[start..].find("```")?;
+    Some(text[start..end].trim_matches(is_ws).to_string())
+}
+
+/// The JSON value a text begins with, after JSON white space (§14): an object or array to its matching bracket, a
+/// string to its closing quote, else the longest number or literal; None when there is none.
+pub fn leading_value(text: &str) -> Option<String> {
+    let s: Vec<char> = text.chars().collect();
+    let n = s.len();
+    let i = s.iter().position(|&c| !is_ws(c))?;
+    let ch = s[i];
+    let slice = |a: usize, b: usize| s[a..b].iter().collect::<String>();
+    if ch == '{' || ch == '[' || ch == '"' {
+        let mut depth: i64 = 0;
+        let mut j = i;
+        while j < n {
+            let c = s[j];
+            if c == '"' {
+                j += 1;
+                while j < n && s[j] != '"' {
+                    j += if s[j] == '\\' { 2 } else { 1 };
+                }
+                if j >= n {
+                    return None;
+                }
+                if depth == 0 {
+                    return Some(slice(i, j + 1));
+                }
+            } else if c == '{' || c == '[' {
+                depth += 1;
+            } else if c == '}' || c == ']' {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(slice(i, j + 1));
+                }
+            }
+            j += 1;
+        }
+        return None;
+    }
+    let rest = slice(i, n);
+    for lit in ["true", "false", "null"] {
+        if rest.starts_with(lit) {
+            return Some(lit.to_string());
+        }
+    }
+    // -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?, the longest match
+    let b = rest.as_bytes();
+    let mut k = 0;
+    if k < b.len() && b[k] == b'-' {
+        k += 1;
+    }
+    let digits = |k: usize| b[k..].iter().take_while(|c| c.is_ascii_digit()).count();
+    if k < b.len() && b[k] == b'0' {
+        k += 1;
+    } else if k < b.len() && (b'1'..=b'9').contains(&b[k]) {
+        k += digits(k);
+    } else {
+        return None;
+    }
+    if k + 1 < b.len() && b[k] == b'.' && b[k + 1].is_ascii_digit() {
+        k += 1 + digits(k + 1);
+    }
+    if k < b.len() && (b[k] == b'e' || b[k] == b'E') {
+        let mut e = k + 1;
+        if e < b.len() && (b[e] == b'+' || b[e] == b'-') {
+            e += 1;
+        }
+        if e < b.len() && b[e].is_ascii_digit() {
+            k = e + digits(e);
+        }
+    }
+    Some(rest[..k].to_string())
+}
+
+/// A text with the literal repairs (§14) made in one pass from left to right, outside JSON strings: `literals` writes
+/// True, False and None as true, false and null; `quotes` writes a single-quoted string in double quotes; `commas`
+/// drops a comma that only white space separates from a closing `}` or `]`.
+pub fn repaired(text: &str, repairs: &[&str]) -> String {
+    let s: Vec<char> = text.chars().collect();
+    let n = s.len();
+    let has = |r: &str| repairs.contains(&r);
+    let mut out = String::new();
+    let mut i = 0;
+    while i < n {
+        let ch = s[i];
+        if ch == '"' {
+            let mut j = i + 1;
+            while j < n && s[j] != '"' {
+                j += if s[j] == '\\' { 2 } else { 1 };
+            }
+            let j = (j + 1).min(n);
+            out.extend(&s[i..j]);
+            i = j;
+        } else if ch == '\'' && has("quotes") {
+            let mut j = i + 1;
+            let mut buf = String::from("\"");
+            let mut closed = false;
+            while j < n {
+                let d = s[j];
+                if d == '\\' && j + 1 < n {
+                    if s[j + 1] == '\'' {
+                        buf.push('\'');
+                    } else {
+                        buf.push(d);
+                        buf.push(s[j + 1]);
+                    }
+                    j += 2;
+                } else if d == '\'' {
+                    closed = true;
+                    j += 1;
+                    break;
+                } else {
+                    if d == '"' {
+                        buf.push_str("\\\"");
+                    } else {
+                        buf.push(d);
+                    }
+                    j += 1;
+                }
+            }
+            if !closed {
+                out.extend(&s[i..]);
+                break;
+            }
+            out.push_str(&buf);
+            out.push('"');
+            i = j;
+        } else if ch == ',' && has("commas") {
+            let mut k = i + 1;
+            while k < n && is_ws(s[k]) {
+                k += 1;
+            }
+            if !(k < n && (s[k] == '}' || s[k] == ']')) {
+                out.push(ch);
+            }
+            i += 1;
+        } else if ch.is_ascii_alphabetic() || ch == '_' {
+            let mut j = i + 1;
+            while j < n && (s[j].is_ascii_alphanumeric() || s[j] == '_') {
+                j += 1;
+            }
+            let word: String = s[i..j].iter().collect();
+            let lit = match word.as_str() {
+                "True" if has("literals") => "true",
+                "False" if has("literals") => "false",
+                "None" if has("literals") => "null",
+                w => w,
+            };
+            out.push_str(lit);
+            i = j;
+        } else {
+            out.push(ch);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A reply's text read with the named repairs (§14, 0.7.7): the JSON text it reads as, or None. The candidates are the
+/// text and (`fence`) its fenced block's text; each is read as JSON, with `prose` also as the value it begins with;
+/// then, with any literal repair named, each candidate repaired, read the same way. The first that reads wins.
+pub fn lenient_read(text: &str, repairs: &[&str]) -> Option<String> {
+    let has = |r: &str| repairs.contains(&r);
+    let mut candidates = vec![text.to_string()];
+    if has("fence") {
+        if let Some(inner) = fenced(text) {
+            candidates.push(inner);
+        }
+    }
+    let read = |c: &str| -> Option<String> {
+        if strict(c) {
+            return Some(c.to_string());
+        }
+        if has("prose") {
+            if let Some(v) = leading_value(c) {
+                if strict(&v) {
+                    return Some(v);
+                }
+            }
+        }
+        None
+    };
+    for c in &candidates {
+        if let Some(r) = read(c) {
+            return Some(r);
+        }
+    }
+    if has("literals") || has("quotes") || has("commas") {
+        for c in &candidates {
+            if let Some(r) = read(&repaired(c, repairs)) {
+                return Some(r);
+            }
+        }
+    }
+    None
+}

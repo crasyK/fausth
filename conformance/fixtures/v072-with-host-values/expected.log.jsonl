@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"5ee52c94bec58f2517a1e2de90d3d4a8907e2b066feea57fbc5f1d99aa8e076f","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"52c1d2cff8cd1fb41b59f8750a49fb7d94025fc80f6ba1fe6e1098cd3c92151f","seq":1,"type":"run_start"}
 {"seq":2,"text":"P (${DATE} stays as filled at load)","type":"system"}
 {"decision":"add_context","event":"user_prompt","hook":"date","seq":3,"text":"<system-reminder>\nToday's date is 2026-11-29, 12:00.\nThat's all.\n</system-reminder>","type":"hook","wrap":false}
 {"decision":"allow","event":"user_prompt","hook":"stamp","seq":4,"type":"hook"}

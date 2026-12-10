@@ -27,6 +27,8 @@ pub struct FixtureFiles {
     pub tokens: Option<String>,
     /// `history.json`: the messages a launched run starts from (§13.1, §14).
     pub history: Option<String>,
+    /// `session.json`: the session the run belongs to (§13.3, §14).
+    pub session: Option<String>,
 }
 
 /// A recorded line: its value, or why it isn't JSON with a canonical form (a lone surrogate, §1), which the run meets
@@ -62,6 +64,7 @@ pub struct ReplayHost {
     host_texts: VecDeque<Value>,
     counts: VecDeque<Value>,
     history: Option<Value>,
+    session: Option<Value>,
     /// Every rendered request, one canonical line each.
     pub requests: String,
 }
@@ -90,6 +93,10 @@ impl ReplayHost {
             history: match files.history.as_deref() {
                 None => None,
                 Some(text) => Some(parse_json(text).map_err(|e| format!("history.json is not JSON: {e}"))?),
+            },
+            session: match files.session.as_deref() {
+                None => None,
+                Some(text) => Some(parse_json(text).map_err(|e| format!("session.json is not JSON: {e}"))?),
             },
             requests: String::new(),
         })
@@ -198,6 +205,9 @@ impl Host for ReplayHost {
     fn history(&mut self) -> Option<Value> {
         self.history.clone()
     }
+    fn session(&mut self) -> Option<Value> {
+        self.session.clone()
+    }
 
     fn interrupts(&mut self, step: u64) -> Vec<Value> {
         let (due, rest): (Vec<Value>, Vec<Value>) = std::mem::take(&mut self.pending)
@@ -275,6 +285,7 @@ pub fn read_fixture(dir: &Path) -> Result<FixtureFiles, String> {
         host_text: read("host_text.jsonl"),
         tokens: read("tokens.jsonl"),
         history: read("history.json"),
+        session: read("session.json"),
     })
 }
 

@@ -1,4 +1,4 @@
-# Conformance (spec v0.7 §14, release 0.7.6)
+# Conformance (spec v0.7 §14, release 0.7.7)
 
 Both engines must reproduce every expected file here byte for byte.
 
@@ -13,12 +13,14 @@ Both engines must reproduce every expected file here byte for byte.
 | `history.json` | §13.1 vectors: a launched run's history, the caller's `context` selected by a handler's `history` (`last`, `reasoning`, `strip`, `open_result`, `ack`) |
 | `chess-tools.json` | not the engines: the chess tools both hosts bind (`fausth.chess_tools`, `hosts/web/src/chess-tools.ts`), as python-chess results that chess.js must reproduce; written by `engines/py/tests/test_chess_tools.py` with `FAUSTH_WRITE_VECTORS=1` |
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
-| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl` / `tokens.jsonl` / `history.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
+| `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl` / `tokens.jsonl` / `history.json` / `session.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 
-Every harness here declares `spec: harness/0.7.6`: a 0.7.6 engine runs no other version (spec, Versions;
-`harnesses/invalid/v076-spec-0.7.5.yaml` is a 0.7.5 file it rejects, `v075-spec-0.7.4.yaml` a 0.7.4 one,
+Every harness here declares `spec: harness/0.7.7`: a 0.7.7 engine runs no other version (spec, Versions;
+`harnesses/invalid/v077-spec-0.7.6.yaml` is a 0.7.6 file it rejects, `v076-spec-0.7.5.yaml` a 0.7.5 one,
+`v075-spec-0.7.4.yaml` a 0.7.4 one,
 `v074-spec-0.7.3.yaml` a 0.7.3 one, `v073-spec-0.7.2.yaml` a 0.7.2 one and `v072-spec-0.7.yaml` a 0.7.0 one). When
-0.7.6 dropped 0.7.5's files, every fixture was moved to `harness/0.7.6`; their expected files changed only in
+0.7.7 dropped 0.7.6's files, every fixture was moved to `harness/0.7.7`; their expected files changed only in
+`harness_hash` (and the spec value inside child harnesses). When 0.7.6 dropped 0.7.5's files, every fixture was moved to `harness/0.7.6`; their expected files changed only in
 `harness_hash` (and the spec value inside child harnesses). When 0.7.5 dropped 0.7.4's files, every fixture was moved
 to `harness/0.7.5`; their expected files changed only in `harness_hash` (and the spec value inside
 child harnesses): no fixture had a `pre_request` hook after a `replace_context` in the same chain. When 0.7.4 dropped 0.7.3's files, every fixture was moved to `harness/0.7.4`; their
@@ -157,6 +159,23 @@ text `{form: python_dumps, ascii: false}`. `v076-max-per-reply`: calls beyond a 
 an assistant context message, the sampling parameters, `response_format` as Chat Completions' `json_schema`), and
 `host-values.json` a case for `${NAME:keep}`. The harness files `valid/v076-features.yaml` and `invalid/v076-*` (17,
 with the 0.7.5 file) check the structure.
+
+The `v077-*` fixtures cover what 0.7.7 added. `v077-session-linked`: a run with a session (`session.json`, §13.3) and
+no `session` in its file, `run_start` logging `{id, position}` and nothing else changing. `v077-session-history`: the
+file's `session.history` (`last: 2`, `strip`) taking two of three earlier runs as the run's `history` entry, the
+stripped aside gone and an empty answer kept, a `pre_request` `replace_context` keeping them by index before a fresh
+question. `v077-carry`: a session's `carry` logged in `run_start`, filled as `${CARRY}` in an unwrapped `user_prompt`
+context, and a `stop` handler's `carry` in its hook entry and `run_end`. `v077-post-response-call`: host-run calls of
+an `offered: false` tool on a `retry` (one) and an `end` (two, one failing, one of a tool with `check_arguments: none` and array input), not rendered,
+with `pre_request` building each page from the view. `v077-post-response-call-render`: an `allow` with `render: true`
+under `argument_text: python_dumps` (the call's `args_text` logged and sent), the host's call joining the reply after
+its own call and its tool message after the reply's, in log order. `v077-reply-check-lenient`: `reply_check` in the file (`lenient: true` with a schema), a
+`retry`'s once (a repair list), the file's again, then a `sticky` one; the replies (a fenced block, Python literals,
+trailing prose) aren't read in a replay's files, so `lenient.json` holds the reading's vectors (31: each repair, the
+fence forms, prose after each kind of value, the order of candidates, `output_text` with key order and non-ASCII) and
+each engine's tests check what a handler reads (`test_v077.py`, `v077.test.ts`, `tests/v077.rs`). `session.json`
+holds §13.3's selection vectors (6). The harness files `valid/v077-features.yaml` and `invalid/v077-*` (11, with the
+0.7.6 file) check the structure.
 
 Replay a fixture and compare (`--write` rewrites the expected files):
 

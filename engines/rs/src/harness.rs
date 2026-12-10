@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 
 pub use crate::yaml::read_harness;
 
-/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.6` files (spec, Versions).
-pub const SPEC: &str = "harness/0.7.6";
+/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.7` files (spec, Versions).
+pub const SPEC: &str = "harness/0.7.7";
 
 /// The engine's texts (§8.2): each one's name, placeholders and default (`tool_error` has none: §9.3).
 pub const TEXTS: [(&str, &[&str], Option<&str>); 5] = [
@@ -484,7 +484,7 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
 }
 
 /// The standard host values (§2.1); a file declares any other name it uses in `host_values`.
-pub const STANDARD_VALUES: [&str; 8] = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER"];
+pub const STANDARD_VALUES: [&str; 9] = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER", "CARRY"];
 
 /// A placeholder's form (§2.1): `${NAME}`, `${NAME:json}` or `${NAME:keep}` (no slot, 0.7.6).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -931,6 +931,16 @@ fn errors_with_texts(h: &Harness, mut errors: Vec<String>) -> Vec<String> {
     if let Some(schema) = h.0.get("request").and_then(|r| r.get("response_format")).and_then(|f| f.get("schema")) {
         if let Err(e) = compile_schema(schema) {
             errors.push(format!("request.response_format.schema: {e}"));
+        }
+    }
+    if let Some(schema) = h.0.get("request").and_then(|r| r.get("reply_check")).and_then(|f| f.get("schema")) {
+        if let Err(e) = compile_schema(schema) {
+            errors.push(format!("request.reply_check.schema: {e}"));
+        }
+    }
+    if let Some(strip) = h.0.get("session").and_then(|s| s.get("history")).and_then(|x| x.get_str("strip")) {
+        if crate::conditions::ecma_regex(strip).is_none() {
+            errors.push("session.history.strip: not a valid regular expression".to_owned());
         }
     }
     let mut declared: Vec<String> = Vec::new();
