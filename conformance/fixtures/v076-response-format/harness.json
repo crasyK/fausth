@@ -1,0 +1,40 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "response-format",
+ "prompt": "P.",
+ "request": {
+  "response_format": {
+   "name": "answer",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "a": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a"
+    ],
+    "additionalProperties": false
+   },
+   "strict": true
+  }
+ },
+ "handlers": {
+  "check": {
+   "input": {
+    "type": "object",
+    "required": [
+     "reply"
+    ]
+   }
+  }
+ },
+ "hooks": [
+  {
+   "id": "check",
+   "on": "post_response",
+   "run": "check"
+  }
+ ]
+}

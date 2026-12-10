@@ -1,4 +1,4 @@
-spec: harness/0.7.5
+spec: harness/0.7.6
 name: bad
 prompt: p
 texts: { invalid_arguments: '{reasons}{host}' }

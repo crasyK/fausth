@@ -1,0 +1,29 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "wrap-results",
+ "prompt": "P.",
+ "tools": {
+  "t": {
+   "description": "T.",
+   "input": {
+    "type": "object"
+   }
+  }
+ },
+ "handlers": {
+  "guard": {},
+  "trim": {}
+ },
+ "hooks": [
+  {
+   "id": "guard",
+   "on": "pre_tool",
+   "run": "guard"
+  },
+  {
+   "id": "trim",
+   "on": "post_tool",
+   "run": "trim"
+  }
+ ]
+}

@@ -42,7 +42,10 @@ export function toChat(request: Request, model: string, extra: Obj = {}, reasoni
     }));
   }
   // The request parameters (§9.5) under Chat Completions' names; the host's own extras come after.
-  for (const [k, v] of Object.entries(request.params ?? {})) body[k] = v as Json;
+  for (const [k, v] of Object.entries(request.params ?? {})) {
+    // the request parameters (§9.5) under Chat Completions' names; `response_format` as its json_schema format (0.7.6)
+    body[k] = k === "response_format" ? { type: "json_schema", json_schema: { ...(v as unknown as { [k: string]: Json }) } } : v as Json;
+  }
   return { ...body, ...extra };
 }
 

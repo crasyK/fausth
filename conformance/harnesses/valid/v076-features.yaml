@@ -1,0 +1,40 @@
+spec: harness/0.7.6
+name: features
+prompt: ""
+start: request
+argument_text: { form: python_dumps, ascii: false }
+host_values: [TASK, NOW, TREE]
+request:
+  temperature: 0.4
+  top_p: 1
+  n: 1
+  response_format:
+    name: plan_1
+    strict: true
+    schema: { type: object, properties: { steps: { type: array, items: { type: string } } }, required: [steps] }
+tools:
+  search: { description: "Search.", input: { type: object }, max_per_reply: 3 }
+texts:
+  over_reply_limit: "Only {max} {tool} calls per reply."
+handlers:
+  guard: {}
+hooks:
+  - id: ack
+    on: session_start
+    run: core_context
+    with: { text: "Understood.", message: { role: assistant } }
+  - id: note
+    on: user_prompt
+    run: core_context
+    when: { changed: key }
+    with: { text: "It is ${NOW}. ${TREE:keep}", key: "${TASK}", wrap: false, lead: true, join: "\n\n" }
+  - id: owner
+    on: user_prompt
+    run: core_context
+    when: [{ changed: text, of: [note, owner] }]
+    with: { text: "${TASK}", wrap: false, before: true }
+  - id: judge
+    on: user_prompt
+    run: core_replace
+    with: { text: "Judge: ${TASK}", key: "${TASK}" }
+  - { id: guard, on: pre_tool, run: guard }

@@ -1,0 +1,5 @@
+{"depth":0,"harness_hash":"48fd6cb6ea0344af4a9c2987ab1baabab5fec6223d82eba205cdfdcbf4a55ac1","seq":1,"type":"run_start"}
+{"seq":2,"text":"","type":"system"}
+{"decision":"add_context","event":"pre_request","hook":"brief","role":"user","seq":3,"text":"Task: write the solution.","type":"hook","wrap":false}
+{"seq":4,"step":1,"text":"Plan.","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":5,"type":"run_end"}

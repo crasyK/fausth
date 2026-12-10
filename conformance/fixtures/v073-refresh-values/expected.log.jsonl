@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"88479dcce5a44fefd4ac8d95475cbdb95ffe81ffbb7f6701d03fecf2bc17aeb5","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"a0a3230f4c2733bae9e42da9ceb51a18a0125fa4d505ea76b91f94b08d07013a","seq":1,"type":"run_start"}
 {"seq":2,"type":"values","values":{"RG":"14.1","RULES":"be brief","SESSION":"","STATIC":"s"}}
 {"decision":"add_context","event":"session_start","hook":"session","message":{"group":"dev","role":"developer"},"seq":3,"text":"Session info","type":"hook"}
 {"seq":4,"text":"Rules:\n${RULES}\n\nStatic ${STATIC}.","type":"system"}

@@ -1,0 +1,9 @@
+spec: harness/0.7.6
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+handlers:
+  h: {}
+hooks:
+  - { id: x, on: user_prompt, run: core_context, with: { text: a, before: true } }

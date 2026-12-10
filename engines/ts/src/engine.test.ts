@@ -7,7 +7,7 @@ import type { Request } from "./render.js";
 import type { Json } from "./values.js";
 
 const harness: Harness = {
-  spec: "harness/0.7.5", name: "n", prompt: "p",
+  spec: "harness/0.7.6", name: "n", prompt: "p",
   tools: { edit: { description: "Edit.", input: { type: "object", required: ["path"], properties: { path: { type: "string" } } } } },
   texts: { invalid_arguments: "Validation failed for tool \"{tool}\":\n{reasons}" },
 };
@@ -74,3 +74,37 @@ for (const extra of [{ finish: 1 }, { failure: null }]) {
     assert.equal(log.entries.at(-1)!.reason, "infra_failure");
   });
 }
+
+const format: Harness = {
+  spec: "harness/0.7.6", name: "f", prompt: "p", handlers: { check: {} },
+  hooks: [{ id: "check", on: "post_response", run: "check" }],
+  request: { response_format: { name: "answer", schema: { type: "object", properties: { a: { type: "string" } }, required: ["a"] } } },
+};
+
+/** Answers with the given texts; the post_response handler records the reply it sees and retries until allowed. */
+async function seenReplies(h: Harness, texts: string[]): Promise<Json[]> {
+  const replies = texts.map((text) => ({ text }));
+  const seen: Json[] = [];
+  let asked = false;
+  await run(h, {
+    async user() { if (asked) return null; asked = true; return "Go."; },
+    async model() { return replies.shift(); },
+    async call(_id, input) {
+      const reply = (input as { reply: { [k: string]: Json } }).reply;
+      seen.push(Object.fromEntries(["output", "invalid_output"].filter((k) => k in reply).map((k) => [k, reply[k]!])));
+      const retry = !("output" in reply) && replies.length > 0;
+      return { ok: true, result: retry ? { decision: "retry", text: "Again." } : { decision: "allow" } };
+    },
+    interrupts: () => [],
+  });
+  return seen;
+}
+
+test("a reply to a request with response_format carries output or invalid_output (§5.3, 0.7.6)", async () => {
+  assert.deepEqual(await seenReplies(format, ["not json", '{"a": 1}', ' {"a": "x", "b": [1]} ']),
+    [{ invalid_output: true }, { invalid_output: true }, { output: { a: "x", b: [1] } }]);
+});
+
+test("no output without response_format", async () => {
+  assert.deepEqual(await seenReplies({ ...format, request: {} }, ['{"a": "x"}']), [{}]);
+});

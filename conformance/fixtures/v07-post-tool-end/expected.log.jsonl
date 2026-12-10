@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"9a03487758cda05901851513f674b204fef7d4522122b5e028069a64d6396783","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"627a7ac9bc08ac180b747e0f6788416a1caeadc2c6cceb648e4fde0a52e962dd","seq":1,"type":"run_start"}
 {"seq":2,"text":"Work.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"seq":4,"step":1,"text":"Submitting.","tool_calls":[{"args":{"command":"echo hi"},"call_id":"call_1","tool":"bash"},{"args":{"command":"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"},"call_id":"call_2","tool":"bash"},{"args":{"command":"ls"},"call_id":"call_3","tool":"bash"}],"type":"assistant"}

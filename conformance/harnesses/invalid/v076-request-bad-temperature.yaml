@@ -1,0 +1,8 @@
+spec: harness/0.7.6
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+handlers:
+  h: {}
+request: { temperature: -1 }

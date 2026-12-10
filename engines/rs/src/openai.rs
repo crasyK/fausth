@@ -116,7 +116,15 @@ pub fn to_chat(request: &Request, model: &str, extra: &Map, replay: ReasoningRep
     }
     // The request parameters (§9.5) under Chat Completions' names; the host's own extras come after.
     for (k, v) in request.params.iter().flat_map(Map::iter) {
-        body.insert(k.clone(), v.clone());
+        if k == "response_format" {
+            // (§9.5, 0.7.6) as Chat Completions' json_schema response format
+            let mut format = Map::new();
+            format.insert("type", Value::from("json_schema"));
+            format.insert("json_schema", v.clone());
+            body.insert(k.clone(), Value::Object(format));
+        } else {
+            body.insert(k.clone(), v.clone());
+        }
     }
     for (k, v) in extra.iter() {
         body.insert(k.clone(), v.clone());

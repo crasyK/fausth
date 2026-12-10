@@ -1,0 +1,2 @@
+{"messages":[{"role":"user","text":"Go."}],"system":"P.","tools":[]}
+{"messages":[{"role":"user","text":"Go."},{"role":"assistant","text":"From the cache.","tool_calls":[]},{"role":"user","text":"Again."}],"system":"P.","tools":[]}

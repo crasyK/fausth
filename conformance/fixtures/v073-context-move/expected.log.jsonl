@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"ae40dea5165ce6c58dd2ed41ee622a27f306a161f9e6ef561026462c11c52497","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"c7f2bb8b7f3accde5f087a7c07d63c3d73cd5f537e620b0283ec69abc2ea44ae","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"r1","message":{"group":"reminders","role":"user"},"seq":2,"text":"R1","type":"hook"}
 {"decision":"add_context","event":"session_start","hook":"r2","message":{"group":"reminders","role":"user"},"seq":3,"text":"R2","type":"hook"}
 {"decision":"add_context","event":"session_start","hook":"git","message":{"group":"git","role":"user"},"seq":4,"text":"git snapshot","type":"hook"}

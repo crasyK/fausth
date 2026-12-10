@@ -25,7 +25,10 @@ def conditions(when: Any) -> list[dict[str, Any]]:
 
 
 def stage(c: dict[str, Any]) -> int:
-    """When a condition is checked (§5.5): 0 the log's, 1 `messages`, 2 `tokens`."""
+    """When a condition is checked (§5.5): 0 the log's, 1 `messages`, 2 `tokens`, 3 `changed` (checked between the
+    log's and `messages`, once the hook's `with` is filled)."""
+    if "changed" in c:
+        return 3
     return {"messages": 1, "tokens": 2}.get(c.get("count"), 0)
 
 

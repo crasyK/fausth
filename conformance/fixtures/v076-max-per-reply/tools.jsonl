@@ -1,0 +1,8 @@
+{"id": "seen", "ok": true, "result": {"decision": "allow"}}
+{"id": "search", "ok": true, "result": "r1"}
+{"id": "seen", "ok": true, "result": {"decision": "allow"}}
+{"id": "think", "ok": true, "result": "k"}
+{"id": "seen", "ok": true, "result": {"decision": "allow"}}
+{"id": "search", "ok": true, "result": "r2"}
+{"id": "seen", "ok": true, "result": {"decision": "allow"}}
+{"id": "search", "ok": true, "result": "r4"}

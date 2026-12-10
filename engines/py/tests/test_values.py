@@ -66,3 +66,9 @@ def test_python_dumps(case):
 def test_json_escaped():
     """0.7.3: a string as inside a JSON string, without its quotes (`{name:json}`, `${NAME:json}`)."""
     assert json_escaped('a "b"\n\\ é\u0001') == 'a \\"b\\"\\n\\\\ é\\u0001'
+
+
+@pytest.mark.parametrize("case", VECTORS["python_dumps_unicode"], ids=lambda c: c["name"])
+def test_python_dumps_unicode(case):
+    assert python_dumps_text(case["raw"], ascii=False) == case["text"]
+    assert python_dumps_text(case["raw"], True, ascii=False) == case["indented"]

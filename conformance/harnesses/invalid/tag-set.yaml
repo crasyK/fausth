@@ -1,5 +1,5 @@
 # sets are not in the core schema
-spec: harness/0.7.5
+spec: harness/0.7.6
 name: base
 prompt: p
 handlers: { h: {} }

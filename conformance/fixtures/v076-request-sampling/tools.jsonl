@@ -1,0 +1,3 @@
+{"id": "again", "ok": true, "result": {"decision": "retry", "text": "Again, cooler.", "request": {"temperature": 0, "n": 1, "max_tokens": 50}}}
+{"id": "again", "ok": true, "result": {"decision": "retry", "text": "Once more.", "request": {"temperature": 1.5, "top_p": 0.5}, "sticky": true}}
+{"id": "again", "ok": true, "result": {"decision": "allow"}}

@@ -1,0 +1,3 @@
+{"tool_calls": [{"tool": "search", "args": {"q": 1}, "call_id": "s1"}, {"tool": "think", "args": {}, "call_id": "k1"}, {"tool": "search", "args": {"q": 2}, "call_id": "s2"}, {"tool": "nope", "args": {}, "call_id": "x1"}, {"tool": "search", "args": {"q": 3}, "call_id": "s3"}, {"tool": "think", "args": {}, "call_id": "k2"}]}
+{"tool_calls": [{"tool": "search", "args": {"q": 4}, "call_id": "s4"}]}
+{"text": "done"}

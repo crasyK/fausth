@@ -1,5 +1,5 @@
-spec: harness/0.7.5
+spec: harness/0.7.6
 name: m
 prompt: p
 hooks:
-  - { id: h, on: session_start, run: core_context, with: { text: x, message: { role: assistant } } }
+  - { id: h, on: session_start, run: core_context, with: { text: x, message: { role: tool } } }

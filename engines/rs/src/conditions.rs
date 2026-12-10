@@ -12,8 +12,12 @@ pub fn conditions(when: Option<&Value>) -> Vec<Value> {
     }
 }
 
-/// When a condition is checked (§5.5): 0 the log's, 1 `messages`, 2 `tokens`.
+/// When a condition is checked (§5.5): 0 the log's, 1 `messages`, 2 `tokens`, 3 `changed`.
 pub fn stage(c: &Value) -> u8 {
+    // `changed` (0.7.6): checked between the log's and `messages`, once the hook's `with` is filled.
+    if c.get("changed").is_some() {
+        return 3;
+    }
     match c.get_str("count") {
         Some("messages") => 1,
         Some("tokens") => 2,

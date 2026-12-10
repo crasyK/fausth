@@ -1,0 +1,19 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "core-replace",
+ "prompt": "P.",
+ "host_values": [
+  "CASE"
+ ],
+ "hooks": [
+  {
+   "id": "judge",
+   "on": "user_prompt",
+   "run": "core_replace",
+   "with": {
+    "text": "Judge this:\n${CASE}",
+    "key": "${CASE}"
+   }
+  }
+ ]
+}

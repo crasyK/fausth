@@ -1,0 +1,22 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "start-request",
+ "prompt": "",
+ "start": "request",
+ "hooks": [
+  {
+   "id": "brief",
+   "on": "pre_request",
+   "run": "core_context",
+   "when": {
+    "count": "steps",
+    "max": 0
+   },
+   "with": {
+    "text": "Task: write the solution.",
+    "wrap": false,
+    "role": "user"
+   }
+  }
+ ]
+}

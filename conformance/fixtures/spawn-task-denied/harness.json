@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7.5",
+  "spec": "harness/0.7.6",
   "name": "spawn-task-denied",
   "prompt": "Delegate.",
   "tools": {

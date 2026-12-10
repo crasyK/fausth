@@ -1,0 +1,10 @@
+{"depth":0,"harness_hash":"89b95038a03218bfdb57ac3dd6df62f5c9bb6dd7902c4b6600f10cd903beda58","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"not json","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"check","seq":5,"text":"Answer in JSON.","type":"hook"}
+{"seq":6,"step":2,"text":"{\"a\": 1}","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"check","request":{"response_format":{"name":"answer_2","schema":{"additionalProperties":false,"properties":{"a":{"type":"string"}},"required":["a"],"type":"object"}}},"seq":7,"text":"a is a string.","type":"hook"}
+{"seq":8,"step":3,"text":"{\"a\": \"x\"}","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"check","seq":9,"type":"hook"}
+{"reason":"stop","seq":10,"type":"run_end"}

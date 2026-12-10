@@ -13,7 +13,10 @@ export interface CallPredicate { tool?: string | string[]; ok?: boolean; malform
 export interface StreakCondition {
   streak: "calls" | "steps"; where?: CallPredicate; same?: "call" | "result"; since?: Mark | Mark[]; min: number;
 }
-export type Condition = CountCondition | StreakCondition;
+/** `changed` (§5.5, 0.7.6): a `with` member's filled text against its text at the latest firing of this hook or of
+ * the hooks `of` names. */
+export interface ChangedCondition { changed: string; of?: string | string[] }
+export type Condition = CountCondition | StreakCondition | ChangedCondition;
 export interface Cut { tokens?: number; messages?: number; at?: "turn" | "user" | "any" }
 export interface HistorySelection { last?: number; reasoning?: boolean; strip?: string; open_result?: string; ack?: string }
 
@@ -29,8 +32,10 @@ export function conditions(when: Condition | Condition[] | undefined): Condition
   return Array.isArray(when) ? when : [when];
 }
 
-/** When a condition is checked (§5.5): 0 the log's, 1 `messages`, 2 `tokens`. */
+/** When a condition is checked (§5.5): 0 the log's, 1 `messages`, 2 `tokens`, 3 `changed` (checked between the
+ * log's and `messages`, once the hook's `with` is filled). */
 export function stage(c: Condition): number {
+  if ("changed" in c) return 3;
   return "count" in c && c.count === "messages" ? 1 : "count" in c && c.count === "tokens" ? 2 : 0;
 }
 

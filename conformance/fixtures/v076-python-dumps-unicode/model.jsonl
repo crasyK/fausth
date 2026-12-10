@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "run", "args": {"q": "café 日本 🙂", "c": "\u0001 ", "n": 1.0}, "raw": "{\"q\": \"café 日本 \\ud83d\\ude42\", \"c\": \"\\u0001\\u007f\\u2028\", \"n\": 1.0}", "call_id": "u1"}, {"tool": "run", "args": {"z": "ü"}, "call_id": "u2"}]}
+{"text": "done"}

@@ -1,7 +1,7 @@
 // The run loop (spec §8), hooks (§5, §6) and child runs (§10).
 import {
   SPAWN_INPUT, TEXTS, TURN, fill, fillWith, harnessErrors, harnessHash, liveNames, refreshNames, resolveTool,
-  withHasPlaceholders, type Event, type Harness, type Hook, type RequestParams, type TextName,
+  withHasPlaceholders, type Event, type Harness, type Hook, type RequestParams, type ResponseFormat, type TextName,
 } from "./harness.js";
 import * as cond from "./conditions.js";
 import { Log, TOP, callId, inScope, view, type Scope, type ViewEntry } from "./log.js";
@@ -26,6 +26,8 @@ export interface ModelResponse {
   finish?: string;
   /** The response failed: the provider rejected the request or the answer broke off (§14). */
   failure?: string;
+  /** The response came from the harness's own cache (§14, 0.7.6). */
+  cached?: boolean;
   /** The requests the host abandoned or sent again before this response, in its words (§7 `attempt`). */
   attempts?: string[];
 }
@@ -99,26 +101,28 @@ const ENDS_CHAIN = new Set(["deny", "continue", "retry", "end", "reject"]);
 /** The members a `hook` entry logs when its decision has them (§7). */
 const LOGGED = [
   "text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply", "replace_context",
-  "role", "join", "lead", "transient", "request", "sticky", "results",
+  "role", "join", "lead", "before", "transient", "request", "sticky", "results",
 ] as const;
 /** The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays. */
 const PLACEMENT = ["role", "join", "lead", "transient"] as const;
 /** The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too. */
 const WRAPS = new Set<Event>(["user_prompt", "pre_request", "stop"]);
 /** What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14). */
-const RESPONSE_EXTRAS = ["reasoning", "reasoning_opaque", "usage", "finish", "failure"] as const;
+const RESPONSE_EXTRAS = ["reasoning", "reasoning_opaque", "usage", "finish", "failure", "cached"] as const;
+/** The decisions that take `wrap: false` beside their `text` on one event (§5.4, 0.7.6): the text is the tool message. */
+const WRAPPED_RESULTS = new Set(["pre_tool deny", "post_tool replace"]);
 
 type CallChange = { call_id: string; tool: string; transient?: Transient };
 type Transient = "request" | "until_tool";
-type ContextMessage = { role: "system" | "developer" | "user"; group?: string; lead?: boolean };
+type ContextMessage = { role: "system" | "developer" | "user" | "assistant"; group?: string; lead?: boolean };
 /** A `replace_context`'s members (§5.4): `text` (with `keep`, `wrap`) or `messages`, and `system`. */
 interface Replacement { text?: string; keep?: number; wrap?: boolean; messages?: ListItem[]; system?: string }
 interface Decision extends Replacement {
   hook: Hook; decision: string; args?: Json; message?: ContextMessage;
   shown?: "model" | "modified"; args_text?: string; calls?: CallChange[]; keep_reply?: boolean;
   replace_context?: Replacement;
-  role?: string; join?: string; lead?: boolean; transient?: Json; request?: RequestParams; sticky?: boolean;
-  results?: { call_id: string; text: string }[];
+  role?: string; join?: string; lead?: boolean; before?: boolean; transient?: Json; request?: RequestParams;
+  sticky?: boolean; results?: { call_id: string; text: string }[];
   /** A pre_check hook's own `args_text`, as it gave it (not logged as such). */
   given?: string;
 }
@@ -172,6 +176,12 @@ class Run {
   held: { id: string; text: string }[] = [];
   /** The current reply as logged and modified, for `post_tool` hooks (§5.3). */
   reply: Reply | undefined;
+  /** Each hook's latest firing (§5.5 `changed`): its seq and filled `with`. */
+  fired = new Map<string, { seq: number; with: { [k: string]: Json } }>();
+  /** The reply's calls beyond their tool's `max_per_reply` (§8). */
+  over = new Set<string>();
+  /** Compiled response formats' schemas, by canonical form (§5.3). */
+  formats = new Map<string, Check>();
 
   constructor(
     public harness: Harness,
@@ -205,11 +215,13 @@ class Run {
 
   /** A call's argument text in this run's harness's form (§9.4), compact or indented. */
   argumentText(call: { args: Json; raw?: string }, indented = false): string {
-    const form = this.harness.argument_text ?? "model_order";
+    let form = this.harness.argument_text ?? "model_order";
+    let ascii = true;
+    if (typeof form === "object") ({ form, ascii } = form); // `{form: python_dumps, ascii}` (§9.4)
     // An empty `raw` reads as {} (§14): only `as_sent` keeps it.
     const raw = call.raw === "" ? undefined : call.raw;
     if (form === "sorted_ascii") return sortedAsciiText(raw ?? argumentText(call.args), indented);
-    if (form === "python_dumps") return pythonDumpsText(raw ?? argumentText(call.args), indented);
+    if (form === "python_dumps") return pythonDumpsText(raw ?? argumentText(call.args), indented, ascii);
     if (form === "as_sent" && !indented && call.raw !== undefined) return call.raw;
     return argumentText(call.args, indented);
   }
@@ -253,6 +265,7 @@ class Run {
       if (!this.parent) this.refresh(true);
       await this.start();
       if (!this.parent) this.history();
+      if (!this.parent && this.harness.start === "request") await this.takeTurn(); // no user message first (§8 step 2)
       let pending = task;
       for (;;) {
         let text: unknown;
@@ -379,6 +392,7 @@ class Run {
       if (pre.some((d) => d.decision === "end")) throw new Ended("harness_end");
       const { request, head, groups } = renderParts(this.harness, this.log.entries, this.scope);
       const response = checkResponse(await this.host.model(request));
+      const responseFormat = request.params?.response_format;
       this.counter.step += 1;
       for (let r: Run | undefined = this; r; r = r.parent) r.stepsUsed += 1;
       for (const text of response.attempts ?? []) this.append("attempt", { step: this.step, text });
@@ -395,6 +409,7 @@ class Run {
         tool_calls: calls.map((c, i) => { const raw = (given[i] as { raw?: string }).raw; return raw === undefined ? c : { ...c, raw }; }),
         ...replyExtras,
       };
+      if (responseFormat !== undefined && response.failure === undefined) Object.assign(reply, this.readOutput(responseFormat, this.lastText));
       const decisions = await this.chain("post_response", { reply, context: request.messages as Json[], head, groups });
       if (decisions.some((d) => d.decision === "end")) throw new Ended("harness_end");
       if (decisions.some((d) => d.decision === "retry")) continue;
@@ -409,6 +424,7 @@ class Run {
         const originals = new Map(reply.tool_calls.map((c) => [c.call_id, c]));
         this.reply = { ...reply, tool_calls: modified.map((m) => ({ ...originals.get(m.call_id)!, tool: m.tool })) };
       }
+      this.over = this.overLimit(pairs.map((p) => p[0]));
       if (this.harness.tool_concurrency === "parallel") await this.parallel(pairs);
       else for (const [call, r] of pairs) await this.toolCall(call, r);
       if (pairs.length > 0) continue;
@@ -421,6 +437,34 @@ class Run {
       }
       return;
     }
+  }
+
+  /** The engine's reading of a structured reply (§5.3): `output`, the text read as JSON when it is valid against the
+   * format's schema, else `invalid_output: true`. */
+  private readOutput(format: ResponseFormat, text: string): { output: Json } | { invalid_output: true } {
+    let value: Json;
+    try {
+      value = JSON.parse(text) as Json;
+    } catch {
+      return { invalid_output: true };
+    }
+    const key = canonical(format.schema as Json);
+    if (!this.formats.has(key)) this.formats.set(key, compileSchema(format.schema));
+    return this.formats.get(key)!(value) ? { output: value } : { invalid_output: true };
+  }
+
+  /** The calls of a reply beyond their tool's `max_per_reply` (§3.2, §8): each tool's later calls, in run order. */
+  private overLimit(calls: LoggedCall[]): Set<string> {
+    const seen = new Map<string, number>();
+    const over = new Set<string>();
+    for (const call of calls) {
+      const id = resolveTool(this.harness, call.tool);
+      const max = id === undefined ? undefined : this.harness.tools?.[id]?.max_per_reply;
+      if (max === undefined) continue;
+      seen.set(id!, (seen.get(id!) ?? 0) + 1);
+      if (seen.get(id!)! > max) over.add(call.call_id);
+    }
+    return over;
   }
 
   /** The response's calls as the log holds them (§7): ids, argument texts, malformed texts. */
@@ -501,6 +545,12 @@ class Run {
     if (id === undefined) {
       const values = { ...shown(), host: this.hostText("unknown_tool", call.tool, argsText(call)) };
       this.result(call, call.tool, { ok: false, error: this.text("unknown_tool", values) });
+      return null;
+    }
+    if (this.over.has(call.call_id)) {
+      // Beyond the tool's `max_per_reply`: answered without running, no hooks (§8).
+      const values = { tool: name, max: canonical(this.harness.tools![id]!.max_per_reply!) };
+      this.result(call, id, { ok: false, error: this.text("over_reply_limit", values) });
       return null;
     }
     // Repair before the check (§5.4): the hooks see the model's text; the last `modify` gives the arguments.
@@ -638,6 +688,8 @@ class Run {
           throw new InfraFailure(`hook ${hook.id}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      // `changed` (§5.5): the filled member against its text at the latest firing of this hook or those `of` names.
+      if (!when.filter((c) => cond.stage(c) === 3).every((c) => this.changed(c as cond.ChangedCondition, hook, w))) continue;
       const input: { [k: string]: Json } = {
         event, hook: hook.id, with: w, step: this.step, turn: this.turn, view: this.view() as Json,
       };
@@ -689,8 +741,9 @@ class Run {
       }
       const logged: { [k: string]: Json } = {};
       for (const k of LOGGED) if (d[k] !== undefined) logged[k] = d[k] as Json;
-      this.append("hook", { hook: hook.id, event, decision: d.decision, ...logged, ...where });
+      const entry = this.append("hook", { hook: hook.id, event, decision: d.decision, ...logged, ...where });
       if (d.decision === "allow") continue;
+      this.fired.set(hook.id, { seq: entry.seq as number, with: w });
       acting.push(d);
       if (d.decision === "modify" && event === "post_response") {
         const originals = new Map(members.reply!.tool_calls.map((c) => [c.call_id, c]));
@@ -703,6 +756,17 @@ class Run {
       if (ENDS_CHAIN.has(d.decision)) break;
     }
     return acting;
+  }
+
+  /** A `changed` condition (§5.5): whether the member's filled text differs from its text at the latest firing of this
+   * hook or of a hook `of` names, in this run; true when none of them has fired. */
+  private changed(c: cond.ChangedCondition, hook: Hook, w: { [k: string]: Json }): boolean {
+    let latest: { seq: number; with: { [k: string]: Json } } | undefined;
+    for (const id of [hook.id, ...[c.of ?? []].flat()]) {
+      const f = this.fired.get(id);
+      if (f !== undefined && (latest === undefined || f.seq > latest.seq)) latest = f;
+    }
+    return latest === undefined || latest.with[c.changed] !== w[c.changed];
   }
 
   /** Whether the conditions that read only the log hold (§5.5), in order. */
@@ -720,7 +784,7 @@ class Run {
     for (const c of when) {
       if ("count" in c) {
         if (!cond.inRange(cond.count(c, this.log.entries, this.scope, hook.id, calls), c)) return false;
-      } else if (cond.streak(c, this.log.entries, this.scope, hook.id, calls, pending, currentStep) < c.min) return false;
+      } else if ("streak" in c && cond.streak(c, this.log.entries, this.scope, hook.id, calls, pending, currentStep) < c.min) return false;
     }
     return true;
   }
@@ -762,9 +826,11 @@ class Run {
         // An unwrapped text or a context message is whole (§5.4).
         const whole = w.wrap === false || w.message !== undefined;
         const d: Decision = { hook, decision: "add_context", text: whole ? (w.text as string) : capContext(w.text as string) };
-        for (const k of ["wrap", "message", ...PLACEMENT] as const) if (w[k] !== undefined) (d as unknown as Record<string, Json>)[k] = w[k]!;
+        for (const k of ["wrap", "message", ...PLACEMENT, "before"] as const) if (w[k] !== undefined) (d as unknown as Record<string, Json>)[k] = w[k]!;
         return d;
       }
+      // The admitted message, whole (§5.4).
+      if (hook.run === "core_replace") return { hook, decision: "replace", text: w.text as string };
       const failure = check(hook.run, w, this.step, this.turn, input.view as ViewEntry[]);
       return failure === null ? { hook, decision: "allow" } : { hook, decision: PUSH_BACK[event]!, text: cap(failure) };
     }
@@ -816,7 +882,10 @@ class Run {
     if (decision === "add_context" || decision === "continue") {
       // Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole. An unwrapped
       // text takes its placement (`role`, `join`, `lead`, `transient`), a `continue` request parameters.
-      const allowed = ["text", "wrap", "message", ...PLACEMENT, ...(decision === "continue" ? ["request", "sticky"] : [])];
+      const allowed = [
+        "text", "wrap", "message", ...PLACEMENT, ...(decision === "continue" ? ["request", "sticky"] : []),
+        ...(decision === "add_context" && event === "user_prompt" ? ["before"] : []),
+      ];
       if (!names.includes("text") || names.some((m) => !allowed.includes(m))) return null;
       if (typeof out.text !== "string" || !isJson(out.text)) return null;
       if (out.wrap !== undefined && (typeof out.wrap !== "boolean" || !(decision === "continue" || WRAPS.has(event)))) return null;
@@ -826,12 +895,22 @@ class Run {
       if (placement === null) return null;
       const params = this.params(out);
       if (params === null) return null;
+      if (out.before !== undefined) {
+        // A message of its own in front of the user's (§5.4): unwrapped, neither joining nor leading.
+        if (typeof out.before !== "boolean" || out.wrap !== false || out.join !== undefined || out.lead !== undefined) return null;
+        placement.before = out.before;
+      }
       const whole = out.wrap === false || message !== undefined;
       return {
         hook, decision, text: whole ? out.text : decision === "add_context" ? capContext(out.text) : cap(out.text),
         ...(out.wrap !== undefined && { wrap: out.wrap as boolean }),
         ...(message !== undefined && { message: message as ContextMessage }), ...placement, ...params,
       };
+    }
+    if (WRAPPED_RESULTS.has(`${event} ${decision}`) && members === "text,wrap") {
+      // The tool message is the text itself (§5.4, 0.7.6), logged whole.
+      if (typeof out.text !== "string" || !isJson(out.text) || typeof out.wrap !== "boolean") return null;
+      return { hook, decision, text: out.wrap ? cap(out.text) : out.text, wrap: out.wrap };
     }
     if (members !== "text" || typeof out.text !== "string" || !isJson(out.text)) return null;
     return { hook, decision, text: cap(out.text) };
@@ -1015,15 +1094,35 @@ export function requestParams(v: unknown, harness: Harness): RequestParams | nul
     if (k === "tool_choice" && (x === "auto" || x === "none" || x === "required")) continue;
     if (k === "tools" && Array.isArray(x) && new Set(x).size === x.length
       && x.every((t) => typeof t === "string" && Object.hasOwn(harness.tools ?? {}, t))) continue;
+    if ((k === "temperature" || k === "top_p") && typeof x === "number" && x >= 0) continue;
+    if (k === "n" && Number.isInteger(x) && (x as number) >= 1) continue;
+    if (k === "response_format" && isResponseFormat(x)) continue;
     return null;
   }
   return v as RequestParams;
 }
 
-/** A context message's `message` (§5.4): `role` system, developer or user, an optional string `group` and an optional
- * boolean `lead`. */
+const FORMAT_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/** A `response_format` (§9.5): `name`, a JSON Schema object `schema` that compiles, an optional boolean `strict`. */
+function isResponseFormat(v: unknown): boolean {
+  if (!isObject(v) || !Object.hasOwn(v, "name") || !Object.hasOwn(v, "schema")
+    || !Object.keys(v).every((k) => k === "name" || k === "schema" || k === "strict")
+    || typeof v.name !== "string" || !FORMAT_NAME.test(v.name) || !isObject(v.schema)
+    || (v.strict !== undefined && typeof v.strict !== "boolean")) return false;
+  try {
+    compileSchema(v.schema);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A context message's `message` (§5.4): `role` system, developer, user or assistant (without `group` and `lead`), an
+ * optional string `group` and an optional boolean `lead`. */
 function isContextMessage(m: unknown): boolean {
-  if (!isObject(m) || !["system", "developer", "user"].includes(m.role as string)) return false;
+  if (!isObject(m) || !["system", "developer", "user", "assistant"].includes(m.role as string)) return false;
+  if (m.role === "assistant" && Object.keys(m).length !== 1) return false;
   return Object.keys(m).every((k) => k === "role" || (k === "group" && typeof m.group === "string" && isJson(m.group))
     || (k === "lead" && typeof m.lead === "boolean"));
 }
@@ -1109,6 +1208,7 @@ function checkResponse(v: unknown): ModelResponse {
     && (v.usage === undefined || isObject(v.usage))
     && (v.finish === undefined || typeof v.finish === "string")
     && (v.failure === undefined || typeof v.failure === "string")
+    && (v.cached === undefined || typeof v.cached === "boolean")
     && (v.tool_calls === undefined || (Array.isArray(v.tool_calls) && v.tool_calls.every(isResponseCall)))
     && (v.attempts === undefined || (Array.isArray(v.attempts) && v.attempts.every((a) => typeof a === "string")));
   if (!ok || !isJson(v)) throw new InfraFailure("malformed model response");

@@ -1,0 +1,8 @@
+{"id": "guard", "ok": true, "result": {"decision": "deny", "text": "Error: the file must be read first.", "wrap": false}}
+{"id": "guard", "ok": true, "result": {"decision": "deny", "text": "wrapped denial"}}
+{"id": "guard", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "long output"}
+{"id": "trim", "ok": true, "result": {"decision": "replace", "text": "short output\n[budget: 3 calls left]", "wrap": false}}
+{"id": "guard", "ok": true, "result": {"decision": "allow"}}
+{"id": "t", "ok": true, "result": "other output"}
+{"id": "trim", "ok": true, "result": {"decision": "replace", "text": "wrapped replacement", "wrap": true}}

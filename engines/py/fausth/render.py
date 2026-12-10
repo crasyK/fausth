@@ -40,7 +40,7 @@ _USER_ROLES = ("user", "system", "developer")
 # joins the message before it), `lead` (it leads the message after it), `transient` (it leaves the conversation after
 # the next request, or once a call of a declared tool has run), and for the renderer's own use `hooks` and
 # `transient_calls`.
-_FLAGS = ("kept", "alone", "join", "lead", "transient", "transient_calls", "hooks")
+_FLAGS = ("kept", "alone", "join", "lead", "before", "transient", "transient_calls", "hooks")
 
 
 def _append(m: dict[str, Any], text: str, join: str) -> None:
@@ -125,6 +125,8 @@ def _replaced(items: list[dict[str, Any]], text: str, keep: int,
 def _context_item(m: dict[str, Any]) -> dict[str, Any]:
     """A context message (§9) as an item."""
     item = {"role": m["role"], "text": m["text"], "hooks": list(m["hooks"])}
+    if m["role"] == "assistant":
+        item["tool_calls"] = []  # an assistant context message has no calls (§5.4)
     if "parts" in m:
         item["parts"] = list(m["parts"])
     item.update({"lead": True} if m.get("lead") else {"alone": True})
@@ -234,6 +236,8 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
         item.update({k: e[k] for k in ("join", "transient") if k in e})
         if e.get("lead") is True:
             item["lead"] = True
+        if e.get("before") is True:
+            item["before"] = True
         return item
 
     def leave(kind: str) -> None:
@@ -277,9 +281,12 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
             head, pending = pending, []
             groups.clear()
         elif t == "user":
-            # The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
+            # The user's message with its contexts in hook order: those `before` it, those that lead it, the message, the
+            # rest after it, where wrapped ones merge into it (§5.4, §9.3).
+            items.extend(it for it in user_contexts if it.get("before"))
+            items.extend(it for it in user_contexts if it.get("lead") and not it.get("before"))
             items.append({"role": "user", "text": e["text"]})
-            items.extend(user_contexts)
+            items.extend(it for it in user_contexts if not it.get("lead") and not it.get("before"))
             user_contexts = []
         elif t == "history":
             # A launched run's first messages (§13.1), each a message of its own.

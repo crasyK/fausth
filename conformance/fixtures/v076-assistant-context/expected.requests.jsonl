@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","text":"Instructions: be brief."},{"role":"assistant","text":"I have read the instructions.","tool_calls":[]},{"role":"user","text":"Go."}],"system":"","tools":[]}

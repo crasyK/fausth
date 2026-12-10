@@ -4,7 +4,7 @@ import pytest
 from fausth.engine import run
 
 HARNESS = {
-    "spec": "harness/0.7.5", "name": "n", "prompt": "p",
+    "spec": "harness/0.7.6", "name": "n", "prompt": "p",
     "tools": {"edit": {"description": "Edit.", "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}}},
     "texts": {"invalid_arguments": 'Validation failed for tool "{tool}":\n{reasons}'},
 }
@@ -76,3 +76,48 @@ def test_finish_and_failure_must_be_strings(extra):
     host = _Host()
     host.replies = [{"text": "x", **extra}]
     assert run(HARNESS, host).entries[-1]["reason"] == "infra_failure"
+
+
+class _FormatHost:
+    """Answers with the given texts; the post_response handler records the reply it sees and retries until allowed."""
+    def __init__(self, texts):
+        self.replies = [{"text": t} for t in texts]
+        self.seen = []
+        self.asked = False
+
+    def user(self):
+        if self.asked:
+            return None
+        self.asked = True
+        return "Go."
+
+    def model(self, request):
+        return self.replies.pop(0)
+
+    def call(self, id, input):
+        reply = input["reply"]
+        self.seen.append({k: reply[k] for k in ("output", "invalid_output") if k in reply})
+        retry = "output" not in reply and self.replies
+        return {"ok": True, "result": {"decision": "retry", "text": "Again."} if retry else {"decision": "allow"}}
+
+    def interrupts(self, step):
+        return []
+
+
+FORMAT = {"spec": "harness/0.7.6", "name": "f", "prompt": "p", "handlers": {"check": {}},
+          "hooks": [{"id": "check", "on": "post_response", "run": "check"}],
+          "request": {"response_format": {"name": "answer", "schema": {
+              "type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}}}}
+
+
+def test_reply_output_and_invalid_output():
+    """0.7.6 (§5.3): a reply to a request with response_format carries `output` or `invalid_output: true`."""
+    host = _FormatHost(["not json", '{"a": 1}', ' {"a": "x", "b": [1]} '])
+    run(FORMAT, host)
+    assert host.seen == [{"invalid_output": True}, {"invalid_output": True}, {"output": {"a": "x", "b": [1]}}]
+
+
+def test_no_output_without_response_format():
+    host = _FormatHost(['{"a": "x"}'])
+    run({**FORMAT, "request": {}}, host)
+    assert host.seen == [{}]

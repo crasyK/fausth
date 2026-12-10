@@ -20,7 +20,7 @@ from yaml.scanner import Scanner
 from .schema import compile_schema, js_regex, structure_validator
 from .values import canonical, hash, json_escaped, member_names, number
 
-SPEC = "harness/0.7.5"  # the only spec value this engine runs (spec, Versions)
+SPEC = "harness/0.7.6"  # the only spec value this engine runs (spec, Versions)
 
 # The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3).
 TEXTS = {
@@ -28,6 +28,7 @@ TEXTS = {
     "invalid_arguments": (("tool", "args", "args_indented", "reasons"), "invalid arguments: {reasons}"),
     "malformed_arguments": (("tool", "text", "parse_error"), "invalid arguments: the arguments must be a JSON object"),
     "tool_error": (("error",), None),
+    "over_reply_limit": (("tool", "max"), "{tool} was not run: at most {max} calls of it per reply"),
 }
 _PLACEHOLDER = re.compile(r"\{([a-z_]+)(:json)?\}")
 
@@ -78,8 +79,8 @@ def harness_hash(harness: dict[str, Any]) -> str:
 STANDARD_VALUES = ("CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER")
 _BLOCK = re.compile(r"\n\n\$\{if (!?)([A-Z][A-Z0-9_]*)\}\n(.*?)\n\$\{end\}(?=\n\n|\Z)", re.S)
 _SLOT = re.compile(r"\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|\Z)")
-_TOKEN = re.compile(r"\$\$\{|\$\{([A-Z][A-Z0-9_]*)(:json)?\}|\$\{(?:if |end\}|else\})")
-_NAMES = re.compile(r"\$\{(?:if !?)?([A-Z][A-Z0-9_]*)(?::json)?\}")
+_TOKEN = re.compile(r"\$\$\{|\$\{([A-Z][A-Z0-9_]*)(:json|:keep)?\}|\$\{(?:if |end\}|else\})")
+_NAMES = re.compile(r"\$\{(?:if !?)?([A-Z][A-Z0-9_]*)(?::json|:keep)?\}")
 _ELSE = "${else}"
 
 
@@ -132,7 +133,7 @@ def fill_text(text: str, value: Callable[[str], str]) -> str:
             return "${"
         if m.group(1) is None:
             raise ValueError("${if …}, ${else} or ${end} outside a block")
-        return json_escaped(value(m.group(1))) if m.group(2) else value(m.group(1))
+        return json_escaped(value(m.group(1))) if m.group(2) == ":json" else value(m.group(1))
 
     def block(m: re.Match[str]) -> str:
         lines = m.group(3).split("\n")
@@ -271,7 +272,8 @@ def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[st
     return out
 
 
-BUILT_INS = frozenset({"core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end"})
+BUILT_INS = frozenset({"core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end",
+                       "core_replace"})
 # `core_called_since`'s `since` for "since the current turn began" (§6); `@` can't occur in a tool id (§3.1).
 TURN = "@turn"
 
@@ -465,6 +467,7 @@ def harness_errors(value: Any) -> list[str]:
             errors.append(f"{where}: {e}")
 
     hook_ids: set[str] = set()
+    by_id = {h["id"]: h for h in value.get("hooks", [])}
     for hook in value.get("hooks", []):
         hook_id, run = hook["id"], hook["run"]
         if hook_id in hook_ids:
@@ -488,6 +491,15 @@ def harness_errors(value: Any) -> list[str]:
             tool_refs += where["tool"] if isinstance(where.get("tool"), list) else [where["tool"]] if "tool" in where else []
             if "matches" in where and not _compiles(where["matches"]):
                 errors.append(f"hook {hook_id}: when: {where['matches']!r} is not a valid regular expression")
+            # A `changed` condition (§5.5): a string member of this hook's `with` and of each hook `of` names.
+            if "changed" in c:
+                of = c.get("of", [])
+                for other in [hook, *[by_id.get(h) for h in (of if isinstance(of, list) else [of])]]:
+                    if other is None:
+                        errors.append(f"hook {hook_id}: when: of names no hook")
+                    elif not isinstance(other.get("with", {}).get(c["changed"]), str):
+                        errors.append(f"hook {hook_id}: when: changed: {c['changed']} is not a string member of "
+                                      f"hook {other['id']}'s with")
         # A handler whose launched run starts from the caller's history needs a hook input with `context` (§13.1).
         if "history" in handlers.get(run, {}) and hook["on"] not in ("pre_request", "post_response", "post_tool", "stop"):
             errors.append(f"hook {hook_id}: {run} takes the caller's history, which {hook['on']} has no context for")
@@ -518,6 +530,11 @@ def harness_errors(value: Any) -> list[str]:
     for tid in value.get("request", {}).get("tools", []):
         if tid not in tools:
             errors.append(f"request.tools: {tid} is not a declared tool")
+    if "response_format" in value.get("request", {}):
+        try:
+            compile_schema(value["request"]["response_format"]["schema"])
+        except ValueError as e:
+            errors.append(f"request.response_format.schema: {e}")
     declared: set[str] = set()
     for n, _ in _declared(value):
         if n in declared:

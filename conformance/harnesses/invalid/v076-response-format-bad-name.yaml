@@ -1,0 +1,9 @@
+spec: harness/0.7.6
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+handlers:
+  h: {}
+request:
+  response_format: { name: "an answer", schema: { type: object } }

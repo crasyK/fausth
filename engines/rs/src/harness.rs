@@ -10,11 +10,11 @@ use std::sync::OnceLock;
 
 pub use crate::yaml::read_harness;
 
-/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.5` files (spec, Versions).
-pub const SPEC: &str = "harness/0.7.5";
+/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.6` files (spec, Versions).
+pub const SPEC: &str = "harness/0.7.6";
 
 /// The engine's texts (§8.2): each one's name, placeholders and default (`tool_error` has none: §9.3).
-pub const TEXTS: [(&str, &[&str], Option<&str>); 4] = [
+pub const TEXTS: [(&str, &[&str], Option<&str>); 5] = [
     ("unknown_tool", &["tool", "args", "args_indented", "host"], Some("invalid arguments: unknown tool")),
     ("invalid_arguments", &["tool", "args", "args_indented", "reasons"], Some("invalid arguments: {reasons}")),
     (
@@ -23,6 +23,7 @@ pub const TEXTS: [(&str, &[&str], Option<&str>); 4] = [
         Some("invalid arguments: the arguments must be a JSON object"),
     ),
     ("tool_error", &["error"], None),
+    ("over_reply_limit", &["tool", "max"], Some("{tool} was not run: at most {max} calls of it per reply")),
 ];
 
 /// The `{name}` and `{name:json}` placeholders of a template (§8.2), in order, with their byte ranges and whether
@@ -76,8 +77,8 @@ pub fn normalized_name(name: &str) -> String {
     name.chars().filter(|c| *c != '_').map(|c| c.to_ascii_lowercase()).collect()
 }
 
-pub const BUILT_INS: [&str; 6] =
-    ["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end"];
+pub const BUILT_INS: [&str; 7] =
+    ["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end", "core_replace"];
 /// `core_called_since`'s `since` for "since the current turn began" (§6); `@` can't occur in a tool id (§3.1).
 pub const TURN: &str = "@turn";
 
@@ -258,10 +259,14 @@ impl Harness {
 
     /// How a call's arguments go back to the model (§9.4); `model_order` when absent.
     pub fn argument_form(&self) -> ArgumentForm {
+        if let Some(form) = self.0.get("argument_text").filter(|f| f.as_str().is_none()) {
+            // `{form: python_dumps, ascii}` (§9.4, 0.7.6)
+            return ArgumentForm::PythonDumps(form.get("ascii") != Some(&Value::Bool(false)));
+        }
         match self.0.get_str("argument_text") {
             Some("sorted_ascii") => ArgumentForm::SortedAscii,
             Some("as_sent") => ArgumentForm::AsSent,
-            Some("python_dumps") => ArgumentForm::PythonDumps,
+            Some("python_dumps") => ArgumentForm::PythonDumps(true),
             _ => ArgumentForm::ModelOrder,
         }
     }
@@ -416,6 +421,26 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
         }
         // A hook's conditions (§5.5): tool ids as marks and in `where`, patterns that compile.
         for c in crate::conditions::conditions(hook.get("when")) {
+            // A `changed` condition (§5.5): a string member of this hook's `with` and of each hook `of` names.
+            if let Some(member) = c.get_str("changed") {
+                let of: Vec<&Value> = match c.get("of") {
+                    Some(Value::Array(ids)) => ids.iter().collect(),
+                    Some(x) => vec![x],
+                    None => Vec::new(),
+                };
+                let others = std::iter::once(Some(hook))
+                    .chain(of.iter().map(|x| hooks.iter().find(|h| h.get("id") == Some(*x))));
+                for other in others {
+                    match other {
+                        None => errors.push(format!("hook {id}: when: of names no hook")),
+                        Some(o) if o.get("with").and_then(|w| w.get_str(member)).is_none() => errors.push(format!(
+                            "hook {id}: when: changed: {member} is not a string member of hook {}'s with",
+                            o.get_str("id").unwrap_or_default()
+                        )),
+                        Some(_) => {}
+                    }
+                }
+            }
             let mut named: Vec<Value> = match c.get("since") {
                 Some(Value::Array(marks)) => marks.clone(),
                 Some(m) => vec![m.clone()],
@@ -461,9 +486,17 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
 /// The standard host values (§2.1); a file declares any other name it uses in `host_values`.
 pub const STANDARD_VALUES: [&str; 8] = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS", "MODEL", "PROVIDER"];
 
-/// `${NAME}` or `${NAME:json}` at byte `i` of `text` (which starts there with `${`): the name, the end of the
-/// placeholder and whether it is of the `:json` form.
-fn placeholder_at(text: &str, i: usize) -> Option<(&str, usize, bool)> {
+/// A placeholder's form (§2.1): `${NAME}`, `${NAME:json}` or `${NAME:keep}` (no slot, 0.7.6).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Plain,
+    Json,
+    Keep,
+}
+
+/// `${NAME}`, `${NAME:json}` or `${NAME:keep}` at byte `i` of `text` (which starts there with `${`): the name, the
+/// end of the placeholder and its form.
+fn placeholder_at(text: &str, i: usize) -> Option<(&str, usize, Form)> {
     let rest = text.get(i + 2..)?;
     let bytes = rest.as_bytes();
     if !bytes.first().is_some_and(u8::is_ascii_uppercase) {
@@ -473,10 +506,12 @@ fn placeholder_at(text: &str, i: usize) -> Option<(&str, usize, bool)> {
     while j < bytes.len() && (bytes[j].is_ascii_uppercase() || bytes[j].is_ascii_digit() || bytes[j] == b'_') {
         j += 1;
     }
-    if rest[j..].starts_with(":json}") {
-        return Some((&rest[..j], i + 2 + j + ":json}".len(), true));
+    for (suffix, form) in [(":json}", Form::Json), (":keep}", Form::Keep)] {
+        if rest[j..].starts_with(suffix) {
+            return Some((&rest[..j], i + 2 + j + suffix.len(), form));
+        }
     }
-    (bytes.get(j) == Some(&b'}')).then(|| (&rest[..j], i + 2 + j + 1, false))
+    (bytes.get(j) == Some(&b'}')).then(|| (&rest[..j], i + 2 + j + 1, Form::Plain))
 }
 
 /// Whether a paragraph ends at byte `i`: the text ends there, or a blank line follows.
@@ -617,7 +652,7 @@ pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> 
     while let Some(off) = text[i..].find("\n\n${") {
         let start = i + off;
         match placeholder_at(&text, start + 2) {
-            Some((name, end, false)) if paragraph_ends(&text, end) => {
+            Some((name, end, Form::Plain)) if paragraph_ends(&text, end) => {
                 if value(name)?.is_empty() {
                     out.push_str(&text[copied..start]);
                     copied = end;
@@ -640,9 +675,9 @@ pub fn fill_text(text: &str, value: &dyn Fn(&str) -> Result<String, String>) -> 
             continue;
         }
         if rest.starts_with("${") {
-            if let Some((name, end, json)) = placeholder_at(&text, i) {
+            if let Some((name, end, form)) = placeholder_at(&text, i) {
                 let v = value(name)?;
-                out.push_str(&if json { json_escaped(&v) } else { v });
+                out.push_str(&if form == Form::Json { json_escaped(&v) } else { v });
                 i = end;
                 continue;
             }
@@ -680,7 +715,7 @@ pub fn names_in(text: &str) -> Vec<String> {
             continue;
         }
         let tail = &text[k + n..];
-        if tail.starts_with('}') || tail.starts_with(":json}") {
+        if tail.starts_with('}') || tail.starts_with(":json}") || tail.starts_with(":keep}") {
             let name = text[k..k + n].to_owned();
             if !names.contains(&name) {
                 names.push(name);
@@ -891,6 +926,11 @@ fn errors_with_texts(h: &Harness, mut errors: Vec<String>) -> Vec<String> {
     for id in h.0.get("request").and_then(|r| r.get("tools")).and_then(Value::as_array).into_iter().flatten() {
         if let Some(id) = id.as_str().filter(|id| !tools.contains_key(id)) {
             errors.push(format!("request.tools: {id} is not a declared tool"));
+        }
+    }
+    if let Some(schema) = h.0.get("request").and_then(|r| r.get("response_format")).and_then(|f| f.get("schema")) {
+        if let Err(e) = compile_schema(schema) {
+            errors.push(format!("request.response_format.schema: {e}"));
         }
     }
     let mut declared: Vec<String> = Vec::new();

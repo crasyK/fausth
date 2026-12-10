@@ -271,6 +271,8 @@ struct Flags {
     mark: Mark,
     join: Option<String>,
     lead: bool,
+    /// On a user_prompt `add_context`: a message of its own in front of the user's (§5.4, 0.7.6).
+    before: bool,
     transient: Option<String>,
     reply: Option<usize>,
     transient_calls: Vec<(String, String)>,
@@ -429,6 +431,16 @@ struct Ctx {
 impl Ctx {
     fn item(&self, mark: Mark) -> Item {
         let flags = Flags { mark: if self.lead { Mark::Merges } else { mark }, lead: self.lead, ..Flags::default() };
+        if self.role == "assistant" {
+            // An assistant context message has no calls (§5.4, 0.7.6).
+            let message = Message::Assistant {
+                text: self.text.clone(),
+                tool_calls: Vec::new(),
+                reasoning: None,
+                reasoning_opaque: None,
+            };
+            return Item::Message(message, flags);
+        }
         Item::Message(
             Message::Context { role: self.role.clone(), text: self.text.clone(), parts: self.parts.clone() },
             flags,
@@ -632,6 +644,7 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
             mark: Mark::Alone,
             join: e.get_str("join").map(str::to_owned),
             lead: e.get("lead") == Some(&Value::Bool(true)),
+            before: e.get("before") == Some(&Value::Bool(true)),
             transient: e.get_str("transient").map(str::to_owned),
             ..Flags::default()
         };
@@ -650,9 +663,17 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                 groups.clear();
             }
             "user" => {
-                // The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
+                // The user's message with its contexts in hook order: those `before` it, those that lead it, the
+                // message, the rest after it, where wrapped ones merge into it (§5.4, §9.3).
+                let flags = |it: &Item| match it {
+                    Item::Message(_, f) => (f.before, f.lead),
+                    Item::Slot(..) => (false, false),
+                };
+                let contexts = std::mem::take(&mut user_contexts);
+                st.items.extend(contexts.iter().filter(|it| flags(it).0).cloned());
+                st.items.extend(contexts.iter().filter(|it| flags(it) == (false, true)).cloned());
                 st.items.push(Item::Message(Message::User { text: s(e, "text") }, Flags::default()));
-                st.items.append(&mut user_contexts);
+                st.items.extend(contexts.into_iter().filter(|it| flags(it) == (false, false)));
             }
             "history" => {
                 // A launched run's first messages (§13.1), each a message of its own.

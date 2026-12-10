@@ -1,0 +1,4 @@
+{"step": 0, "values": {"NOW": "09:00", "TASK": "A", "OWNER": "X"}}
+{"step": 1, "values": {"NOW": "09:01"}}
+{"step": 2, "values": {"NOW": "09:02", "TASK": "B", "OWNER": "Y"}}
+{"step": 3, "values": {"NOW": "09:03", "TASK": "A", "OWNER": "X"}}

@@ -283,7 +283,9 @@ const ENDS_CHAIN: [&str; 5] = ["deny", "continue", "retry", "end", "reject"];
 /// The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays.
 const PLACEMENT: [&str; 4] = ["role", "join", "lead", "transient"];
 /// What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14).
-const RESPONSE_EXTRAS: [&str; 5] = ["reasoning", "reasoning_opaque", "usage", "finish", "failure"];
+const RESPONSE_EXTRAS: [&str; 6] = ["reasoning", "reasoning_opaque", "usage", "finish", "failure", "cached"];
+/// The decisions that take `wrap: false` beside their `text` on one event (§5.4, 0.7.6): the text is the tool message.
+const WRAPPED_RESULTS: [(Event, &str); 2] = [(Event::PreTool, "deny"), (Event::PostTool, "replace")];
 
 /// A hook's decision (§5.4).
 #[derive(Clone, Debug)]
@@ -384,6 +386,12 @@ struct Run {
     held: Vec<(String, String)>,
     /// The current reply as logged and modified, for `post_tool` hooks (§5.3).
     reply: Option<Value>,
+    /// Each hook's latest firing (§5.5 `changed`): its seq and filled `with`.
+    fired: HashMap<String, (usize, Value)>,
+    /// The reply's calls beyond their tool's `max_per_reply` (§8).
+    over: HashSet<String>,
+    /// Compiled response formats' schemas, by canonical form (§5.3).
+    formats: HashMap<String, Check>,
 }
 
 fn compile(harness: &Harness) -> HashMap<String, Check> {
@@ -425,6 +433,9 @@ impl Run {
             inherited,
             held: Vec::new(),
             reply: None,
+            fired: HashMap::new(),
+            over: HashSet::new(),
+            formats: HashMap::new(),
         }
     }
 
@@ -439,9 +450,9 @@ impl Run {
                 let raw = model.map_or_else(own, str::to_owned);
                 sorted_ascii_text(&raw, indented).expect("checked arguments")
             }
-            ArgumentForm::PythonDumps => {
+            ArgumentForm::PythonDumps(ascii) => {
                 let raw = model.map_or_else(own, str::to_owned);
-                python_dumps_text(&raw, indented).expect("checked arguments")
+                python_dumps_text(&raw, indented, ascii).expect("checked arguments")
             }
             ArgumentForm::AsSent => match raw {
                 Some(r) if !indented => r.to_owned(),
@@ -573,6 +584,9 @@ impl Engine<'_> {
         self.start()?;
         if !self.is_child() {
             self.history()?;
+            if self.cur().harness.option("start") == Some("request") {
+                self.take_turn()?; // the first turn has no user message (§8 step 2)
+            }
         }
         let mut pending = task;
         loop {
@@ -756,6 +770,7 @@ impl Engine<'_> {
             }
             let (request, head, groups) = render_parts(&self.cur().harness, &self.log.entries, &self.cur().scope);
             let response = check_response(self.host.model(&request)?)?;
+            let response_format = request.params.as_ref().and_then(|p| p.get("response_format")).cloned();
             self.step += 1;
             for run in &mut self.runs {
                 run.steps_used += 1;
@@ -793,6 +808,11 @@ impl Engine<'_> {
             for k in RESPONSE_EXTRAS.into_iter().filter(|k| *k != "usage") {
                 if let Some(v) = response.get(k) {
                     reply.insert(k, v.clone());
+                }
+            }
+            if let (Some(format), None) = (&response_format, response.get("failure")) {
+                for (k, v) in self.read_output(format, &text).iter() {
+                    reply.insert(k.clone(), v.clone());
                 }
             }
             let context = Value::Array(request.messages.iter().map(|m| m.to_value()).collect());
@@ -842,6 +862,8 @@ impl Engine<'_> {
                     .collect();
             }
             let had_calls = !calls.is_empty();
+            let over = self.over_limit(&calls);
+            self.cur_mut().over = over;
             if self.cur().harness.option("tool_concurrency") == Some("parallel") {
                 self.parallel(calls)?;
             } else {
@@ -862,6 +884,43 @@ impl Engine<'_> {
             }
             return Ok(());
         }
+    }
+
+    /// The engine's reading of a structured reply (§5.3): `output`, the text read as JSON when it is valid against the
+    /// format's schema, else `invalid_output: true`.
+    fn read_output(&mut self, format: &Value, text: &str) -> Map {
+        let mut out = Map::new();
+        let schema = format.get("schema").expect("a checked response_format");
+        let key = canon(schema);
+        let run = self.cur_mut();
+        let check = run
+            .formats
+            .entry(key)
+            .or_insert_with(|| compile_schema(schema).expect("a checked response_format's schema compiles"));
+        match parse_json(text) {
+            Ok(value) if check.is_valid(&value) => out.insert("output", value),
+            _ => out.insert("invalid_output", Value::Bool(true)),
+        }
+        out
+    }
+
+    /// The calls of a reply beyond their tool's `max_per_reply` (§3.2, §8): each tool's later calls, in run order.
+    fn over_limit(&self, calls: &[Call]) -> HashSet<String> {
+        let harness = &self.cur().harness;
+        let mut seen: HashMap<String, f64> = HashMap::new();
+        let mut over = HashSet::new();
+        for call in calls {
+            let Some(id) = harness.resolve_tool(&call.tool) else { continue };
+            let max =
+                harness.tools().and_then(|t| t.get(&id)).and_then(|t| t.get("max_per_reply")).and_then(Value::as_f64);
+            let Some(max) = max else { continue };
+            let n = seen.entry(id).or_insert(0.0);
+            *n += 1.0;
+            if *n > max {
+                over.insert(call.id.clone());
+            }
+        }
+        over
     }
 
     /// The response's calls as the log holds them (§7): ids, argument texts, malformed texts.
@@ -1007,6 +1066,14 @@ impl Engine<'_> {
             self.result(&call, &call.tool, false, Value::from(error));
             return Ok(None);
         };
+        if self.cur().over.contains(&call.id) {
+            // Beyond the tool's `max_per_reply`: answered without running, no hooks (§8).
+            let max = self.cur().harness.tools().and_then(|t| t.get(&id)).and_then(|t| t.get("max_per_reply")).cloned();
+            let max = canon(&max.unwrap_or(Value::Null));
+            let error = self.cur().text("over_reply_limit", &[("tool", &name), ("max", &max)]);
+            self.result(&call, &id, false, Value::from(error));
+            return Ok(None);
+        }
         // Repair before the check (§5.4): the hooks see the model's text; the last `modify` gives the arguments.
         let members = Members {
             call: Some((id.clone(), call.args.clone())),
@@ -1206,6 +1273,23 @@ impl Engine<'_> {
     }
 
     /// Run the hooks of an event in order (§5.2), log each decision, and return the ones that act.
+    /// A `changed` condition (§5.5): whether the member's filled text differs from its text at the latest firing of
+    /// this hook or of a hook `of` names, in this run; true when none of them has fired.
+    fn changed(&self, c: &Value, hook: &Hook, with: &Value) -> bool {
+        let member = c.get_str("changed").unwrap_or_default();
+        let mut ids = vec![hook.id.clone()];
+        match c.get("of") {
+            Some(Value::Array(of)) => ids.extend(of.iter().filter_map(Value::as_str).map(str::to_owned)),
+            Some(Value::String(of)) => ids.push(of.clone()),
+            _ => {}
+        }
+        let fired = &self.cur().fired;
+        match ids.iter().filter_map(|id| fired.get(id)).max_by_key(|(seq, _)| *seq) {
+            None => true,
+            Some((_, before)) => before.get(member) != with.get(member),
+        }
+    }
+
     fn chain(&mut self, event: Event, members: Members, call_id: Option<&str>) -> Step<Vec<Decision>> {
         let mut acting = Vec::new();
         let mut current = members.call.clone();
@@ -1246,6 +1330,10 @@ impl Engine<'_> {
             } else {
                 hook.with.clone()
             };
+            // `changed` (§5.5): the filled member against its text at the latest firing of this hook or those `of` names.
+            if !hook.when.iter().filter(|c| crate::conditions::stage(c) == 3).all(|c| self.changed(c, &hook, &with)) {
+                continue;
+            }
             let run = self.cur();
             let resolve = |n: &str| run.harness.resolve_tool(n).unwrap_or_else(|| n.to_owned());
             let mut input = obj(vec![
@@ -1408,6 +1496,8 @@ impl Engine<'_> {
             if d.decision == "allow" {
                 continue;
             }
+            let seq = self.log.entries.len();
+            self.cur_mut().fired.insert(hook.id.clone(), (seq, with.clone()));
             if d.decision == "modify" && event == Event::PostResponse {
                 let originals = members.reply.as_ref().and_then(|r| r.get("tool_calls")).and_then(Value::as_array);
                 let listed = d.calls.as_ref().and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1528,12 +1618,16 @@ impl Engine<'_> {
                     Decision::new(hook, "add_context", Some(if whole { text.to_owned() } else { cap_context(text) }));
                 d.wrap = wrap;
                 d.message = message;
-                for k in PLACEMENT {
+                for k in PLACEMENT.into_iter().chain(["before"]) {
                     if let Some(v) = w.get(k) {
                         d.extra.insert(k, v.clone());
                     }
                 }
                 return Ok(Some(d));
+            }
+            if hook.run == "core_replace" {
+                // The admitted message, whole (§5.4).
+                return Ok(Some(Decision::new(hook, "replace", w.get_str("text").map(str::to_owned))));
             }
             let run = self.cur();
             let entries = input.get("view").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -1634,6 +1728,7 @@ impl Engine<'_> {
                 matches!(n, "text" | "wrap" | "message")
                     || PLACEMENT.contains(&n)
                     || (decision == "continue" && matches!(n, "request" | "sticky"))
+                    || (decision == "add_context" && event == Event::UserPrompt && n == "before")
             };
             if !names.iter().any(|n| *n == "text") || names.iter().any(|n| !allowed(n)) {
                 return Ok(None);
@@ -1653,6 +1748,17 @@ impl Engine<'_> {
             for (k, v) in params.iter() {
                 extra.insert(k.clone(), v.clone());
             }
+            if let Some(before) = out.get("before") {
+                // A message of its own in front of the user's (§5.4): unwrapped, neither joining nor leading.
+                if !matches!(before, Value::Bool(_))
+                    || wrap != Some(false)
+                    || out.contains_key("join")
+                    || out.contains_key("lead")
+                {
+                    return Ok(None);
+                }
+                extra.insert("before", before.clone());
+            }
             let whole = wrap == Some(false) || message.is_some();
             let text = if whole {
                 text.to_owned()
@@ -1665,6 +1771,13 @@ impl Engine<'_> {
             d.wrap = wrap;
             d.message = message.cloned();
             d.extra = extra;
+            return Ok(Some(d));
+        }
+        if WRAPPED_RESULTS.contains(&(event, decision)) && members == "text,wrap" {
+            // The tool message is the text itself (§5.4, 0.7.6), logged whole.
+            let (Some(Value::String(t)), Some(Value::Bool(wrap))) = (text, out.get("wrap")) else { return Ok(None) };
+            let mut d = Decision::new(hook, decision, Some(if *wrap { cap(t) } else { t.clone() }));
+            d.wrap = Some(*wrap);
             return Ok(Some(d));
         }
         match text {
@@ -1821,6 +1934,9 @@ pub fn request_params(v: &Value, harness: &Harness) -> Option<Value> {
                     .enumerate()
                     .all(|(i, t)| t.as_str().is_some_and(|t| harness.tool(t).is_some()) && !ids[..i].contains(t))
             }),
+            "temperature" | "top_p" => matches!(x, Value::Number(n) if *n >= 0.0),
+            "n" => x.as_f64().is_some_and(|n| n >= 1.0 && n.fract() == 0.0),
+            "response_format" => is_response_format(x),
             _ => false,
         };
         if !ok {
@@ -1998,8 +2114,25 @@ fn replacement(out: &Map, context: usize, head: (usize, &[String]), cap: &dyn Fn
 
 /// A context message's `message` (§5.4): `role` system, developer or user, an optional string `group` and an optional
 /// boolean `lead`.
+/// A `response_format` (§9.5): `name`, a JSON Schema object `schema` that compiles, an optional boolean `strict`.
+fn is_response_format(v: &Value) -> bool {
+    let Some(m) = v.as_object() else { return false };
+    let name_ok = m.get_str("name").is_some_and(|n| {
+        (1..=64).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    });
+    name_ok
+        && m.keys().all(|k| matches!(k.as_str(), "name" | "schema" | "strict"))
+        && m.get("schema").is_some_and(|s| s.as_object().is_some() && compile_schema(s).is_ok())
+        && m.get("strict").is_none_or(|s| s.as_bool().is_some())
+}
+
+/// A context message's `message` (§5.4): `role` system, developer, user or assistant (without `group` and `lead`),
+/// an optional string `group` and an optional boolean `lead`.
 fn is_context_message(m: &Value) -> bool {
     let Some(m) = m.as_object() else { return false };
+    if m.get_str("role") == Some("assistant") {
+        return m.len() == 1;
+    }
     matches!(m.get_str("role"), Some("system" | "developer" | "user"))
         && m.iter().all(|(k, v)| {
             k == "role" || (k == "group" && v.as_str().is_some()) || (k == "lead" && v.as_bool().is_some())
@@ -2133,6 +2266,7 @@ fn check_response(v: Value) -> Step<Value> {
             && m.get("usage").is_none_or(|u| u.as_object().is_some())
             && opt_str("finish")
             && opt_str("failure")
+            && m.get("cached").is_none_or(|c| c.as_bool().is_some())
             && m.get("tool_calls").is_none_or(|c| c.as_array().is_some_and(|c| c.iter().all(is_response_call)))
             && m.get("attempts").is_none_or(|a| a.as_array().is_some_and(|a| a.iter().all(|x| x.as_str().is_some())))
     });

@@ -1,4 +1,4 @@
-# Conformance (spec v0.7 §14, release 0.7.5)
+# Conformance (spec v0.7 §14, release 0.7.6)
 
 Both engines must reproduce every expected file here byte for byte.
 
@@ -15,10 +15,12 @@ Both engines must reproduce every expected file here byte for byte.
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
 | `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl` / `tokens.jsonl` / `history.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 
-Every harness here declares `spec: harness/0.7.5`: a 0.7.5 engine runs no other version (spec, Versions;
-`harnesses/invalid/v075-spec-0.7.4.yaml` is a 0.7.4 file it rejects, `v074-spec-0.7.3.yaml` a 0.7.3 one,
-`v073-spec-0.7.2.yaml` a 0.7.2 one and `v072-spec-0.7.yaml` a 0.7.0 one). When 0.7.5 dropped 0.7.4's files, every
-fixture was moved to `harness/0.7.5`; their expected files changed only in `harness_hash` (and the spec value inside
+Every harness here declares `spec: harness/0.7.6`: a 0.7.6 engine runs no other version (spec, Versions;
+`harnesses/invalid/v076-spec-0.7.5.yaml` is a 0.7.5 file it rejects, `v075-spec-0.7.4.yaml` a 0.7.4 one,
+`v074-spec-0.7.3.yaml` a 0.7.3 one, `v073-spec-0.7.2.yaml` a 0.7.2 one and `v072-spec-0.7.yaml` a 0.7.0 one). When
+0.7.6 dropped 0.7.5's files, every fixture was moved to `harness/0.7.6`; their expected files changed only in
+`harness_hash` (and the spec value inside child harnesses). When 0.7.5 dropped 0.7.4's files, every fixture was moved
+to `harness/0.7.5`; their expected files changed only in `harness_hash` (and the spec value inside
 child harnesses): no fixture had a `pre_request` hook after a `replace_context` in the same chain. When 0.7.4 dropped 0.7.3's files, every fixture was moved to `harness/0.7.4`; their
 expected files changed only in `harness_hash` (and the spec value inside child harnesses). When 0.7.3
 dropped 0.7.2's files, every fixture was moved to `harness/0.7.3`; their expected files changed in `harness_hash` (and
@@ -137,6 +139,24 @@ the hook after it doesn't run. `bounds.json` holds the bounds' vectors, which ea
 (`test_bounds.py`, `bounds.test.ts`, `tests/bounds.rs`). The harness files `valid/v075-features.yaml` and
 `invalid/v075-*` (5, with the 0.7.4 file: an empty list, a list on `steps`, an item that is no bound, a fractional
 `less`) check the structure.
+
+The `v076-*` fixtures cover what 0.7.6 added. `v076-request-sampling`: `temperature`, `top_p` and `n` in the file's
+`request` and on a `retry` (once, then `sticky`). `v076-response-format`: `response_format` in the request, and a
+retry's own; what a `post_response` handler reads (`reply.output`, `invalid_output`) isn't in a replay's files, so each
+engine's tests check it (`test_engine.py`, `engine.test.ts`, `tests/engine.rs`). `v076-wrap-results`: a `pre_tool`
+`deny` and a `post_tool` `replace` with `wrap: false` (the text is the tool message), beside wrapped ones.
+`v076-changed`: `when: {changed: ...}` over four turns of host values (`host_values.jsonl`): a note `lead` in front of
+the user's message when its `key` changed (the first turn, then a new task, then the first task again, not on a clock
+change alone), an owner context `before` the user's message as a message of its own when its text changed, and a hook
+with `of` that never fires because the hook it names just said the same text. `v076-start-request`: `start: request`,
+the first request without a user message. `v076-assistant-context`: an empty prompt and an assistant context message
+after a user one. `v076-core-replace`: the user's message replaced, whole. `v076-python-dumps-unicode`: the argument
+text `{form: python_dumps, ascii: false}`. `v076-max-per-reply`: calls beyond a tool's `max_per_reply` answered with
+`over_reply_limit` (no hooks), after an unknown tool's answer. `v076-cached`: the response extra `cached`, logged.
+`values.json` gains `python_dumps_unicode`, `openai.json` gains `params_076` (no system message for an empty prompt,
+an assistant context message, the sampling parameters, `response_format` as Chat Completions' `json_schema`), and
+`host-values.json` a case for `${NAME:keep}`. The harness files `valid/v076-features.yaml` and `invalid/v076-*` (17,
+with the 0.7.5 file) check the structure.
 
 Replay a fixture and compare (`--write` rewrites the expected files):
 

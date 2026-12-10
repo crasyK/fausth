@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"f3e478e1b848c3aac3fca05420fba4bf2fa48d070a2622f9d54f534eb33763f6","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"ab71aae438e89e060da96c186e03c8b9d7c8d934a3e7ce7185ada23cacd29f81","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"decision":"add_context","event":"pre_request","hook":"note","seq":4,"text":"A long reminder that is longer…[truncated]","type":"hook"}

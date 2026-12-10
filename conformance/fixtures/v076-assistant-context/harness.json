@@ -1,0 +1,29 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "assistant-context",
+ "prompt": "",
+ "hooks": [
+  {
+   "id": "head",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "Instructions: be brief.",
+    "message": {
+     "role": "user"
+    }
+   }
+  },
+  {
+   "id": "ack",
+   "on": "session_start",
+   "run": "core_context",
+   "with": {
+    "text": "I have read the instructions.",
+    "message": {
+     "role": "assistant"
+    }
+   }
+  }
+ ]
+}

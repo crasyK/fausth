@@ -1,0 +1,15 @@
+{"depth":0,"harness_hash":"cc2449897e9b96d4e18445689b668027dc7e3683eddb96bed4841b98f5fd95cd","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"n":1},"call_id":"c1","tool":"t"},{"args":{"n":2},"call_id":"c2","tool":"t"}],"type":"assistant"}
+{"call_id":"c1","decision":"deny","event":"pre_tool","hook":"guard","seq":5,"text":"Error: the file must be read first.","type":"hook","wrap":false}
+{"call_id":"c2","decision":"deny","event":"pre_tool","hook":"guard","seq":6,"text":"wrapped denial","type":"hook"}
+{"seq":7,"step":2,"text":"","tool_calls":[{"args":{"n":3},"call_id":"c3","tool":"t"},{"args":{"n":4},"call_id":"c4","tool":"t"}],"type":"assistant"}
+{"call_id":"c3","decision":"allow","event":"pre_tool","hook":"guard","seq":8,"type":"hook"}
+{"call_id":"c3","ok":true,"result":"long output","seq":9,"tool":"t","type":"tool_result"}
+{"call_id":"c3","decision":"replace","event":"post_tool","hook":"trim","seq":10,"text":"short output\n[budget: 3 calls left]","type":"hook","wrap":false}
+{"call_id":"c4","decision":"allow","event":"pre_tool","hook":"guard","seq":11,"type":"hook"}
+{"call_id":"c4","ok":true,"result":"other output","seq":12,"tool":"t","type":"tool_result"}
+{"call_id":"c4","decision":"replace","event":"post_tool","hook":"trim","seq":13,"text":"wrapped replacement","type":"hook","wrap":true}
+{"seq":14,"step":3,"text":"Done.","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":15,"type":"run_end"}

@@ -1,0 +1,54 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "changed",
+ "prompt": "P.",
+ "host_values": [
+  "NOW",
+  "TASK",
+  "OWNER"
+ ],
+ "hooks": [
+  {
+   "id": "note",
+   "on": "user_prompt",
+   "run": "core_context",
+   "when": {
+    "changed": "key"
+   },
+   "with": {
+    "text": "<note>\nIt is ${NOW} on ${TASK}.\n</note>",
+    "key": "${TASK}",
+    "wrap": false,
+    "lead": true,
+    "join": "\n\n"
+   }
+  },
+  {
+   "id": "owner_context",
+   "on": "user_prompt",
+   "run": "core_context",
+   "when": {
+    "changed": "text"
+   },
+   "with": {
+    "text": "Owner: ${OWNER}",
+    "wrap": false,
+    "before": true
+   }
+  },
+  {
+   "id": "owner_echo",
+   "on": "user_prompt",
+   "run": "core_context",
+   "when": {
+    "changed": "text",
+    "of": "owner_context"
+   },
+   "with": {
+    "text": "Owner: ${OWNER}",
+    "wrap": false,
+    "role": "system"
+   }
+  }
+ ]
+}

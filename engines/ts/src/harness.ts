@@ -4,7 +4,7 @@ import { parseDocument } from "yaml";
 import schema07 from "../../../schema/harness.v0.7.json" with { type: "json" };
 import { conditions, type Condition, type Cut, type HistorySelection } from "./conditions.js";
 import { compileSchema } from "./schema.js";
-import { canonical, hash, jsonEscaped, type ArgumentForm, type Json } from "./values.js";
+import { canonical, hash, jsonEscaped, type ArgumentSetting, type Json } from "./values.js";
 
 export type Event =
   | "session_start" | "user_prompt" | "pre_request" | "post_response" | "pre_check" | "pre_tool" | "post_tool"
@@ -25,6 +25,8 @@ export interface Tool {
   offered?: boolean | string;
   detach?: boolean;
   deliver?: Deliver;
+  /** How many calls of it one reply may run (§3.2, 0.7.6). */
+  max_per_reply?: number;
 }
 /** How a detached run's result reaches the run that launched it (§13.2). */
 export type Deliver = "next_turn" | "pending";
@@ -34,7 +36,12 @@ export interface Handler {
   history?: HistorySelection;
 }
 /** Request parameters (§9.5). */
-export interface RequestParams { max_tokens?: number; reasoning_effort?: string; tool_choice?: string; tools?: string[] }
+export interface RequestParams {
+  max_tokens?: number; reasoning_effort?: string; tool_choice?: string; tools?: string[];
+  temperature?: number; top_p?: number; n?: number; response_format?: ResponseFormat;
+}
+/** A structured reply's format (§9.5, 0.7.6). */
+export interface ResponseFormat { name: string; schema: Schema; strict?: boolean }
 export type HostValue = string | { name: string; refresh?: "request" };
 export interface Hook {
   id: string;
@@ -59,7 +66,7 @@ export interface Limits {
   max_context_text?: number;
   timeout_ms?: number;
 }
-export type TextName = "unknown_tool" | "invalid_arguments" | "malformed_arguments" | "tool_error";
+export type TextName = "unknown_tool" | "invalid_arguments" | "malformed_arguments" | "tool_error" | "over_reply_limit";
 export interface Harness {
   spec: string;
   name: string;
@@ -70,7 +77,7 @@ export interface Harness {
   limits?: Limits;
   texts?: { [name in TextName]?: string };
   /** How a call's arguments go back to the model (§9.4); `model_order` when absent. */
-  argument_text?: ArgumentForm;
+  argument_text?: ArgumentSetting;
   /** The host values the file uses beyond the standard ones (§2.1). */
   host_values?: HostValue[];
   check_arguments?: ArgumentCheck;
@@ -78,10 +85,12 @@ export interface Harness {
   name_shown?: "model" | "resolved";
   tool_concurrency?: "sequential" | "parallel";
   request?: RequestParams;
+  /** What starts the run (§8 step 2): the user's message, or with `request` the first request (0.7.6). */
+  start?: "user" | "request";
 }
 
-/** The only spec value this engine runs: a 0.7.5 engine runs only `harness/0.7.5` files (spec, Versions). */
-export const SPEC = "harness/0.7.5";
+/** The only spec value this engine runs: a 0.7.6 engine runs only `harness/0.7.6` files (spec, Versions). */
+export const SPEC = "harness/0.7.6";
 
 /** The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3). */
 export const TEXTS: Record<TextName, { placeholders: string[]; default?: string }> = {
@@ -91,6 +100,7 @@ export const TEXTS: Record<TextName, { placeholders: string[]; default?: string 
     placeholders: ["tool", "text", "parse_error"], default: "invalid arguments: the arguments must be a JSON object",
   },
   tool_error: { placeholders: ["error"] },
+  over_reply_limit: { placeholders: ["tool", "max"], default: "{tool} was not run: at most {max} calls of it per reply" },
 };
 const PLACEHOLDER = /\{([a-z_]+)(:json)?\}/g;
 
@@ -138,7 +148,7 @@ export const STANDARD_VALUES = ["CWD", "HOME", "DATE", "YEAR", "TIMEZONE", "OS",
 const BLOCK = /\n\n\$\{if (!?)([A-Z][A-Z0-9_]*)\}\n([\s\S]*?)\n\$\{end\}(?=\n\n|$)/g;
 const LINE_IF = /^\$\{if (!?)([A-Z][A-Z0-9_]*)\}$/;
 const SLOT = /\n\n\$\{([A-Z][A-Z0-9_]*)\}(?=\n\n|$)/g;
-const TOKEN = /\$\$\{|\$\{([A-Z][A-Z0-9_]*)(:json)?\}|\$\{(?:if |end\}|else\})/g;
+const TOKEN = /\$\$\{|\$\{([A-Z][A-Z0-9_]*)(:json|:keep)?\}|\$\{(?:if |end\}|else\})/g;
 const ELSE = "${else}";
 
 /** Whether a block's condition holds: the value isn't "" (`${if NAME}`), or is (`${if !NAME}`). */
@@ -193,14 +203,14 @@ export function fillText(text: string, value: (name: string) => string): string 
   return slots.replace(TOKEN, (whole, name: string | undefined, json: string | undefined) => {
     if (whole === "$${") return "${";
     if (name === undefined) throw new Error("${if …}, ${else} or ${end} outside a block");
-    return json ? jsonEscaped(value(name)) : value(name);
+    return json === ":json" ? jsonEscaped(value(name)) : value(name);
   });
 }
 
 /** The names a text uses (§2.1): in placeholders and block markers. */
 export function namesIn(text: string): Set<string> {
   const names = new Set<string>();
-  for (const m of text.matchAll(/\$\{(?:if !?)?([A-Z][A-Z0-9_]*)(?::json)?\}/g)) {
+  for (const m of text.matchAll(/\$\{(?:if !?)?([A-Z][A-Z0-9_]*)(?::json|:keep)?\}/g)) {
     if (m.index > 0 && text[m.index - 1] === "$" && (m.index < 2 || text[m.index - 2] !== "$")) continue;
     names.add(m[1]!);
   }
@@ -317,7 +327,8 @@ export function fillHostValues(harness: Harness, values: Record<string, unknown>
   return out;
 }
 
-export const BUILT_INS = new Set(["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end"]);
+export const BUILT_INS = new Set(["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end",
+  "core_replace"]);
 /** The events whose hook input has `context` (§5.3). */
 export const CONTEXT_EVENTS = new Set<Event>(["pre_request", "post_response", "stop", "post_tool"]);
 
@@ -408,6 +419,7 @@ export function harnessErrors(value: unknown): string[] {
   }
 
   const hookIds = new Set<string>();
+  const byId = new Map((h.hooks ?? []).map((x) => [x.id, x]));
   for (const hook of h.hooks ?? []) {
     if (hookIds.has(hook.id)) errors.push(`hook ${hook.id}: id is not unique`);
     hookIds.add(hook.id);
@@ -421,11 +433,20 @@ export function harnessErrors(value: unknown): string[] {
     if (BUILT_INS.has(hook.run)) toolRefs.push(...[hook.with?.tool].flat(), ...(hook.with?.since === TURN ? [] : [hook.with?.since]));
     // A hook's conditions (§5.5): tool ids as marks and in `where`, patterns that compile.
     for (const c of conditions(hook.when)) {
-      toolRefs.push(...[c.since ?? []].flat().filter((m) => !m.startsWith("@")));
+      if (!("changed" in c)) toolRefs.push(...[c.since ?? []].flat().filter((m) => !m.startsWith("@")));
       if ("streak" in c && c.where !== undefined) {
         if (c.where.tool !== undefined) toolRefs.push(...[c.where.tool].flat());
         if (c.where.matches !== undefined && !compiles(c.where.matches)) {
           errors.push(`hook ${hook.id}: when: ${JSON.stringify(c.where.matches)} is not a valid regular expression`);
+        }
+      }
+      // A `changed` condition (§5.5): a string member of this hook's `with` and of each hook `of` names.
+      if ("changed" in c) {
+        for (const other of [hook, ...[c.of ?? []].flat().map((x) => byId.get(x))]) {
+          if (other === undefined) errors.push(`hook ${hook.id}: when: of names no hook`);
+          else if (typeof other.with?.[c.changed] !== "string") {
+            errors.push(`hook ${hook.id}: when: changed: ${c.changed} is not a string member of hook ${other.id}'s with`);
+          }
         }
       }
     }
@@ -461,6 +482,13 @@ export function harnessErrors(value: unknown): string[] {
     }
   }
   for (const id of h.request?.tools ?? []) if (!Object.hasOwn(tools, id)) errors.push(`request.tools: ${id} is not a declared tool`);
+  if (h.request?.response_format !== undefined) {
+    try {
+      compileSchema(h.request.response_format.schema);
+    } catch (e) {
+      errors.push(`request.response_format.schema: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   const declared = new Set<string>();
   for (const v of h.host_values ?? []) {
     const name = typeof v === "string" ? v : v.name;

@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"f34b83763a7a1f9167f81442aa65e3069e01830227e44afc3a5a546e6f92eaeb","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"28e4cdfa96b5ff6012b77d3841efa0fe04016d6d95ba7b32a3a4d7eedd7f83d5","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"decision":"add_context","event":"pre_request","hook":"high","seq":4,"text":"At most the larger of 20 % of the window and 10.","type":"hook","wrap":false}

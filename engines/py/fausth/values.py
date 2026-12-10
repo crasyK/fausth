@@ -147,14 +147,14 @@ def sorted_ascii_text(raw: str, indented: bool = False) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=True)
 
 
-def python_dumps_text(raw: str, indented: bool = False) -> str:
+def python_dumps_text(raw: str, indented: bool = False, ascii: bool = True) -> str:
     """The argument text in the form `python_dumps` (§9.4), from the model's argument text `raw`: exactly what
     `json.dumps(json.loads(raw))` writes, its default separators `", "` and `": "`, members in the model's order (with
-    `indented`, `json.dumps(json.loads(raw), indent=2)`). Raises ValueError if `raw` isn't JSON with a canonical form
-    (§1)."""
+    `indented`, `json.dumps(json.loads(raw), indent=2)`); with `ascii` False, `ensure_ascii=False` (§9.4, 0.7.6). Raises
+    ValueError if `raw` isn't JSON with a canonical form (§1)."""
     canonical(parse_json(raw))
     value = json.loads(raw, parse_constant=_not_json)
-    return json.dumps(value, indent=2, ensure_ascii=True) if indented else json.dumps(value, ensure_ascii=True)
+    return json.dumps(value, indent=2, ensure_ascii=ascii) if indented else json.dumps(value, ensure_ascii=ascii)
 
 
 def json_escaped(s: str) -> str:

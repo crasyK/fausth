@@ -672,13 +672,14 @@ pub fn excerpt(s: &str, n: usize) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 // The argument text (§9.4)
 
-/// How a call's arguments go back to the model (§9.4): a harness's `argument_text`.
+/// How a call's arguments go back to the model (§9.4): a harness's `argument_text`; `python_dumps` with whether it
+/// escapes non-ASCII characters (`ascii`, true unless `{form: python_dumps, ascii: false}`, 0.7.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgumentForm {
     ModelOrder,
     SortedAscii,
     AsSent,
-    PythonDumps,
+    PythonDumps(bool),
 }
 
 /// The argument text of a value in the form `model_order` (§9.4): ECMAScript's `JSON.stringify(value)`, or with
@@ -827,8 +828,9 @@ fn py_value(r: &mut Reader) -> Result<PyValue, ValueError> {
 }
 
 /// A string as Python's `json.dumps` writes it with `ensure_ascii`: every character outside U+0020–U+007E escaped,
-/// a character above U+FFFF as its UTF-16 surrogate pair, hex digits in lowercase.
-fn ascii_quote(s: &str, out: &mut String) {
+/// a character above U+FFFF as its UTF-16 surrogate pair, hex digits in lowercase; with `ascii` false
+/// (`ensure_ascii=False`, 0.7.6), only the characters below U+0020 escaped.
+fn ascii_quote(s: &str, ascii: bool, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -840,6 +842,7 @@ fn ascii_quote(s: &str, out: &mut String) {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             ' '..='~' => out.push(c),
+            c if !ascii && c >= ' ' => out.push(c),
             c => {
                 let mut units = [0u16; 2];
                 for u in c.encode_utf16(&mut units) {
@@ -853,11 +856,20 @@ fn ascii_quote(s: &str, out: &mut String) {
 
 /// Python's `json.dumps` of a value `json.loads` read: `sorted` sorts members by code point; compact (no `newline`)
 /// with `item` and `key` as separators, else indented by two spaces per level with `,` and `: `.
-fn write_python(v: &PyValue, newline: Option<&str>, sorted: bool, item: &str, key: &str, out: &mut String) {
+#[allow(clippy::too_many_arguments)]
+fn write_python(
+    v: &PyValue,
+    newline: Option<&str>,
+    sorted: bool,
+    item: &str,
+    key: &str,
+    ascii: bool,
+    out: &mut String,
+) {
     match v {
         PyValue::Null => out.push_str("null"),
         PyValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        PyValue::Str(s) => ascii_quote(s, out),
+        PyValue::Str(s) => ascii_quote(s, ascii, out),
         PyValue::Int(digits) => out.push_str(digits),
         PyValue::Float(x) => out.push_str(&python_float(*x)),
         PyValue::List(items) if items.is_empty() => out.push_str("[]"),
@@ -872,7 +884,7 @@ fn write_python(v: &PyValue, newline: Option<&str>, sorted: bool, item: &str, ke
                 if let Some(inner) = &inner {
                     out.push_str(inner);
                 }
-                write_python(x, inner.as_deref(), sorted, item, key, out);
+                write_python(x, inner.as_deref(), sorted, item, key, ascii, out);
             }
             if let Some(n) = newline {
                 out.push_str(n);
@@ -894,9 +906,9 @@ fn write_python(v: &PyValue, newline: Option<&str>, sorted: bool, item: &str, ke
                 if let Some(inner) = &inner {
                     out.push_str(inner);
                 }
-                ascii_quote(k, out);
+                ascii_quote(k, ascii, out);
                 out.push_str(if inner.is_some() { ": " } else { key });
-                write_python(x, inner.as_deref(), sorted, item, key, out);
+                write_python(x, inner.as_deref(), sorted, item, key, ascii, out);
             }
             if let Some(n) = newline {
                 out.push_str(n);
@@ -912,17 +924,18 @@ fn write_python(v: &PyValue, newline: Option<&str>, sorted: bool, item: &str, ke
 pub fn sorted_ascii_text(raw: &str, indented: bool) -> Result<String, ValueError> {
     canonical(&parse_json(raw)?)?;
     let mut out = String::new();
-    write_python(&read_tokens(raw)?, if indented { Some("\n") } else { None }, true, ",", ":", &mut out);
+    write_python(&read_tokens(raw)?, if indented { Some("\n") } else { None }, true, ",", ":", true, &mut out);
     Ok(out)
 }
 
 /// The argument text in the form `python_dumps` (§9.4), from the model's argument text `raw`: what Python writes with
 /// `json.dumps(json.loads(raw))`, its default separators `", "` and `": "`, members in the model's order (a repeated
-/// name keeps its first place and its last value); with `indented`, `json.dumps(json.loads(raw), indent=2)`.
-pub fn python_dumps_text(raw: &str, indented: bool) -> Result<String, ValueError> {
+/// name keeps its first place and its last value); with `indented`, `json.dumps(json.loads(raw), indent=2)`; with
+/// `ascii` false, `ensure_ascii=False` (0.7.6).
+pub fn python_dumps_text(raw: &str, indented: bool, ascii: bool) -> Result<String, ValueError> {
     canonical(&parse_json(raw)?)?;
     let mut out = String::new();
-    write_python(&read_tokens(raw)?, if indented { Some("\n") } else { None }, false, ", ", ": ", &mut out);
+    write_python(&read_tokens(raw)?, if indented { Some("\n") } else { None }, false, ", ", ": ", ascii, &mut out);
     Ok(out)
 }
 

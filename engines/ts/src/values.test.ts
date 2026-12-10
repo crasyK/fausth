@@ -68,6 +68,13 @@ for (const v of (vectors as unknown as { python_dumps: SortedAsciiCase[] }).pyth
   });
 }
 
+for (const v of (vectors as unknown as { python_dumps_unicode: SortedAsciiCase[] }).python_dumps_unicode) {
+  test(`python_dumps, ascii false: ${v.name}`, () => {
+    assert.equal(pythonDumpsText(v.raw, false, false), v.text);
+    assert.equal(pythonDumpsText(v.raw, true, false), v.indented);
+  });
+}
+
 test("jsonEscaped writes a string as inside a JSON string (0.7.3)", () => {
   assert.equal(jsonEscaped('a "b"\n\\ é\u0001'), 'a \\"b\\"\\n\\\\ é\\u0001');
 });

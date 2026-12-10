@@ -73,13 +73,15 @@ PUSH_BACK = {"pre_tool": "deny", "user_prompt": "deny", "interrupt": "deny", "st
 ENDS_CHAIN = ("deny", "continue", "retry", "end", "reject")
 # The members a `hook` entry logs when its decision has them (§7).
 LOGGED = ("text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply",
-          "replace_context", "role", "join", "lead", "transient", "request", "sticky", "results")
+          "replace_context", "role", "join", "lead", "before", "transient", "request", "sticky", "results")
 # The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays.
 PLACEMENT = ("role", "join", "lead", "transient")
 # The events whose `add_context` takes `wrap` (§5.4); `continue` takes it too.
 WRAPS = ("user_prompt", "pre_request", "stop")
 # What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14).
-RESPONSE_EXTRAS = ("reasoning", "reasoning_opaque", "usage", "finish", "failure")
+RESPONSE_EXTRAS = ("reasoning", "reasoning_opaque", "usage", "finish", "failure", "cached")
+# The decisions that take `wrap: false` beside their `text` on one event (§5.4, 0.7.6): the text is the tool message.
+WRAPPED_RESULTS = (("pre_tool", "deny"), ("post_tool", "replace"))
 _INDEX = re.compile(r"(?:0|[1-9][0-9]*)\Z")
 _SOURCE = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
 _ENGINE_ID = re.compile(r"c[0-9]+-[0-9]+\Z")  # the form of the engine's own call ids (§7)
@@ -117,6 +119,9 @@ class _Run:
         self.turn = 0  # the step at which this run's latest user message was admitted (§5.3)
         self.held: list[dict[str, str]] = []  # detached results for the next user messages (§13.2)
         self.reply: dict[str, Any] | None = None  # the current reply as logged and modified, for `post_tool` (§5.3)
+        self.fired: dict[str, tuple[int, dict[str, Any]]] = {}  # each hook's latest firing: its seq and filled `with`
+        self.over: set[str] = set()  # the reply's calls beyond their tool's `max_per_reply` (§8)
+        self.formats: dict[str, Callable[[Any], bool]] = {}  # compiled response formats' schemas, by canonical form
         self._compile()
 
     def _compile(self) -> None:
@@ -138,11 +143,14 @@ class _Run:
     def argument_text(self, call: dict[str, Any], indented: bool = False) -> str:
         """A call's argument text in this run's harness's form (§9.4), compact or indented."""
         form = self.harness.get("argument_text", "model_order")
+        ascii = True
+        if isinstance(form, dict):  # `{form: python_dumps, ascii}` (§9.4)
+            form, ascii = form["form"], form["ascii"]
         raw = call.get("raw") or None  # an empty `raw` reads as {} (§14): only `as_sent` keeps it
         if form == "sorted_ascii":
             return sorted_ascii_text(raw if raw is not None else argument_text(call["args"]), indented)
         if form == "python_dumps":
-            return python_dumps_text(raw if raw is not None else argument_text(call["args"]), indented)
+            return python_dumps_text(raw if raw is not None else argument_text(call["args"]), indented, ascii)
         if form == "as_sent" and not indented and "raw" in call:
             return call["raw"]
         return argument_text(call["args"], indented)
@@ -193,6 +201,8 @@ class _Run:
             if self.parent is None:
                 self._history()
             pending = task
+            if self.parent is None and self.harness.get("start") == "request":
+                self._turn()  # the first turn has no user message (§8 step 2)
             while True:
                 source = None
                 if self.parent is not None:
@@ -331,6 +341,7 @@ class _Run:
                 raise _Ended("harness_end")
             request, head, groups = render_parts(self.harness, self.log.entries, self.scope)
             response = _check_response(self.host.model(request))
+            response_format = request.get("params", {}).get("response_format")
             self.counter["step"] += 1
             for r in self._ancestry():
                 r.steps_used += 1
@@ -346,6 +357,8 @@ class _Run:
             reply = {"text": self.last_text,
                      "tool_calls": [{**call, **({"raw": c["raw"]} if "raw" in c else {})} for call, c in zip(calls, given)]}
             reply.update((k, response[k]) for k in RESPONSE_EXTRAS if k in response and k != "usage")
+            if response_format is not None and "failure" not in response:
+                reply.update(self._read_output(response_format, self.last_text))
             decisions = self._chain("post_response", {"reply": reply, "context": request["messages"], "head": head,
                                                       "groups": groups})
             if any(d["decision"] == "end" for d in decisions):
@@ -363,6 +376,7 @@ class _Run:
                 pairs = [({**by_id[m["call_id"]][0], "tool": m["tool"]}, by_id[m["call_id"]][1]) for m in modified[-1]]
                 originals = {c["call_id"]: c for c in reply["tool_calls"]}
                 self.reply = {**reply, "tool_calls": [{**originals[m["call_id"]], "tool": m["tool"]} for m in modified[-1]]}
+            self.over = self._over_limit(pairs)
             if self.harness.get("tool_concurrency") == "parallel":
                 self._parallel(pairs)
             else:
@@ -376,6 +390,32 @@ class _Run:
                     continued += 1
                     continue
             return
+
+    def _read_output(self, response_format: dict[str, Any], text: str) -> dict[str, Any]:
+        """The engine's reading of a structured reply (§5.3): `output`, the text read as JSON when it is valid against
+        the format's schema, else `invalid_output: true`."""
+        try:
+            value = parse_json(text)
+        except (ValueError, RecursionError):
+            return {"invalid_output": True}
+        key = canonical(response_format["schema"])
+        if key not in self.formats:
+            self.formats[key] = compile_schema(response_format["schema"])
+        return {"output": value} if self.formats[key](value) else {"invalid_output": True}
+
+    def _over_limit(self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> set[str]:
+        """The calls of a reply beyond their tool's `max_per_reply` (§3.2, §8): each tool's later calls, in run order."""
+        seen: dict[str, int] = {}
+        over: set[str] = set()
+        tools = self.harness.get("tools", {})
+        for call, _ in pairs:
+            tid = resolve_tool(self.harness, call["tool"])
+            if tid is None or "max_per_reply" not in tools[tid]:
+                continue
+            seen[tid] = seen.get(tid, 0) + 1
+            if seen[tid] > tools[tid]["max_per_reply"]:
+                over.add(call["call_id"])
+        return over
 
     def _logged_calls(self, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """The response's calls as the log holds them (§7): ids, argument texts, malformed texts."""
@@ -460,6 +500,11 @@ class _Run:
         if tid is None:
             values = {**shown(), "host": self._host_text("unknown_tool", call["tool"], args_text(call))}
             self._result(call, call["tool"], {"ok": False, "error": self.text("unknown_tool", values)})
+            return None
+        if call["call_id"] in self.over:
+            # Beyond the tool's `max_per_reply`: answered without running, no hooks (§8).
+            values = {"tool": name, "max": canonical(self.harness["tools"][tid]["max_per_reply"])}
+            self._result(call, tid, {"ok": False, "error": self.text("over_reply_limit", values)})
             return None
         # Repair before the check (§5.4): the hooks see the model's text; the last `modify` gives the arguments.
         before: dict[str, Any] = {"tool": tid, "args": call["args"]}
@@ -605,6 +650,9 @@ class _Run:
                     w = fill_with(owner.harness, w, values() if values is not None else {})
                 except ValueError as e:
                     raise InfraFailure(f"hook {hook['id']}: {e}") from None
+            # `changed` (§5.5): the filled member against its text at the latest firing of this hook or those `of` names.
+            if not all(self._changed(c, hook, w) for c in when if cond.stage(c) == 3):
+                continue
             inp: dict[str, Any] = {"event": event, "hook": hook["id"], "with": w, "step": self.step,
                                    "turn": self.turn, "view": self.view()}
             if current is not None:
@@ -664,9 +712,10 @@ class _Run:
                 continue
             entry = {"hook": hook["id"], "event": event, "decision": d["decision"]}
             entry.update((k, d[k]) for k in LOGGED if k in d)
-            self.append("hook", {**entry, **where})
+            logged = self.append("hook", {**entry, **where})
             if d["decision"] == "allow":
                 continue
+            self.fired[hook["id"]] = (logged["seq"], w)
             acting.append(d)
             if d["decision"] == "modify" and event == "post_response":
                 originals = {c["call_id"]: c for c in members["reply"]["tool_calls"]}
@@ -682,6 +731,14 @@ class _Run:
             if d["decision"] in ENDS_CHAIN:
                 break
         return acting
+
+    def _changed(self, c: dict[str, Any], hook: dict[str, Any], w: dict[str, Any]) -> bool:
+        """A `changed` condition (§5.5): whether the member's filled text differs from its text at the latest firing of
+        this hook or of a hook `of` names, in this run; true when none of them has fired."""
+        of = c.get("of", [])
+        ids = [hook["id"], *(of if isinstance(of, list) else [of])]
+        latest = max((self.fired[i] for i in ids if i in self.fired), key=lambda f: f[0], default=None)
+        return latest is None or latest[1].get(c["changed"]) != w[c["changed"]]
 
     def _holds(self, when: list[dict[str, Any]], hook: dict[str, Any], event: str, call: dict[str, Any] | None,
                current: dict[str, Any] | None, reply: dict[str, Any] | None) -> bool:
@@ -740,8 +797,10 @@ class _Run:
                 # An unwrapped text or a context message is whole (§5.4).
                 whole = w.get("wrap") is False or "message" in w
                 d = {"hook": hook, "decision": "add_context", "text": w["text"] if whole else cap_context(w["text"])}
-                d.update((k, w[k]) for k in ("wrap", "message", *PLACEMENT) if k in w)
+                d.update((k, w[k]) for k in ("wrap", "message", *PLACEMENT, "before") if k in w)
                 return d
+            if hook["run"] == "core_replace":
+                return {"hook": hook, "decision": "replace", "text": w["text"]}  # the admitted message, whole (§5.4)
             failure = _check(hook["run"], w, self.step, self.turn, inp["view"])
             if failure is None:
                 return {"hook": hook, "decision": "allow"}
@@ -802,7 +861,8 @@ class _Run:
         if decision in ("add_context", "continue"):
             # Optional `wrap` where the event takes it, `message` on session_start (§5.4); those texts are whole. An
             # unwrapped text takes its placement (`role`, `join`, `lead`, `transient`), a `continue` request parameters.
-            allowed = {"text", "wrap", "message", *PLACEMENT, *(("request", "sticky") if decision == "continue" else ())}
+            allowed = {"text", "wrap", "message", *PLACEMENT, *(("request", "sticky") if decision == "continue" else ()),
+                       *(("before",) if decision == "add_context" and event == "user_prompt" else ())}
             if "text" not in members or not set(members) <= allowed:
                 return None
             if not isinstance(out["text"], str) or not _is_json(out["text"]):
@@ -815,11 +875,22 @@ class _Run:
             params = self._params(out)
             if placement is None or params is None:
                 return None
+            if "before" in out:
+                # A message of its own in front of the user's (§5.4): unwrapped, neither joining nor leading.
+                if not isinstance(out["before"], bool) or out.get("wrap") is not False or "join" in out or "lead" in out:
+                    return None
+                placement["before"] = out["before"]
             whole = out.get("wrap") is False or "message" in out
             text = out["text"] if whole else cap_context(out["text"]) if decision == "add_context" else cap(out["text"])
             d = {"hook": hook, "decision": decision, "text": text}
             d.update((k, out[k]) for k in ("wrap", "message") if k in out)
             return {**d, **placement, **params}
+        if (event, decision) in WRAPPED_RESULTS and members == ["text", "wrap"]:
+            # The tool message is the text itself (§5.4, 0.7.6), logged whole.
+            if not isinstance(out["text"], str) or not _is_json(out["text"]) or not isinstance(out["wrap"], bool):
+                return None
+            text = out["text"] if out["wrap"] is False else cap(out["text"])
+            return {"hook": hook, "decision": decision, "text": text, "wrap": out["wrap"]}
         if members != ["text"] or not isinstance(out["text"], str) or not _is_json(out["text"]):
             return None
         return {"hook": hook, "decision": decision, "text": cap(out["text"])}
@@ -1022,13 +1093,38 @@ def request_params(v: Any, harness: dict[str, Any]) -> dict[str, Any] | None:
         if k == "tools" and isinstance(x, list) and len(set(map(str, x))) == len(x) \
                 and all(isinstance(t, str) and t in harness.get("tools", {}) for t in x):
             continue
+        if k in ("temperature", "top_p") and isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0:
+            continue
+        if k == "n" and _is_count(x) and x >= 1:
+            continue
+        if k == "response_format" and _is_response_format(x):
+            continue
         return None
     return v
 
 
+_FORMAT_NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
+
+
+def _is_response_format(v: Any) -> bool:
+    """A `response_format` (§9.5): `name`, a JSON Schema object `schema` that compiles, an optional boolean `strict`."""
+    if not (isinstance(v, dict) and {"name", "schema"} <= set(v) <= {"name", "schema", "strict"}
+            and isinstance(v["name"], str) and _FORMAT_NAME.match(v["name"]) and isinstance(v["schema"], dict)
+            and isinstance(v.get("strict", True), bool)):
+        return False
+    try:
+        compile_schema(v["schema"])
+        return True
+    except ValueError:
+        return False
+
+
 def _is_context_message(m: Any) -> bool:
-    """A context message's `message` (§5.4): `role` system, developer or user, and an optional string `group`."""
-    if not isinstance(m, dict) or m.get("role") not in ("system", "developer", "user"):
+    """A context message's `message` (§5.4): `role` system, developer, user or assistant (without `group` and `lead`),
+    an optional string `group` and an optional boolean `lead`."""
+    if not isinstance(m, dict) or m.get("role") not in ("system", "developer", "user", "assistant"):
+        return False
+    if m["role"] == "assistant" and set(m) != {"role"}:
         return False
     return all(k == "role" or (k == "group" and isinstance(m["group"], str) and _is_json(m["group"]))
                or (k == "lead" and isinstance(m["lead"], bool)) for k in m)
@@ -1131,6 +1227,7 @@ def _check_response(v: Any) -> dict[str, Any]:
           and isinstance(v.get("usage", {}), dict)
           and isinstance(v.get("finish", ""), str)
           and isinstance(v.get("failure", ""), str)
+          and isinstance(v.get("cached", False), bool)
           and isinstance(v.get("tool_calls", []), list)
           and isinstance(v.get("attempts", []), list) and all(isinstance(a, str) for a in v.get("attempts", []))
           and all(_is_response_call(c) for c in v.get("tool_calls", [])))

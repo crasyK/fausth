@@ -61,6 +61,8 @@ export function argumentText(value: unknown, indented = false): string {
 
 /** How a call's arguments go back to the model (§9.4): a harness's `argument_text`. */
 export type ArgumentForm = "model_order" | "sorted_ascii" | "as_sent" | "python_dumps";
+/** The argument text's setting (§9.4): a form, or `python_dumps` with `ascii` (0.7.6). */
+export type ArgumentSetting = ArgumentForm | { form: "python_dumps"; ascii: boolean };
 export const ARGUMENT_FORMS: readonly ArgumentForm[] = ["model_order", "sorted_ascii", "as_sent", "python_dumps"];
 
 /** A JSON value as Python's `json.loads` reads it: an integer token stays exact (its digits), any other number is a
@@ -156,7 +158,7 @@ export function pythonFloat(x: number): string {
 
 /** A string as Python's `json.dumps` writes it with `ensure_ascii`: every character outside U+0020–U+007E escaped,
  * a character above U+FFFF as its UTF-16 surrogate pair, hex digits in lowercase. */
-function asciiQuote(s: string): string {
+function pyQuote(s: string, ascii = true): string {
   let out = '"';
   for (let k = 0; k < s.length; k += 1) {
     const u = s.charCodeAt(k);
@@ -168,7 +170,7 @@ function asciiQuote(s: string): string {
     else if (c === "\t") out += "\\t";
     else if (c === "\b") out += "\\b";
     else if (c === "\f") out += "\\f";
-    else if (u >= 0x20 && u <= 0x7e) out += c;
+    else if (u >= 0x20 && (u <= 0x7e || !ascii)) out += c; // with `ascii` false, Python's ensure_ascii=False
     else out += `\\u${u.toString(16).padStart(4, "0")}`;
   }
   return `${out}"`;
@@ -184,12 +186,13 @@ function byCodePoint(a: string, b: string): number {
 
 /** Python's `json.dumps` of a value `json.loads` read: `sorted` sorts members by code point; compact (no `newline`)
  * with `item` and `key` as separators, else indented by two spaces per level with `,` and `: `. */
-function writePython(v: PyValue, newline: string | null, sorted: boolean, item: string, key: string): string {
-  const w = (x: PyValue, n: string | null) => writePython(x, n, sorted, item, key);
+function writePython(v: PyValue, newline: string | null, sorted: boolean, item: string, key: string, ascii = true): string {
+  const w = (x: PyValue, n: string | null) => writePython(x, n, sorted, item, key, ascii);
+  const q = (x: string) => pyQuote(x, ascii);
   if (v === null) return "null";
   if (v === true) return "true";
   if (v === false) return "false";
-  if (typeof v === "string") return asciiQuote(v);
+  if (typeof v === "string") return q(v);
   if (Array.isArray(v)) {
     if (v.length === 0) return "[]";
     if (newline === null) return `[${v.map((x) => w(x, null)).join(item)}]`;
@@ -199,9 +202,9 @@ function writePython(v: PyValue, newline: string | null, sorted: boolean, item: 
   if (v instanceof Map) {
     if (v.size === 0) return "{}";
     const names = sorted ? [...v.keys()].sort(byCodePoint) : [...v.keys()];
-    if (newline === null) return `{${names.map((k) => `${asciiQuote(k)}${key}${w(v.get(k)!, null)}`).join(item)}}`;
+    if (newline === null) return `{${names.map((k) => `${q(k)}${key}${w(v.get(k)!, null)}`).join(item)}}`;
     const inner = `${newline}  `;
-    return `{${inner}${names.map((k) => `${asciiQuote(k)}: ${w(v.get(k)!, inner)}`).join(`,${inner}`)}${newline}}`;
+    return `{${inner}${names.map((k) => `${q(k)}: ${w(v.get(k)!, inner)}`).join(`,${inner}`)}${newline}}`;
   }
   return "int" in v ? v.int : pythonFloat(v.float);
 }
@@ -219,11 +222,12 @@ export function sortedAsciiText(raw: string, indented = false): string {
 /**
  * The argument text in the form `python_dumps` (§9.4), from the model's argument text `raw`: what Python writes with
  * `json.dumps(json.loads(raw))`, its default separators `", "` and `": "`, members in the model's order (a repeated
- * name keeps its first place and its last value); with `indented`, `json.dumps(json.loads(raw), indent=2)`.
+ * name keeps its first place and its last value); with `indented`, `json.dumps(json.loads(raw), indent=2)`; with
+ * `ascii` false, `ensure_ascii=False` (0.7.6).
  */
-export function pythonDumpsText(raw: string, indented = false): string {
+export function pythonDumpsText(raw: string, indented = false, ascii = true): string {
   canonical(JSON.parse(raw));
-  return writePython(readTokens(raw), indented ? "\n" : null, false, ", ", ": ");
+  return writePython(readTokens(raw), indented ? "\n" : null, false, ", ", ": ", ascii);
 }
 
 /** A string escaped as inside a JSON string, without its quotes (`{name:json}`, `${NAME:json}`): `"`, `\\` and

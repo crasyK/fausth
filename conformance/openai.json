@@ -1,5 +1,5 @@
 {
- "about": "Host adapters for OpenAI-compatible Chat Completions (spec 9, 13). `request` (neutral) with model `m` and extra {temperature: 0} maps to `chat`; each `answer` maps to `response` with provider `kit`, or fails as an infrastructure failure when `error` is true. `replay` (0.5.3): `replay.request` with model `m` and no extra, mapped with each `reasoning_replay`: `none` sends no logged reasoning back, `turn` that of the assistant messages after the last user message, `all` all of it, as `reasoning_content`; `reasoning_opaque` is never sent back by this adapter, and any other value is an error. With no value given, an adapter maps it as `turn` (`replay.default`, 0.5.5). 0.6: a tool call goes back with its `args_text` when it has one, else the canonical form of its `args` (spec 9.4); an answer's tool-call `id` (a non-empty string) becomes the call's `call_id`, `arguments` that are JSON text give `args` and, as `raw`, the text itself (for a harness whose argument text is `sorted_ascii`, 9.4), `arguments` that are not JSON become `malformed`, and the body's `usage` object becomes `usage`. 0.7.2: the request opens with context messages (a `system` one, a `developer` one of two parts, a `user` one); each goes as a message of its role with `text` as its content, `developer` as `system`. `params` (0.7.3): a request with parameters (§9.5), a user message of parts, developer and system messages in the conversation and a failed tool message: the parameters under their names, the host's extras (`temperature`) after them.",
+ "about": "Host adapters for OpenAI-compatible Chat Completions (spec 9, 13). `request` (neutral) with model `m` and extra {temperature: 0} maps to `chat`; each `answer` maps to `response` with provider `kit`, or fails as an infrastructure failure when `error` is true. `replay` (0.5.3): `replay.request` with model `m` and no extra, mapped with each `reasoning_replay`: `none` sends no logged reasoning back, `turn` that of the assistant messages after the last user message, `all` all of it, as `reasoning_content`; `reasoning_opaque` is never sent back by this adapter, and any other value is an error. With no value given, an adapter maps it as `turn` (`replay.default`, 0.5.5). 0.6: a tool call goes back with its `args_text` when it has one, else the canonical form of its `args` (spec 9.4); an answer's tool-call `id` (a non-empty string) becomes the call's `call_id`, `arguments` that are JSON text give `args` and, as `raw`, the text itself (for a harness whose argument text is `sorted_ascii`, 9.4), `arguments` that are not JSON become `malformed`, and the body's `usage` object becomes `usage`. 0.7.2: the request opens with context messages (a `system` one, a `developer` one of two parts, a `user` one); each goes as a message of its role with `text` as its content, `developer` as `system`. `params` (0.7.3): a request with parameters (\u00a79.5), a user message of parts, developer and system messages in the conversation and a failed tool message: the parameters under their names, the host's extras (`temperature`) after them. `params_076` (0.7.6): an empty system prompt sends no system message, an assistant context message goes as an assistant message with its text, `temperature`, `top_p` and `n` go under their names, and `response_format` goes as `{\"type\": \"json_schema\", \"json_schema\": {name, schema, strict}}`; the host's extras (`stream`) after them.",
  "request": {
   "system": "You are playing chess.",
   "tools": [
@@ -935,6 +935,80 @@
    "reasoning_effort": "low",
    "tool_choice": "required",
    "temperature": 0
+  }
+ },
+ "params_076": {
+  "request": {
+   "system": "",
+   "tools": [],
+   "messages": [
+    {
+     "role": "assistant",
+     "text": "Read.",
+     "tool_calls": []
+    },
+    {
+     "role": "user",
+     "text": "q"
+    }
+   ],
+   "params": {
+    "max_tokens": 100,
+    "temperature": 0.4,
+    "top_p": 0.9,
+    "n": 1,
+    "response_format": {
+     "name": "answer",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     },
+     "strict": true
+    }
+   }
+  },
+  "chat": {
+   "model": "m",
+   "messages": [
+    {
+     "role": "assistant",
+     "content": "Read."
+    },
+    {
+     "role": "user",
+     "content": "q"
+    }
+   ],
+   "max_tokens": 100,
+   "temperature": 0.4,
+   "top_p": 0.9,
+   "n": 1,
+   "response_format": {
+    "type": "json_schema",
+    "json_schema": {
+     "name": "answer",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     },
+     "strict": true
+    }
+   },
+   "stream": false
   }
  }
 }

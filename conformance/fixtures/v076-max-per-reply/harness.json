@@ -1,0 +1,34 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "max-per-reply",
+ "prompt": "P.",
+ "tools": {
+  "search": {
+   "description": "Search.",
+   "input": {
+    "type": "object"
+   },
+   "max_per_reply": 2
+  },
+  "think": {
+   "description": "Think.",
+   "input": {
+    "type": "object"
+   },
+   "max_per_reply": 1
+  }
+ },
+ "texts": {
+  "over_reply_limit": "Too many {tool} calls: at most {max}."
+ },
+ "handlers": {
+  "seen": {}
+ },
+ "hooks": [
+  {
+   "id": "seen",
+   "on": "pre_tool",
+   "run": "seen"
+  }
+ ]
+}

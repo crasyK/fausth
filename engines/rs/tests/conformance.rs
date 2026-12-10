@@ -130,10 +130,27 @@ fn values_python_dumps() {
     for c in cases {
         let name = str_of(c, "name");
         let raw = str_of(c, "raw");
-        let text = python_dumps_text(raw, false).unwrap();
-        let indented = python_dumps_text(raw, true).unwrap();
+        let text = python_dumps_text(raw, false, true).unwrap();
+        let indented = python_dumps_text(raw, true, true).unwrap();
         f.check(text == str_of(c, "text"), || format!("python_dumps {name}: {text}"));
         f.check(indented == str_of(c, "indented"), || format!("python_dumps indented {name}: {indented}"));
+    }
+    f.done(cases.len());
+}
+
+#[test]
+fn values_python_dumps_unicode() {
+    // 0.7.6: `{form: python_dumps, ascii: false}`, Python's ensure_ascii=False.
+    let v = vectors("values.json");
+    let mut f = Failures::default();
+    let cases = list(&v, "python_dumps_unicode");
+    for c in cases {
+        let name = str_of(c, "name");
+        let raw = str_of(c, "raw");
+        let text = python_dumps_text(raw, false, false).unwrap();
+        let indented = python_dumps_text(raw, true, false).unwrap();
+        f.check(text == str_of(c, "text"), || format!("python_dumps_unicode {name}: {text}"));
+        f.check(indented == str_of(c, "indented"), || format!("python_dumps_unicode indented {name}: {indented}"));
     }
     f.done(cases.len());
 }
@@ -216,12 +233,13 @@ fn harness_tool_order_hash_and_fill() {
         ))
         .unwrap()
     };
-    let h = Harness::new(ordered("harness/0.7.5"));
+    let h = Harness::new(ordered("harness/0.7.6"));
     assert_eq!(h.tool_ids(), ["2", "10", "zeta", "Alpha", "007"]);
     assert!(fausth::harness_errors(h.value()).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.6")).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.7.2")).is_empty());
     assert!(!fausth::harness_errors(&ordered("harness/0.7.4")).is_empty());
+    assert!(!fausth::harness_errors(&ordered("harness/0.7.5")).is_empty());
     let ids = Value::Array(["2", "10", "zeta", "Alpha", "007"].map(Value::from).to_vec());
     assert_eq!(h.hash(), hash(&Value::Array(vec![h.value().clone(), ids])).unwrap());
 
@@ -330,6 +348,16 @@ fn openai_mapping() {
     f.check(canon(&request.to_value()) == canon(params.get("request").unwrap()), || "params: the request again".into());
     let got = to_chat(&request, "m", &extra, ReasoningReplay::default());
     f.check(canon(&got) == canon(params.get("chat").unwrap()), || format!("params: {}", canon(&got)));
+    // 0.7.6: no system message for an empty prompt, an assistant context message, sampling and response_format.
+    let params = v.get("params_076").unwrap();
+    let request = Request::from_value(params.get("request").unwrap()).unwrap();
+    let mut stream = Map::new();
+    stream.insert("stream", Value::Bool(false));
+    total += 2;
+    let got = to_chat(&request, "m", &stream, ReasoningReplay::default());
+    f.check(canon(&got) == canon(params.get("chat").unwrap()), || format!("params_076: {}", canon(&got)));
+    let keys = |v: &Value| v.as_object().map(|o| o.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>());
+    f.check(keys(&got) == keys(params.get("chat").unwrap()), || "params_076: the member order".into());
     f.done(total);
 }
 

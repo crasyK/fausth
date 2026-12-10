@@ -43,3 +43,11 @@ def test_params_parts_and_roles():
     """0.7.3: request parameters, a user message of parts, developer and system messages, a failed tool message."""
     v = VECTORS["params"]
     assert to_chat(v["request"], "m", {"temperature": 0}) == v["chat"]
+
+
+def test_params_076():
+    """0.7.6: no system message for an empty prompt, an assistant context message, sampling and response_format."""
+    v = VECTORS["params_076"]
+    body = to_chat(v["request"], "m", {"stream": False})
+    assert body == v["chat"]
+    assert list(body) == list(v["chat"])

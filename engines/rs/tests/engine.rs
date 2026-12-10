@@ -11,7 +11,7 @@ use fausth::{run, Harness, Log};
 
 fn harness() -> Harness {
     Harness::new(json(
-        r#"{"spec": "harness/0.7.5", "name": "n", "prompt": "p",
+        r#"{"spec": "harness/0.7.6", "name": "n", "prompt": "p",
             "tools": {"edit": {"description": "Edit.", "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}}},
             "texts": {"invalid_arguments": "Validation failed for tool \"{tool}\":\n{reasons}"}}"#,
     ))
@@ -143,4 +143,60 @@ fn finish_and_failure_must_be_strings() {
         let mut h = Scripted::new(vec![json(extra)]).users(&["Go."]);
         assert_eq!(reason(&run(&harness(), &mut h)), "infra_failure", "{extra}");
     }
+}
+
+/// The replies the post_response handler sees (`output`, `invalid_output`) for the given texts; it retries until a
+/// reply has an output or the texts run out.
+fn seen_replies(harness: &str, texts: &[&str]) -> Vec<String> {
+    let replies = texts.iter().map(|t| obj(&[("text", Value::from(*t))])).collect();
+    let mut h = Scripted::new(replies).users(&["Go."]);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let mut left = texts.len();
+    h.live.insert(
+        "check".into(),
+        Box::new(move |input| {
+            let reply = input.get("reply").unwrap();
+            let mut got = fausth::value::Map::new();
+            for k in ["output", "invalid_output"] {
+                if let Some(v) = reply.get(k) {
+                    got.insert(k, v.clone());
+                }
+            }
+            record.borrow_mut().push(fausth::value::canon(&Value::Object(got)));
+            left -= 1;
+            let retry = reply.get("output").is_none() && left > 0;
+            Ok(json(if retry {
+                r#"{"ok": true, "result": {"decision": "retry", "text": "Again."}}"#
+            } else {
+                r#"{"ok": true, "result": {"decision": "allow"}}"#
+            }))
+        }),
+    );
+    run(&Harness::new(json(harness)), &mut h);
+    let out = seen.borrow().clone();
+    out
+}
+
+/// A harness whose post_response hook runs `check`, with the given request parameters.
+fn format_harness(request: &str) -> String {
+    format!(
+        r#"{{"spec": "harness/0.7.6", "name": "f", "prompt": "p", "handlers": {{"check": {{}}}},
+            "hooks": [{{"id": "check", "on": "post_response", "run": "check"}}], "request": {request}}}"#
+    )
+}
+
+const FORMAT: &str = r#"{"response_format": {"name": "answer",
+    "schema": {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}}}"#;
+
+#[test]
+fn a_reply_to_a_request_with_response_format_carries_output_or_invalid_output() {
+    // 0.7.6 (§5.3).
+    let seen = seen_replies(&format_harness(FORMAT), &["not json", r#"{"a": 1}"#, r#" {"a": "x", "b": [1]} "#]);
+    assert_eq!(seen, [r#"{"invalid_output":true}"#, r#"{"invalid_output":true}"#, r#"{"output":{"a":"x","b":[1]}}"#]);
+}
+
+#[test]
+fn no_output_without_response_format() {
+    assert_eq!(seen_replies(&format_harness("{}"), &[r#"{"a": "x"}"#]), ["{}"]);
 }

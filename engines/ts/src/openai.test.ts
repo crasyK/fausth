@@ -43,3 +43,10 @@ test("request parameters, parts, developer and system messages, a failed tool me
   const v = (vectors as unknown as { params: { request: Request; chat: unknown } }).params;
   assert.deepEqual(toChat(v.request, "m", { temperature: 0 }), v.chat);
 });
+
+test("no system message for an empty prompt, an assistant context message, sampling and response_format (0.7.6)", () => {
+  const v = (vectors as unknown as { params_076: { request: Request; chat: Record<string, unknown> } }).params_076;
+  const body = toChat(v.request, "m", { stream: false });
+  assert.deepEqual(body, v.chat);
+  assert.deepEqual(Object.keys(body), Object.keys(v.chat));
+});

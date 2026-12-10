@@ -1,0 +1,4 @@
+spec: harness/0.7.6
+name: base
+prompt: p
+argument_text: { form: sorted_ascii, ascii: false }

@@ -1,0 +1,3 @@
+{"id": "check", "ok": true, "result": {"decision": "retry", "text": "Answer in JSON."}}
+{"id": "check", "ok": true, "result": {"decision": "retry", "text": "a is a string.", "request": {"response_format": {"name": "answer_2", "schema": {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"], "additionalProperties": false}}}}}
+{"id": "check", "ok": true, "result": {"decision": "allow"}}

@@ -1,0 +1,17 @@
+{
+ "spec": "harness/0.7.6",
+ "name": "python-dumps-unicode",
+ "prompt": "P.",
+ "argument_text": {
+  "form": "python_dumps",
+  "ascii": false
+ },
+ "tools": {
+  "run": {
+   "description": "Run.",
+   "input": {
+    "type": "object"
+   }
+  }
+ }
+}

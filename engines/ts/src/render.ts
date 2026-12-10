@@ -59,7 +59,7 @@ type Transient = "request" | "until_tool";
  * merges into the message before it). `alone`: a message of its own, which merges with neither neighbour. `join`: it
  * joins the message before it ("parts" or a separator); `lead`: it leads the message after it. `transient`: it leaves
  * the conversation after the next request, or once a call of a declared tool has run. */
-type Flags = { kept?: boolean; alone?: boolean; join?: string; lead?: boolean; transient?: Transient };
+type Flags = { kept?: boolean; alone?: boolean; join?: string; lead?: boolean; before?: boolean; transient?: Transient };
 type UserRole = "user" | "system" | "developer";
 type AssistantItem = {
   role: "assistant"; text: string; tool_calls: ToolCall[]; reasoning?: string; reasoning_opaque?: Json;
@@ -153,7 +153,7 @@ function replaced(items: Item[], text: string, keep: number, base?: Built[]): It
 }
 
 /** A context message (§9): from a `session_start` `add_context` with `message`; `hooks`, the hook of each part. */
-type ContextMessage = { role: UserRole; text: string; parts?: string[]; group?: string; lead?: boolean; hooks: string[] };
+type ContextMessage = { role: UserRole | "assistant"; text: string; parts?: string[]; group?: string; lead?: boolean; hooks: string[] };
 
 /** An item of a `replace_context` `messages` list (§5.4). */
 export type ListItem = { keep: number } | { context: string }
@@ -162,8 +162,10 @@ export type ListItem = { keep: number } | { context: string }
 /** A context message as an item. */
 const contextItem = (m: ContextMessage): Item => ({
   role: m.role, text: m.text, ...(m.parts && { parts: [...m.parts] }), hooks: [...m.hooks],
+  // an assistant context message has no calls (§5.4)
+  ...(m.role === "assistant" && { tool_calls: [] }),
   ...(m.lead ? { lead: true } : { alone: true }),
-});
+}) as Item;
 
 /** A `replace_context` (also one inside a `retry`) applied to the items (§5.4, §9.3). */
 type Replacement = { text?: string; keep?: number; wrap?: boolean; messages?: ListItem[]; system?: string };
@@ -260,6 +262,7 @@ export function renderParts(
   const own = (e: Entry, text: string): Item => ({
     role: ((e.role as UserRole | undefined) ?? "user"), text, alone: true,
     ...(e.join !== undefined && { join: e.join as string }), ...(e.lead === true && { lead: true }),
+    ...(e.before === true && { before: true }),
     ...(e.transient !== undefined && { transient: e.transient as Transient }),
   });
   /** Transient messages and calls leave (§5.4): `request` ones after the next request, `until_tool` ones once a call
@@ -285,7 +288,12 @@ export function renderParts(
       groups.clear();
     } else if (e.type === "user") {
       // The user's message, then its contexts in hook order: wrapped ones merge into it (§9.3).
-      items.push({ role: "user", text: e.text as string }, ...userContexts);
+      // The user's message with its contexts in hook order: those `before` it, those that lead it, the message, the rest
+      // after it, where wrapped ones merge into it (§5.4, §9.3).
+      items.push(
+        ...userContexts.filter((it) => it.before), ...userContexts.filter((it) => it.lead && !it.before),
+        { role: "user", text: e.text as string }, ...userContexts.filter((it) => !it.lead && !it.before),
+      );
       userContexts = [];
     } else if (e.type === "history") {
       // A launched run's first messages (§13.1), each a message of its own.
@@ -475,7 +483,7 @@ export function renderParts(
   const conversation = messagesOf([...(taken ? leading : []), ...items]);
   const name = (n: string) => (harness.name_shown === "model" ? n : resolveTool(harness, n) ?? n);
   const messages: Message[] = [...inFront, ...conversation].map((m) => {
-    const { kept: _, alone: __, join: ___, lead: ____, transient: _____, transientCalls: ______, hooks: _______, ...out } =
+    const { kept: _, alone: __, join: ___, lead: ____, transient: _____, transientCalls: ______, hooks: _______, before: ________, ...out } =
       m as Built & { hooks?: unknown };
     if (out.role === "assistant") return { ...out, tool_calls: out.tool_calls.map((c) => ({ ...c, tool: name(c.tool) })) };
     if (out.role === "tool") {

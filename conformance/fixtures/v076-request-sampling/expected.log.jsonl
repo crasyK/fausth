@@ -1,0 +1,10 @@
+{"depth":0,"harness_hash":"6d2b3c5ff95482ac59040e47a8f5d1c9712c533c05333f4f3ab0d1bdab6ac9bb","seq":1,"type":"run_start"}
+{"seq":2,"text":"P.","type":"system"}
+{"seq":3,"text":"Go.","type":"user"}
+{"seq":4,"step":1,"text":"first","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"again","request":{"max_tokens":50,"n":1,"temperature":0},"seq":5,"text":"Again, cooler.","type":"hook"}
+{"seq":6,"step":2,"text":"second","tool_calls":[],"type":"assistant"}
+{"decision":"retry","event":"post_response","hook":"again","request":{"temperature":1.5,"top_p":0.5},"seq":7,"sticky":true,"text":"Once more.","type":"hook"}
+{"seq":8,"step":3,"text":"third","tool_calls":[],"type":"assistant"}
+{"decision":"allow","event":"post_response","hook":"again","seq":9,"type":"hook"}
+{"reason":"stop","seq":10,"type":"run_end"}

@@ -1,0 +1,3 @@
+{"messages":[{"role":"user","text":"Go."}],"params":{"max_tokens":100,"n":1,"temperature":0.7,"top_p":0.9},"system":"P.","tools":[]}
+{"messages":[{"role":"user","text":"Go.\n\n<hook event=\"post_response\" id=\"again\" decision=\"retry\">Again, cooler.</hook>"}],"params":{"max_tokens":50,"n":1,"temperature":0,"top_p":0.9},"system":"P.","tools":[]}
+{"messages":[{"role":"user","text":"Go.\n\n<hook event=\"post_response\" id=\"again\" decision=\"retry\">Again, cooler.</hook>\n\n<hook event=\"post_response\" id=\"again\" decision=\"retry\">Once more.</hook>"}],"params":{"max_tokens":100,"n":1,"temperature":1.5,"top_p":0.5},"system":"P.","tools":[]}
