@@ -1,11 +1,31 @@
-# Harness Spec v0.7 (0.7.5)
+# Harness Spec v0.7 (0.7.6)
 
-**Status:** Normative, 2026-12-09. Release 0.7.5 implements it: the TypeScript, Python and Rust engines in this
+**Status:** Normative, 2026-12-10. Release 0.7.6 implements it: the TypeScript, Python and Rust engines in this
 repository produce byte-identical logs and requests for every fixture in `conformance/`. 0.7.x is one spec line: this
 document is changed in place, and each release that changes it names its changes below and bumps the file version
-(`spec: harness/0.7.5`).
+(`spec: harness/0.7.6`).
 
-**Changes in 0.7.5** (the user's decision 29 of 2026-12-09, review 5, after Mouseion's compaction proof, in which the
+**Changes in 0.7.6** (the user's decision 37 of 2026-12-10, review 6, over Mouseion's specialized pilot and round 2:
+AIDE ML, browser-use, pine, Open Deep Research, Nod, little-coder, Vanna, AgentLab, PR-Agent, Stagehand, STORM,
+GPT-Researcher, DR Tulu 2, ChatDev, Prospero; the needs two harnesses share, and the small ones):
+- **sampling parameters:** `temperature`, `top_p` and `n` in a `request` object, for the file and on a `retry` or a
+  `continue` (§9.5); GPT-Researcher, STORM and ChatDev;
+- **structured output:** `request.response_format: {name, schema, strict}`, sent by each adapter in its provider's
+  form; the engine reads the reply's text against it and gives the hooks `reply.output` or `reply.invalid_output`
+  (§5.3, §9.5, §14); Open Deep Research and Stagehand;
+- **a deny or a replacement as the result itself:** `wrap: false` on a `pre_tool` `deny` and a `post_tool` `replace`
+  (§5.4, §9.3); little-coder's write guard and DR Tulu 2's budget notices;
+- **a context message only when its value changed:** a `when` condition `{changed: <member>}` over a `with` member's
+  filled text, and on an unwrapped `user_prompt` `add_context` `lead` (the text leads the user's message) and `before`
+  (a message of its own in front of it) (§5.4, §5.5); pine's note and Nod's owner context;
+- **small ones:** a run that starts without a user message, `start: request` (§2, §8); an assistant context message
+  (§5.4); no system message for an empty system prompt (§9); a built-in `core_replace` (§6); `argument_text: {form:
+  python_dumps, ascii: false}` (§9.4); a tool's `max_per_reply` with the text `over_reply_limit` (§3.2, §8, §8.2); a
+  slot that keeps its paragraph, `${NAME:keep}` (§2.1); a response served from the harness's own cache, `cached: true`
+  (§7, §14); a request an adapter fails on its own deadline (§14); and a sentence that sessions of runs, workflow
+  graphs and call pipelines are the host's (§13).
+
+**0.7.5** (2026-12-09) (the user's decision 29 of 2026-12-09, review 5, after Mouseion's compaction proof, in which the
 copies' `when` triggers held on the same request as every compaction of six rebuilt harnesses, two forms were
 missing):
 - **lists of bounds:** a `tokens` count's `min` or `max` may be a non-empty list of bounds, numbers and `{window,
@@ -95,15 +115,15 @@ recordings of the originals token for token and had to stand in for these four o
   standard names and the names the file declares (§2.1).
 
 The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7, 0.7.2, 0.7.3, 0.7.4 and
-0.7.5 in Appendix B.
+0.7.5 and 0.7.6 in Appendix B.
 **Versions:** until the user declares the spec stable, each version may break files of the previous one, and
-an engine runs only files of its own version: a 0.7.5 engine rejects a `harness/0.7.4` file, a `harness/0.7.3` one, a
-`harness/0.7.2` one, a `harness/0.7` one and a `harness/0.6` one (§2).
+an engine runs only files of its own version: a 0.7.6 engine rejects a `harness/0.7.5` file, a `harness/0.7.4` one, a
+`harness/0.7.3` one, a `harness/0.7.2` one, a `harness/0.7` one and a `harness/0.6` one (§2).
 Backwards compatibility starts once the spec is declared stable. (The user's decision, 2026-11-25.) How to move a
 file from one version to the next, and what then changes in the model's tokens, is in the CHANGELOG (0.7.0, 0.7.2,
-0.7.3, 0.7.4, 0.7.5).
+0.7.3, 0.7.4, 0.7.5, 0.7.6).
 **Project name:** undecided. Built-ins use the neutral `core_` prefix; harness files declare
-`spec: harness/0.7.5`.
+`spec: harness/0.7.6`.
 **Design target:** someone can write a conforming engine in a weekend. If a section makes that
 impossible, the section is wrong.
 
@@ -184,7 +204,7 @@ Top-level fields (closed set; anything else is a validation error):
 
 | Field | Required | Meaning |
 |---|---|---|
-| `spec` | yes | `harness/0.7.5`. A 0.7.5 engine runs no other value (see Versions, above). |
+| `spec` | yes | `harness/0.7.6`. A 0.7.6 engine runs no other value (see Versions, above). |
 | `name` | yes | Non-empty string. Not shown to the model. |
 | `prompt` | yes | The system prompt text (§9.1). |
 | `tools` | no | Model-facing tools (§3). The model is offered exactly these, in this order (§9). |
@@ -192,18 +212,19 @@ Top-level fields (closed set; anything else is a validation error):
 | `hooks` | no | Ordered list (§5). |
 | `limits` | no | §12. |
 | `texts` | no | The engine's own texts, worded for this harness (§8.2). |
-| `argument_text` | no | How a call's arguments are written when they go back to the model: `model_order` (the default), `sorted_ascii`, `as_sent` or `python_dumps`, each defined byte for byte (§9.4). |
+| `argument_text` | no | How a call's arguments are written when they go back to the model: `model_order` (the default), `sorted_ascii`, `as_sent` or `python_dumps`, each defined byte for byte, or `{form: python_dumps, ascii: false}` (§9.4). |
 | `host_values` | no | The names of the host's values the file uses beyond the standard ones (§2.1), in its texts or its hooks' `with`: each a name, or `{name, refresh: request}` for a value the host gives again before every request. |
 | `check_arguments` | no | How the calls of every tool that doesn't say otherwise are checked before they run: `schema` (the default), `required` or `none` (§8). |
 | `name_match` | no | How a call's name finds its tool: `exact` (the default) or `normalized` (§8.3). |
 | `name_shown` | no | Which name later requests show for a call: `resolved` (the default), the tool it ran as, or `model`, the name the model wrote (§8.3). |
 | `tool_concurrency` | no | `sequential` (the default) or `parallel`: a reply's calls run together, their results logged as they finish (§8). |
 | `request` | no | Request parameters for every request of the run (§9.5). |
+| `start` | no | `user` (the default): the run's first request answers a user message; `request`: a top-level run makes its first request without one (§8). |
 
 ### Example: the chess harness from `cb-ability-v1` (arm S1G1p, with the stricter rule)
 
 ```yaml
-spec: harness/0.7.5
+spec: harness/0.7.6
 name: chess-legal-first
 prompt: |
   You are playing chess. Find the best move for the side to move and play it.
@@ -282,9 +303,10 @@ hooks' `with` included (more are allowed). Each text is filled in four steps:
    so line blocks don't nest (an inner `${if …}` line is left for step 4); a paragraph block's body, read in this step
    like the rest of the text, may hold line blocks.
 3. **Slots.** A paragraph that is only a placeholder, `\n\n${NAME}` followed by `\n\n` or the end of the text,
-   disappears when the value is `""`.
-4. **Placeholders.** In one pass from left to right, every `${NAME}` becomes its value, every `${NAME:json}` its value
-   as it is written inside a JSON string, without the quotes (`"`, `\` and the characters below U+0020 escaped as in
+   disappears when the value is `""`. A placeholder written `${NAME:keep}` is no slot: its paragraph stays, empty
+   (AgentLab writes `## AXTree:`, a blank line and an empty tree so).
+4. **Placeholders.** In one pass from left to right, every `${NAME}` and `${NAME:keep}` becomes its value, every
+   `${NAME:json}` its value as it is written inside a JSON string, without the quotes (`"`, `\` and the characters below U+0020 escaped as in
    canonical form, §1: `"${CWD:json}"` is the working directory as a JSON string), and every `$${` becomes `${` (so
    `$${HOME}` writes `${HOME}` itself). Any other `$` stays as it is. Values are not read again: a value that holds
    `${HOME}` stays as it is.
@@ -357,6 +379,7 @@ tools:
     offered: false | <string>        # optional; whether requests offer it (§9)
     detach: true                     # optional; its launched run runs beside the caller (§13.2)
     deliver: next_turn | pending     # optional, with detach; default next_turn
+    max_per_reply: <n>               # optional; a reply's later calls of it don't run (§8)
 handlers:
   <id>:
     description: <string>            # optional; documentation only
@@ -382,6 +405,10 @@ A schema's `$schema` is 2020-12's URI or draft-07's (`http://json-schema.org/dra
 schemas use (`type`, `properties`, `required`, `enum`, `items` with one schema, `additionalProperties`) alike: Kimi
 Code, Grok Build, Gemini CLI, Factory Droid and ZCode send draft-07 schemas. Any other `$schema` makes the harness
 invalid.
+
+`max_per_reply` (a positive integer, since 0.7.6) is how many calls of the tool one reply may run: the first that many,
+in the order the reply's calls run, and each later one is answered with the `over_reply_limit` text without running
+(§8, §8.2), as Open Deep Research answers the research units of a reply beyond its `max_concurrent_research_units`.
 
 `aliases` are names other than the id by which a call runs the tool, distinct across all tools' ids and aliases
 (§8.3). `offered` (§9) is `false` (the tool is never in `tools` but a call of it runs: Qwen Code's deferred tools,
@@ -522,7 +549,13 @@ has modified the call yet; `call.tool` is the tool the call runs as: its name as
 the user's text as the chain has replaced it so far (`user_prompt`) or the response's `text` (`stop`); `reply`
 is the response as its `assistant` entry logs it (§7): `text`, `tool_calls`, and `reasoning`,
 `reasoning_opaque`, `finish` and `failure` when it has them, each call also with `raw` when the response gave
-one; after a `modify` earlier in the chain, `tool_calls` are the calls as modified. `context` is the `messages`
+one; after a `modify` earlier in the chain, `tool_calls` are the calls as modified. A reply to a request whose
+parameters carried a `response_format` (§9.5), and whose response has no `failure`, also carries the engine's reading
+of its text (since 0.7.6): `output`, the text read as JSON (§1), when it reads and is valid against the format's
+`schema` (JSON Schema, as a tool's input is checked, §3.2); else `invalid_output: true`. Neither is logged: the
+`assistant` entry keeps the response, and a replay reads the text again. The hook decides what a failed reading means
+(Open Deep Research asks again up to three times, Stagehand ends the primitive); member order and number forms in
+`output` are the canonical form's (§1), not the harness's reader's. `context` is the `messages`
 of the request as it would be rendered at that point, logged reasoning included (§9), so it includes
 the chain's earlier `add_context`; on `post_response` it is the `messages` of the request this response
 answers (the response itself is `reply`);
@@ -578,10 +611,10 @@ The handler's `result` is this object. It holds exactly the members its decision
 | `decision` | Members | Effect |
 |---|---|---|
 | `allow` | — | none |
-| `add_context` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient`; on `session_start` optional `message` | text is rendered for the model (§9.3) |
-| `deny` | `text` | `pre_tool`: the call does not execute. `user_prompt`: the message is not admitted (the host shows `text` to the user). `interrupt`: the interrupt is dropped. |
+| `add_context` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient` and on `user_prompt` `before`; on `session_start` optional `message` | text is rendered for the model (§9.3) |
+| `deny` | `text`; on `pre_tool` optional `wrap` | `pre_tool`: the call does not execute. `user_prompt`: the message is not admitted (the host shows `text` to the user). `interrupt`: the interrupt is dropped. |
 | `modify` | `pre_tool`: `args`, optional `text`; `pre_check`: `args`, `shown`, optional `args_text`; `post_response`: `calls` | `pre_tool`: the call executes with `args` (validated against the tool's input schema again). `pre_check`: the call is checked with `args` instead of the model's arguments. `post_response`: only the listed calls run (below). |
-| `replace` | `text` | `post_tool`: the model sees `text` instead of the result. `user_prompt`: `text` is the user's message (below). |
+| `replace` | `text`; on `post_tool` optional `wrap` | `post_tool`: the model sees `text` instead of the result. `user_prompt`: `text` is the user's message (below). |
 | `continue` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient`; optional `request`, `sticky` | the model is asked to keep going |
 | `replace_context` | `text`, optional `keep`, `wrap`; or `messages`; either with optional `system` | the conversation after the system prompt and the context messages is replaced by `text`, except its newest `keep` messages, or by `messages` (below, §9.3) |
 | `retry` | optional `text`, `wrap`, `keep_reply`, `replace_context`, `role`, `join`, `lead`, `transient`, `request`, `sticky` | none of the reply's calls runs, and the model is asked again (below) |
@@ -599,7 +632,13 @@ of `user_prompt`, `pre_request` and `stop` and on `continue`. With `false` the t
 text as it is, without the wrapper, never merged with a neighbouring user-role contribution (§9.3): Kimi Code's
 reminders, OpenClaw's runtime context and DeepSeek Harness's notes are user messages of their own after the task or
 between steps, OpenCode's instruction updates carry no wrapper. On `user_prompt` it comes after the user's message,
-with the chain's other contexts in hook order. An `add_context` of another event doesn't take `wrap`.
+with the chain's other contexts in hook order (unless it leads the message or stands `before` it, below). An
+`add_context` of another event doesn't take `wrap`.
+
+**`wrap: false` on a `pre_tool` `deny` and a `post_tool` `replace`** (since 0.7.6). The call's tool message is the
+`text` itself, without the wrapper (§9.3): a denied call's still says `ok: false`, a replaced one's says how the call
+ended. little-coder's write guard refuses a shell write after pi's argument check with its own words as the result,
+and DR Tulu 2 appends its budget notices to the result itself. Both texts are logged and rendered whole (below).
 
 **Placement of an unwrapped text: `role`, `join`, `lead`.** An unwrapped text (`wrap: false` on an `add_context`, a
 `continue` or a `retry`, and a new message of a `messages` list) may say how it is placed (§9.3):
@@ -616,6 +655,14 @@ with the chain's other contexts in hook order. An `add_context` of another event
 A `session_start` `message` (below) takes `lead` too: the context message leads the conversation's first message
 when that is of its role, and is otherwise a context message in front. A context message that leads (a group's texts
 each one of its parts) leads whichever message comes first, also after a `replace_context`.
+
+**The user's message: `lead` and `before` on `user_prompt`** (since 0.7.6). A `user_prompt` hook runs before the
+user's message is admitted, so on its unwrapped `add_context` `lead: true` leads that message (the turn's `user`
+entry): its first part, or written before it with `join` as the separator, as pine says its note in front of the
+task's message (`join: "\n\n"`). `before: true` (`user_prompt` only, not with `join` or `lead`) makes the text a
+message of its own in front of the user's message, as Nod sends a changed owner context before a later turn's
+message. Without either, the text comes after the message. Several such texts keep hook order among themselves:
+those `before` first, then those that lead, then the message, then the rest.
 
 **Messages that leave the conversation: `transient`.** An unwrapped text or a new message of a `messages` list may
 say `transient`: `request`, it is in the next request only (fx's and Gemini CLI's re-sends carry a recovery prompt
@@ -634,8 +681,10 @@ another `request` changes them, as Factory Droid lowers its effort for the rest 
 `request` makes the hook fail.
 
 **Context messages: `message` on `session_start`.** `message` is an object `{role, group, lead}`: `role` is `system`,
-`developer` or `user`, `group`, optional, is a string, and `lead`, optional, a boolean (above). Such a text isn't appended to the system prompt (§9.1): it
-is a **context message**, the text as it is, without the wrapper, placed after the system prompt and before the
+`developer`, `user` or `assistant`, `group`, optional, is a string, and `lead`, optional, a boolean (above); an
+`assistant` one (since 0.7.6) takes neither and is an assistant message with the text and no calls, as pine follows
+its instruction files with "I have read my instruction files and work by them." Such a text isn't appended to the
+system prompt (§9.1): it is a **context message**, the text as it is, without the wrapper, placed after the system prompt and before the
 conversation (§9.3). The texts of one `session_start` chain with the same `role` and `group` are the parts of one
 message, in hook order, where the first of them is; a text without `group` is a message of its own. Context messages
 are never merged with each other or with the conversation's first message, and a `replace_context` keeps them: it
@@ -716,8 +765,9 @@ instead of what its log entries make (§9.3), as Grok Build, Gemini CLI, Cline, 
 results. With `transient: true` the texts hold for the next request only. A later `rewrite` of the same call wins.
 
 A decision not allowed for the event, missing members, a member of the wrong type, a `keep` above the
-conversation's length, a `wrap` on an event that doesn't take it, a `message` outside `session_start` or with
-another `role`, a `messages` item that is none of the forms or whose `keep` indexes no message of the conversation or
+conversation's length, a `wrap` on an event or decision that doesn't take it, a `message` outside `session_start` or with
+another `role` (or an `assistant` one with `group` or `lead`), `before` outside an unwrapped `user_prompt`
+`add_context` or with `join` or `lead`, a `messages` item that is none of the forms or whose `keep` indexes no message of the conversation or
 one already kept, a `{context}` item naming no group in front or one twice, placement members on a wrapped text,
 `transient` with `join` or `lead`, `request` parameters that §9.5 doesn't allow, a `rewrite` naming no tool message of
 the context or one twice, `text` together with `messages`, an invalid `pre_tool` `modify`, a `post_response` `modify` that names a call the reply doesn't
@@ -732,7 +782,8 @@ hook writes a `hook` entry with `decision: "failed"` and no `text`; then:
 
 `text` is excerpted to `limits.max_hook_text` code points (default 4000) before it is logged, and an `add_context`'s
 to `limits.max_context_text` (default: the run's `max_hook_text`), except an unwrapped text (`wrap: false`, of a
-`replace_context`, also one inside a `retry`, of a `retry`, an `add_context` or a `continue`), the text of a context
+`replace_context`, also one inside a `retry`, of a `retry`, an `add_context`, a `continue`, a `pre_tool` `deny` or a
+`post_tool` `replace`), the text of a context
 message, the texts of a `messages` list, a `system`, the text of a `user_prompt` `replace`, a `reject`'s text and a
 `rewrite`'s texts, which are logged and rendered whole: they replace or make a message or a result, and a summary, a
 reminder or a task is often longer. DeepSeek Harness reads AGENTS.md (up to 64 KiB) as context without raising
@@ -745,7 +796,7 @@ the same call, end a run after the third timeout in a row, and compact once the 
 between them is mostly a count and a threshold, so a hook says under what condition it runs, and the engine counts
 from the log (§0, principle 3): `when` is one condition or a non-empty list of them, and the hook runs only when
 every one holds. When they don't, the hook is left out of its chain (§5.2): no input, no binding, no `hook` entry.
-A condition is one of two forms.
+A condition is one of three forms.
 
 **Counts.** `{count: <unit>, since: <mark> | [<mark>, ...], min: <n>, max: <n>}` holds when the count is at least
 `min` and at most `max` (each a non-negative integer; at least one of the two; for `tokens` also a bound relative to
@@ -811,8 +862,20 @@ at the third (`{streak: steps, where: {ok: false}, min: 3}`); SWE-agent ends at 
 hook with `{streak: calls, where: {tool: submit, ok: true}, min: 1}` ends a run once its completion tool succeeded.
 A guard that must not fire again for the same streak counts from its own firing: `since: "@fired"`.
 
+**Changes** (since 0.7.6). `{changed: <member>, of: <hook id> | [<hook id>, ...]}` holds when the hook's `with`
+member of that name, a string filled with the host's values as the hook fires (§2.1), differs from the text it had
+when this hook, or a hook `of` names, last fired in this run (the latest such `hook` entry whose decision is neither
+`allow` nor `failed`); it holds too when none of them has fired in this run, so a first turn always says it. The
+comparison is of the filled text, character for character: a note whose clock changes every minute compares a member
+without the clock. The member is a string member of the hook's `with` and, with `of`, of each named hook's (a built-in's
+`with` may hold one more string member for it, `key`, which the built-in doesn't otherwise read, §6). pine says its
+note in front of a task's message only when it says something new apart from its clock (`when: {changed: key}`); Nod
+adds its owner context in front of a later turn's message when it differs from the copy the conversation last got,
+the first turn's included (`when: {changed: text, of: owner_context}`, §5.4 `before`). The engine keeps the filled
+text of each hook's firing for this; a replay fills it again from its recorded values.
+
 **Order.** The engine checks a hook's conditions in its list's order, first those that read only the log, then
-`messages` counts, then `tokens` counts, and stops at the first that doesn't hold; it asks the host for a count only
+`changed` (which asks the host for its values), then `messages` counts, then `tokens` counts, and stops at the first that doesn't hold; it asks the host for a count only
 when all the others hold.
 
 **The host's token count.** When a hook's `when` has a `tokens` count or its `cut` counts tokens (§5.6), the engine
@@ -853,7 +916,8 @@ its threshold (Codex's ⌊0.9 W⌋, Claude Code's ⌊(W − 20,000) × p⌋, Con
 the rounded term is a whole number, as at every window these harnesses were recorded with (272,000, 200,000 and
 40,000); at another window the file's condition can hold one or two tokens later than the original's.
 
-**Checks.** `when` is checked with the harness (§2): a unit or form that doesn't exist, a `messages` or `tokens`
+**Checks.** `when` is checked with the harness (§2): a unit or form that doesn't exist, a `changed` member that isn't
+a string member of the hook's `with` (or of a hook `of` names), an `of` that names no hook, a `messages` or `tokens`
 count on an event that doesn't have it, `since` with `messages` or `tokens`, a count without `min` and `max`, a list
 of bounds that is empty or on another unit than `tokens`, a `where` member that doesn't exist, a tool id that isn't declared, or a `matches` that isn't a valid regular
 expression makes the harness invalid.
@@ -907,13 +971,15 @@ response fails the second move, and two calls in one response can't get past `ma
 | `core_last_result` | `tool`, `path`, `eq` | the last seen successful call of `tool` has `eq` at `path` | `last {tool} result {path} is not {eq}` / `{tool} has no successful call yet` |
 | `core_count` | `tool`, `max` | fewer than `max` successful calls of `tool` exist | `{tool} limit reached ({max})` |
 | `core_deny` | `text` | never | `{text}` |
-| `core_context` | `text`, optional `wrap`, `message`, `role`, `join`, `lead`, `transient` | always; returns `add_context` with `text` (and the others as given) | — |
+| `core_context` | `text`, optional `wrap`, `message`, `role`, `join`, `lead`, `before`, `transient`, `key` | always; returns `add_context` with `text` (and the others but `key` as given) | — |
+| `core_replace` | `text`, optional `key` | always; returns `replace` with `text`, whole | — |
 | `core_end` | optional `text` | always; returns `end` (with `text`, excerpted as a hook text, §5.4) | — |
 
 `tool`, `since`, `path` and `text` are strings, `max` is a non-negative integer, `eq` is any JSON
 value; `core_context`'s `wrap` is a boolean, allowed where an `add_context` takes it (§5.4), its `message` an
 object as §5.4 has it, allowed on `session_start` only, and `role`, `join`, `lead` and `transient` are allowed with
-`wrap: false` as §5.4 has them. A `session_start` hook that runs `core_context` with a `message` may say `refresh:
+`wrap: false` as §5.4 has them, and `before` on `user_prompt`. `key`, a string, is there only for a `changed`
+condition to compare (§5.5). A `session_start` hook that runs `core_context` with a `message` may say `refresh:
 request` (§2.1). The strings of `with` are filled with the host's values
 when the hook fires (§2.1), so `core_context` adds a reminder with the date without a handler. `core_called_since` also takes a non-empty list of distinct tool ids as `tool`: the check
 passes if any of them qualifies, and `{tool}` renders as the ids joined by
@@ -942,6 +1008,10 @@ path that leads nowhere fails the check, and `eq` is compared by canonical form.
 A passed check is `allow`. `core_last_result` replaces v0.3 checkpoints: "the user approved" is
 the last result of the tool bound to the user.
 
+`core_replace` (since 0.7.6) admits `text`, filled with the host's values as the hook fires, as the user's message
+(§5.4), on `user_prompt` only: a launched run's question written in its file, as pine's judge is asked between a
+goal's rounds, needs no handler.
+
 `core_end` (since 0.7.4) ends the run with `harness_end` (§5.4) on `pre_request`, `post_response` and `post_tool`, the
 events that take `end`; on any other event it makes the harness invalid. With a `when` (§5.5) it is an end rule
 without a handler: a guard over repeated calls, a limit of the harness's own, a completion tool. `core_context` with a
@@ -960,8 +1030,8 @@ JSON Lines, one canonical object per line, `seq` from 1. Entry types:
 | `run_start` | `harness_hash`, `depth` |
 | `system` | `text` (the assembled system prompt, §9.1) |
 | `user` | `text`, `detached?` |
-| `assistant` | `step`, `text`, `tool_calls: [{call_id, tool, args, args_text?, malformed?}]`, `reasoning?`, `reasoning_opaque?`, `usage?`, `finish?`, `failure?` |
-| `hook` | `hook`, `event`, `decision`, `text?`, `args?`, `shown?`, `args_text?`, `calls?`, `keep?`, `wrap?`, `message?`, `messages?`, `system?`, `keep_reply?`, `replace_context?`, `role?`, `join?`, `lead?`, `transient?`, `request?`, `sticky?`, `results?`, `call_id?` |
+| `assistant` | `step`, `text`, `tool_calls: [{call_id, tool, args, args_text?, malformed?}]`, `reasoning?`, `reasoning_opaque?`, `usage?`, `finish?`, `failure?`, `cached?` |
+| `hook` | `hook`, `event`, `decision`, `text?`, `args?`, `shown?`, `args_text?`, `calls?`, `keep?`, `wrap?`, `message?`, `messages?`, `system?`, `keep_reply?`, `replace_context?`, `role?`, `join?`, `lead?`, `before?`, `transient?`, `request?`, `sticky?`, `results?`, `call_id?` |
 | `tool_result` | `call_id`, `tool`, `ok`, `result` or `error` |
 | `interrupt` | `source`, `text`, `step` |
 | `detached` | `id`, `text`, `step` (§13.2) |
@@ -999,8 +1069,8 @@ view (§5.3).
 `args_text` is the call's argument text (§9.4), written in the form of the harness that ran the call, present
 only when it differs from the canonical form of `args`. The model's own text for the arguments (a response
 call's `raw`, §14) isn't logged: `args_text` holds what the model is shown. A call whose argument text
-wasn't JSON (§14) is logged with `args: {}` and `malformed`: the text as the model sent it. `usage`, `finish`
-and `failure` are the model response's (§14), as the host gave them. The `assistant` entry always logs the response
+wasn't JSON (§14) is logged with `args: {}` and `malformed`: the text as the model sent it. `usage`, `finish`,
+`failure` and `cached` are the model response's (§14), as the host gave them. The `assistant` entry always logs the response
 as the model sent it; what hooks made of it (§5.4) is in the `hook` entries that follow.
 
 Entries of a child run (§10) are written inline with `depth` = parent depth + 1 and
@@ -1013,7 +1083,7 @@ included, in chain order (§5.2); it carries `call_id` on tool events (`pre_chec
 `text` when its decision has one, `args` for a `modify` on `pre_check` or `pre_tool`, `shown` for one on
 `pre_check` and `args_text` with `shown: modified` when the argument text differs from the canonical form of
 `args` (§5.4), `calls` for a `modify` on `post_response`, and `keep`, `wrap`, `message`, `messages`, `system`,
-`keep_reply`, `replace_context`, `role`, `join`, `lead`, `transient`, `request`, `sticky` and `results` when the
+`keep_reply`, `replace_context`, `role`, `join`, `lead`, `before`, `transient`, `request`, `sticky` and `results` when the
 decision has them (`replace_context` as given, its `text` excerpted unless
 its `wrap` is `false`). A
 `tool_result` carries `result` iff `ok`, else `error`. An optional member is left out, never `null`.
@@ -1030,7 +1100,11 @@ Every line ends with `\n`.
    the conversation has none left, ask the host for the results of `next_turn` runs still running (it waits for
    them), and if there are none, end with `stop`. A message that isn't a string is an infrastructure failure. Run
    `user_prompt` hooks. If denied, go back to 2. Else log `user`: the message, or the text of the chain's last
-   `replace` (with `detached` for a detached run's result).
+   `replace` (with `detached` for a detached run's result). A top-level run whose file says `start: request` skips
+   this step the first time: its first turn (`turn` 0) has no user message, no `user_prompt` hooks and no `user`
+   entry, and its first request is what the system prompt, the context messages and its `pre_request` hooks make
+   (AIDE builds every request from its solution tree, a system message alone). A later turn asks the host as usual.
+   A `core_spawn` child's task is always its first message (§10).
 3. **Step.** If `steps_used ≥ max_steps`, end with `limit`.
    1. Top-level run only: take a replacement harness (§12.3), then deliver queued interrupts
       (§11), then take the results of detached runs (§13.2). Log `values` for the refreshed names whose values
@@ -1046,6 +1120,9 @@ Every line ends with `\n`.
       - If `tool_calls_used ≥ max_tool_calls`, end with `limit`.
       - `tool_calls_used += 1`.
       - A name that resolves to no declared tool (§8.3) → `tool_result` with `ok: false` and the `unknown_tool` text
+        as `error` (§8.2). No hooks run.
+      - A call of a tool with `max_per_reply` (§3.2) that has that many calls of the same tool before it among the
+        reply's calls (those that run, in their order) → `tool_result` with `ok: false` and the `over_reply_limit` text
         as `error` (§8.2). No hooks run.
       - Run `pre_check` hooks. `reject` → `tool_result` with `ok: false` and its `text` as `error`. No more hooks
         run.
@@ -1148,6 +1225,7 @@ only its own placeholders; any other `{name}` makes the harness invalid.
 | `unknown_tool` | a call of a tool the harness doesn't offer | `tool`, `args`, `args_indented`, `host` | `invalid arguments: unknown tool` |
 | `invalid_arguments` | arguments that fail the input schema | `tool`, `args`, `args_indented`, `reasons` | `invalid arguments: {reasons}` |
 | `malformed_arguments` | an argument text that isn't JSON (§14) | `tool`, `text`, `parse_error` | `invalid arguments: the arguments must be a JSON object` |
+| `over_reply_limit` | a call beyond its tool's `max_per_reply` (§3.2) | `tool`, `max` | `{tool} was not run: at most {max} calls of it per reply` |
 | `tool_error` | how a failed result is shown (§9.3) | `error` | none: the canonical form of `{"error": <error>}` |
 
 `tool` is the name the call shows (§8.3): as the model called it (or a `post_response` `modify` renamed it), or the
@@ -1160,7 +1238,8 @@ as `shown: modified` would show them (§5.4), whatever `shown` says; `reasons` a
 or the host's; `text` is the argument text as the model sent it and `parse_error` the response's
 `parse_error`, `""` when it has none (§14), in the host's words: a harness whose malformed-arguments text is computed
 in full by its reader (Mistral Vibe's EOF note, ZCode's head and length) writes `malformed_arguments: "{parse_error}"`
-and lets the host's reader write it; `error` is the result's `error`. Every placeholder may be written `{name:json}`:
+and lets the host's reader write it; `error` is the result's `error`; `max` is the tool's `max_per_reply` in
+canonical form. Every placeholder may be written `{name:json}`:
 its value as inside a JSON string, without the quotes (§2.1 step 4), for texts that are JSON envelopes (Mistral
 Vibe, Code Puppy: `{"error":"Unknown tool name: '{tool:json}'"}`). The first three make the
 `error` that is logged. `tool_error` applies whenever a failed result is rendered, whoever wrote its
@@ -1196,7 +1275,8 @@ model's name (§7); the request shows the name by the rendering harness's `name_
 The engine produces a provider-neutral request: `system` (string), `tools` (list), `messages`
 (list of `user` / `system` / `developer` / `assistant` / `tool` messages, after the context messages) and, when the
 request has any, `params` (§9.5). Host adapters map it to a provider API without
-changing any text. Its exact shape, which `expected.requests.jsonl` records (§14):
+changing any text. A `system` that is `""` is no message: an adapter sends no system prompt for it (pi sends none
+for a call without one, and GPT-Researcher's fallback none for its report). Its exact shape, which `expected.requests.jsonl` records (§14):
 
 ```json
 {"system": "<text>",
@@ -1210,7 +1290,8 @@ changing any text. Its exact shape, which `expected.requests.jsonl` records (§1
  "params": {"max_tokens": 16384}}
 ```
 
-A context message (§5.4) has `role` `system`, `developer` or `user`; one made by a `group` carries `parts`, its texts
+A context message (§5.4) has `role` `system`, `developer`, `user` or `assistant` (an assistant one with `text` and
+`tool_calls: []`, as any assistant message); one made by a `group` carries `parts`, its texts
 in hook order (one or more), and `text`, those parts joined with `"\n\n"`, so an adapter that sends a message as one
 text sends `text`, and one that sends parts (Codex's items) sends `parts`. A user, developer or system message of the
 conversation carries `parts` when texts joined it or led it as parts (§5.4), with `text` likewise. No other message
@@ -1243,7 +1324,8 @@ An adapter takes `reasoning_replay`:
 The Chat Completions adapter sends `reasoning` as the assistant message's `reasoning_content` and
 never sends `reasoning_opaque` back. It sends a context message, and a system or developer message of the
 conversation, as a message of its role with `text` as its content, a `developer` message as a `system` message (the
-role every Chat Completions server takes); a request's `params` as body members of the same names (§9.5). Its default is `turn` (0.5.5; before, `none`): what GLM, DeepSeek
+role every Chat Completions server takes), an assistant context message as an assistant message; a request's
+`params` as body members of the same names, `response_format` in its form (§9.5). Its default is `turn` (0.5.5; before, `none`): what GLM, DeepSeek
 and Anthropic ask for within a tool loop, at few extra tokens. A host that wants another value says so.
 Other provider extras (caching) are out of scope.
 
@@ -1275,15 +1357,16 @@ same escape for `</interrupt>`.
 |---|---|
 | tool result, `ok: true` | the result: a string as-is, anything else as canonical JSON |
 | tool result, `ok: false` | `{"error":"<error>"}` (canonical JSON), or the harness's `tool_error` text (§8.2) |
-| `pre_tool` `deny` | the tool message for that call is the wrapper alone |
+| `pre_tool` `deny` | the tool message for that call is the wrapper alone; with `wrap: false`, the text itself |
 | `pre_tool` `modify` | the tool message is the wrapper (`text` or `args changed`), `"\n"`, then the result |
-| `post_tool` `replace` | the tool message is the wrapper alone |
+| `post_tool` `replace` | the tool message is the wrapper alone; with `wrap: false`, the text itself |
 | `add_context` on a tool event | appended to that call's tool message: `"\n\n"` + wrapper |
 | `add_context` on `user_prompt` | appended to the user's text: `"\n\n"` + wrapper |
 | `add_context` on `interrupt` | appended to the interrupt's message: `"\n\n"` + wrapper |
 | `add_context` on `pre_request`, `stop`; `stop` `continue` | a user-role message with the wrapper |
 | `add_context` on `user_prompt`, `pre_request`, `stop` and `continue`, with `wrap: false` | a message of its own (a user message, or of its `role`): the text itself; with `join`, a part of the message before it or appended to it; with `lead`, the first part of the message after it or written before it (§5.4) |
-| `add_context` on `session_start` with `message` | a context message: the text itself, alone or as a part of its group's message; with `lead`, leading the conversation's first message |
+| `add_context` on `user_prompt`, unwrapped, with `lead` or `before` | leading the user's message (its first part, or before it with `join`), or a message of its own in front of it (§5.4) |
+| `add_context` on `session_start` with `message` | a context message: the text itself, alone or as a part of its group's message; with `lead`, leading the conversation's first message; an `assistant` one an assistant message without calls |
 | delivered interrupt | a user-role message with the interrupt wrapper |
 | `replace_context` | the messages after the system prompt and the context messages, except the newest `keep`, are replaced by one user-role message: the wrapper, or with `wrap: false` the text itself |
 | `replace_context` with `messages` | the messages after the system prompt and the context messages are replaced by the list's: kept messages as they were, new ones as their text (placed as §5.4 says), a `{context}` item's context messages moved to its place |
@@ -1342,7 +1425,8 @@ writes it with `json.dumps(…, sort_keys=True)`. A model that wrote `{"path": "
 shown `{"path":"a.txt","content":"é"}` by one and `{"content":"\u00e9","path":"a.txt"}` by the other, from
 its second request on. A rebuild that writes differently than its original changes those tokens.
 
-So a harness names the form of its argument text, `argument_text`, and there are exactly four. Each
+So a harness names the form of its argument text, `argument_text`, and there are exactly four, one of them in two
+variants. Each
 reproduces what one real harness sends byte for byte and is in the spec because a recorded harness needed it:
 
 | `argument_text` | Writes what this writes | Needed by |
@@ -1351,6 +1435,7 @@ reproduces what one real harness sends byte for byte and is in the spec because 
 | `sorted_ascii` | Python: `json.dumps(json.loads(text), separators=(",", ":"), sort_keys=True)` | Hermes Agent 0.22.6 (Python), Mouseion's second rebuild: its source writes arguments so (`_canonicalize_tool_call_arguments`), and a recorded Terminal-Bench trial shows them sorted |
 | `as_sent` | nothing: `text` itself, as the model sent it | mini-swe-agent 2.4.6 (Python, LiteLLM), Mouseion's fourth rebuild: LiteLLM keeps the provider's `arguments` string and sends it back unchanged; in Mouseion's first recording run all 11,536 earlier calls went back in the spaced form KIT's model wrote (`{"command": "…"}`) |
 | `python_dumps` | Python: `json.dumps(json.loads(text))`, its default separators | OpenHands SDK 1.64.1, Crush 0.103.0, Trae Agent and Code Puppy (Python writers, or fantasy's repair written by Python's defaults), Mouseion's rounds 4 and 8: each wrote the text by hand before 0.7.3 |
+| `{form: python_dumps, ascii: false}` | Python: `json.dumps(json.loads(text), ensure_ascii=False)` | Open Deep Research (langchain-openai's writer), Mouseion's specialized pilot: its wire wrote the text by hand before 0.7.6 |
 
 The set is closed. `argument_text` is not a formatting option to tune: each value names what a real harness
 sends, and an engine that implements it writes exactly those bytes. A fourth form is added only by a change of this
@@ -1409,6 +1494,12 @@ Python dict does), `", "` between items and members and `": "` after a name, str
 indent=2)`: `sorted_ascii`'s indented form with the members in that order. `conformance/values.json` holds vectors,
 written by CPython.
 
+**`python_dumps` with `ascii: false`** (since 0.7.6). `argument_text: {form: python_dumps, ascii: false}` writes as
+`python_dumps` does, except that a string's characters outside U+0020–U+007E stay as they are: only `"` and `\`, and
+the characters below U+0020 (U+0008, U+0009, U+000A, U+000C and U+000D as `\b`, `\t`, `\n`, `\f` and `\r`, the others
+as `\u00` and two lowercase hex digits) are escaped, as `json.dumps(…, ensure_ascii=False)` writes (`é` as `é`, U+007F
+as it is). `{form: python_dumps, ascii: true}` is `python_dumps`; no other form takes `ascii`.
+
 **Repaired arguments.** A `pre_check` `modify` with `shown: modified` (§5.4) gives a call a new argument text, which
 wins over the model's in every form: the hook's `args_text`, else the modified arguments written in the harness's
 form as for a call without `raw` (with `as_sent`, `model_order`'s text).
@@ -1436,7 +1527,8 @@ rebuild's replay differs from the recording there:
 
 A request may carry parameters beside its messages, `params` in the neutral request: `max_tokens` (a non-negative
 integer, the output limit), `reasoning_effort` (a string, as the provider names efforts), `tool_choice` (`auto`,
-`none` or `required`). A `request` object (the file's, §2; a `continue`'s or a `retry`'s, §5.4) may also hold `tools`,
+`none` or `required`), and since 0.7.6 `temperature` and `top_p` (non-negative numbers), `n` (a positive integer) and
+`response_format` (below). A `request` object (the file's, §2; a `continue`'s or a `retry`'s, §5.4) may also hold `tools`,
 a list of distinct declared tool ids: the request offers only those (in member order), and `params` doesn't carry
 it. Anything else in a `request` makes the file invalid, or the hook fail.
 
@@ -1444,9 +1536,21 @@ A request's parameters are the file's `request`, then the `sticky` ones in log o
 without `sticky` that came after the last `assistant` entry (so it applies to the next request only), each member
 replacing the one before. Hermes Agent's title request without effort, Qwen Code's retry at 64,000 tokens, Copilot
 CLI's summary with `tool_choice: "none"`, Factory Droid's effort lowered for good and Crush's title without tools are
-such parameters; what a provider needs beyond them (caching, sampling, headers) stays the host's (§9). An adapter
-sends them under the provider's names: the Chat Completions adapter as `max_tokens`, `reasoning_effort` and
-`tool_choice`.
+such parameters, and so are GPT-Researcher's temperature per stage (0.15, 0.4, 0.35), ChatDev's 0.7 in every request
+and STORM's extension request, which dspy sends again with `n: 1` and `temperature: 0.0` beside a halved
+`max_tokens` (a `retry`'s `request`); what a provider needs beyond them (caching, headers) stays the host's (§9). An
+adapter sends them under the provider's names: the Chat Completions adapter as `max_tokens`, `reasoning_effort`,
+`tool_choice`, `temperature`, `top_p` and `n`.
+
+**`response_format`** (since 0.7.6) asks the provider for a reply whose text is JSON of a schema: `{name, schema,
+strict}`, `name` a string matching `^[a-zA-Z0-9_-]{1,64}$`, `schema` a JSON Schema object (as a tool's `input`, §3.2:
+compiled with the file, or when a hook's decision gives it, a schema that doesn't compile making the file invalid or
+the hook fail; shown as written), `strict` an optional boolean. The Chat Completions adapter sends it as
+`{"type": "json_schema", "json_schema": {"name", "schema", "strict"}}` (`strict` only when given), a Responses
+adapter as `text.format` (`{"type": "json_schema", "name", "schema", "strict"}`); an adapter whose provider has no
+such form fails the request (an infrastructure failure) rather than send it without. Open Deep Research asks for its
+research brief so (`ResearchQuestion`, strict), Stagehand for every one of its calls. The engine reads the reply
+against it (§5.3).
 
 ---
 
@@ -1586,6 +1690,12 @@ holds:
   implementations.
 
 A deployment that leaves a declared id unbound is rejected before the run starts.
+
+**One file is one loop.** What runs harness files is the host's: a session of runs that share tool state (Vanna answers
+each question in a fresh conversation), a graph of agents whose outputs feed each other (ChatDev's workflow, Open Deep
+Research's stages), a fixed pipeline of model calls (STORM, GPT-Researcher), the events that wake an agent (pine). A
+harness file describes one agent's loop; a binding may launch another (§13.1), and the host decides which runs exist
+and what they are handed. (The user's decision 37, 2026-12-10.)
 
 ### 13.1 A binding that launches another run
 
@@ -1733,7 +1843,7 @@ itself**, i.e. exactly what a fine-tuned model would see.
 
 | File | Line | Meaning |
 |---|---|---|
-| `model.jsonl` | `{text?, tool_calls?: [call], reasoning?, reasoning_opaque?, usage?, finish?, failure?, attempts?}` | the next response; `text` defaults to `""`, `tool_calls` to `[]`; `attempts`, the host's words for each request it abandoned or sent again before this response (§7) |
+| `model.jsonl` | `{text?, tool_calls?: [call], reasoning?, reasoning_opaque?, usage?, finish?, failure?, cached?, attempts?}` | the next response; `text` defaults to `""`, `tool_calls` to `[]`; `attempts`, the host's words for each request it abandoned or sent again before this response (§7) |
 | | `{error}` | the model API failed: no response, an infrastructure failure |
 | `tools.jsonl` | `{id, ok: true, result}` / `{id, ok: false, error}` | the next answer of a tool or handler binding |
 | | `{id, unreachable: true}` | the binding couldn't be reached |
@@ -1752,8 +1862,13 @@ ended, as the provider said it (Chat Completions' `finish_reason`: `stop`, `leng
 string) says that the response failed, in the host's words: the provider rejected the request, or the answer broke
 off; the response then holds what arrived before (often nothing), and it is the `post_response` hooks' to answer
 (§8). A host decides which failures it hands over this way, for a harness that handles them (OpenCode compacts after
-a context overflow), and which it retries itself or reports as `error`. A host's model response has the
-same shape; anything else is an infrastructure failure.
+a context overflow), and which it retries itself or reports as `error`. An adapter may also fail a request on a
+deadline of its own, as the harness's client does (GPT-Researcher gives up on an answer after 300 seconds and asks
+again): that is the host's policy like any other, logged as an `attempt` (§7) or handed over as a `failure`, and a
+recording of the provider's side shows the late answer whole. `cached` (a boolean, since 0.7.6) says that the host
+answered from the harness's own cache, without sending the request (STORM's dspy and LiteLLM caches answer a request
+identical to an earlier one): the response is logged as any other, with `cached`, and the request still counts as a
+step. A host's model response has the same shape; anything else is an infrastructure failure.
 
 The replay host answers from these files in order. A model `error`, an `unreachable` line, a
 tools line whose `id` isn't the id being called, and a missing line in `model.jsonl` or
@@ -1813,7 +1928,7 @@ agent:
 
 ```yaml
 # title.yaml: the title agent
-spec: harness/0.7.5
+spec: harness/0.7.6
 name: session-title
 prompt: |
   You name chat sessions. Given the user's opening message, write a title of 3 to 7 words.
@@ -1869,7 +1984,7 @@ Hermes's title never enters the conversation.
 inside a template, and ends the run when a command prints its submit line:
 
 ```yaml
-spec: harness/0.7.5
+spec: harness/0.7.6
 name: mini-swe-agent
 prompt: You are a helpful assistant that can interact with a computer.
 argument_text: as_sent                 # LiteLLM sends the model's own text back
@@ -2069,6 +2184,17 @@ and Continue CLI's larger-of-three threshold is three conditions. A `pre_request
 needed at the windows recorded. MiMo Code's ladder of thresholds (each firing once, a writer lock that defers a
 crossing, re-armed after a rebuild), Continue CLI's reuse of a provider's call ids and Claude Code's order of its
 count requests stay the host's (the same decision).
+
+**Resolved 2026-12-10, release 0.7.6 (the user's decision 37, after Mouseion's specialized pilot and round 2):**
+review 6 takes what two or more of the fifteen harnesses share and the small rows: sampling parameters and a response
+format in `request`, the engine's reading of a structured reply, `wrap: false` on a deny and a replacement, a
+`changed` condition with `lead` and `before` on the user's message, and nine small forms (Changes in 0.7.6, above).
+Out for now, until a second harness needs them: `tool_choice` naming one tool (AIDE), request parameters from
+`pre_request` (browser-use; Stagehand's first call of each primitive would need it), `add_context` with a `messages`
+list and `call_id` in tool hooks' input (Prospero), `${each}` list blocks (AgentLab), side requests in the log, `final:
+true` results (browser-use), tool-call budgets and usage thresholds (DR Tulu 2), unknown tools through the checks,
+`${NAME:json_ascii}`, `tool_order: activation` (Nod) and every other row one harness raised. Sessions of runs,
+workflow graphs and call pipelines are the host's (§13).
 
 **Still open:**
 1. **Images and other non-text results:** planned for a later version, after more host runs.
