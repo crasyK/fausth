@@ -1,0 +1,34 @@
+spec: harness/0.7.7
+name: notes-read-first
+prompt: |
+  You keep the user's notes. Make the change the user asks for in the note it belongs to.
+tools:
+  notes_list:
+    description: "List the notes: each note's name, first line and version."
+    input: { type: object, properties: {}, additionalProperties: false }
+  notes_read:
+    description: Read one note's text and version. A note that doesn't exist yet reads as empty, version 0.
+    input:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties: { name: { type: string } }
+  notes_write:
+    description: "Replace a note's text. Include version: the version you read. Include reason: what changed."
+    input:
+      type: object
+      required: [name, text, version, reason]
+      additionalProperties: false
+      properties: { name: { type: string }, text: { type: string }, version: { type: string }, reason: { type: string } }
+hooks:
+  - id: list-first
+    on: pre_tool
+    match: notes_write
+    run: core_called_since
+    with: { tool: notes_list }
+  - id: read-before-write
+    on: pre_tool
+    match: notes_write
+    run: core_called_since
+    with: { tool: notes_read, since: notes_write }
+limits: { max_steps: 12, max_tool_calls: 12 }

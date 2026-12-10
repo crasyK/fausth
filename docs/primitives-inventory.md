@@ -215,7 +215,7 @@ until Fausth has compaction.
 ## 5. Open questions
 
 1. ~~**Does engine-held `state` survive?**~~ **Decided 2026-10-16: no. The log is the only
-   state.** See §6 for the worked chess example.
+   state.** See §6 for the worked example.
 2. **Hook ordering and combination.** If several hooks match one event, do they run in
    declaration order, and does the first deny win? (Codex runs matching hooks concurrently.)
 3. **Hook-only tools.** Should they be declared alongside model tools (with a `hidden` flag), or
@@ -277,7 +277,7 @@ hooks:
 |---|---|---|---|
 | Same enforcement on every host | yes | no | yes for built-ins |
 | Runs without host code | yes | no | yes for built-ins |
-| Complex rules (lists, chess logic) | the language must grow | yes | yes, via your own tool |
+| Complex rules (lists, game rules) | the language must grow | yes | yes, via your own tool |
 | What the spec has to define | state, effects, provenance, TTL, checkpoints, predicates | almost nothing | the log format + ~5 built-ins |
 | Replay fixtures | as now | hook results recorded | built-ins computed; own tools recorded |
 
@@ -301,7 +301,7 @@ hook reads it".
 | 8 | Skills | No skills primitive. Reading a skill is a tool call (`skill.read`). Advertising skills is a `session_start` hook that adds their names and descriptions to the context. (Claude Code works the same way: a Skill tool plus a listing.) |
 | 9 | Subagents | No special function: spawning is a tool whose input can be a **whole harness the parent writes**. That is a far richer transfer than a prompt ("true A2A"). The one guard the spec keeps: a written child harness can never have more permissions than its parent (a built-in check, because the orchestrator must not mint trust). |
 | 10 | File vs deployment | The file keeps the tool allowlist and limits. Filesystem scopes, secrets and the sandbox move to the deployment. |
-| 11 | Interrupt event | Yes, and **not tied to the user**: anything arriving from outside while the agent works (the user, a finished subagent, a background job, a timer, the opponent's move in the "no-sleep" chess archetype). Delivered only at step boundaries; in replay it is recorded with the step at which it arrived. |
+| 11 | Interrupt event | Yes, and **not tied to the user**: anything arriving from outside while the agent works (the user, a finished subagent, a background job, a timer, the opponent's move in the "no-sleep" game archetype). Delivered only at step boundaries; in replay it is recorded with the step at which it arrived. |
 | 12 | Self-refinement | Not in the spec. It is built from flexible tools (for example `call_proto_tool(name, args)`) and, optionally, a harness file that is re-read live. The spec only needs to say when a reloaded file takes effect (the next step boundary) and that the log records the new harness hash. |
 | 13 | Interop | **Not** compiling to Claude Code: starting a Claude Code session per bot is exactly the Rakazo inefficiency "anywhere" should avoid. The first proof of "anywhere" should be a *light* host (for example the engine running in a browser page). |
 | 14 | v0.3 | Retired. It stays only as a record of the journey; no compatibility. |

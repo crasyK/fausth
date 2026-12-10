@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+The user's decision 44 of 2026-12-10: Fausth keeps the spec, the three engines and conformance; the chess harness,
+its tools and the browser host move to Mouseion as one entry (`chess-legal-first`), taken from tag `v0.7.7`. No
+normative change: files stay `spec: harness/0.7.7`, and every conformance fixture replays as before.
+
+### Spec
+- **§2's worked example** is a notes harness (`notes_list`, `notes_read`, `notes_write`; hooks `list-first` and
+  `read-before-write` on `core_called_since`; limits) with the deployment's bindings, in place of the chess harness
+  from `cb-ability-v1`. The examples of §5.3 (hook input), §6 (seen results, a list of ids) and §8.1 (argument
+  reasons) use its tools. Appendix B's note on the first hosts says where they went. "Unreleased" note in the header.
+
+### Removed
+- `examples/chess/` (the harness and its KIT deployment), `engines/py/fausth/chess_tools.py`,
+  `engines/py/tests/test_chess_tools.py`, the `chess` extra and python-chess in `dev`; `hosts/web/` (the browser
+  host with chess.js tools; its workspace entry, `test:web`/`build:web` scripts, CI job and lockfile entries);
+  `conformance/chess-tools.json`.
+- `docs/build-plan-v0.4.md` moved to `docs/archive/` (release 0.5.0's finished plan, which names those hosts).
+
+### Added
+- `examples/notes/`: §2's harness, `deployment.yaml` (any Chat Completions endpoint; OpenRouter as written) and
+  `notes_tools.py`, the tools as script bindings that keep the notes in the run's state.
+- Python host: a script binding's module may be a file `<module>.py` next to the deployment file (an example's own
+  tools); otherwise it is imported as before.
+- `conformance/harnesses/valid/notes.yaml`, §2's harness, accepted by all three engines. The chess-themed fixtures
+  stay as plain test data (`conformance/fixtures/chess/`, `conformance/harnesses/valid/chess.yaml` and the
+  `board_*` tools of other fixtures).
+- `engines/py/tests/test_host.py` runs the notes example with a scripted model and, end to end, with
+  `python -m fausth run` against a local stand-in endpoint.
+
 ## 0.7.7 — 2026-12-10 (not tagged)
 
 Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.7" in its header). The user's decision 41 of

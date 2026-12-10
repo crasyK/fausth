@@ -12,5 +12,6 @@ is reachable through the `v0.4.0-alpha` tag.
 | [`v0.3/`](v0.3/) | Documents of the v0.3 system: architecture, authoring, how-to, case-study protocol, audit and claims status, testing notes |
 | [`releases/`](releases/) | Release notes `v0.1.2-alpha` … `v0.4.0-alpha` |
 | [`recon/`](recon/) | Deferred recon (Kaggriculture) |
+| [`build-plan-v0.4.md`](build-plan-v0.4.md) | The build steps and ground rules of release 0.5.0 (archived with the user's decision 44, 2026-12-10, when its game example and hosts left the repository) |
 
 Raw run dumps under `live/` were always gitignored and are not part of the repository.

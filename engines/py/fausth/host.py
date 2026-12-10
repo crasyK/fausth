@@ -5,13 +5,15 @@ model transport, and seeds per-run state for script bindings.
     state:    {...}                        # given to every script binding, shared within the run
     bindings: {<id>: {script: "module:function"} | {recorded: "answers.jsonl"} | {model: {prompt, model?}}}
 
-A script binding is called as `function(args, state)`. It returns the result, or raises ToolError
+A script binding's module is a file `<module>.py` next to the deployment file if there is one, else an
+importable module. It is called as `function(args, state)`. It returns the result, or raises ToolError
 for a failure the model should see; any other exception is an infrastructure failure (§3.3).
 The host ends the run (`host_end`) when the harness's `timeout_ms` has passed (§12.1).
 """
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import os
 import re
 import sys
@@ -25,6 +27,26 @@ from .openai import DEFAULT_REASONING_REPLAY, ChatModel
 from .values import canonical, parse_json
 
 _FENCE = re.compile(r"\A```(?:json)?\s*\n(.*)\n```\s*\Z", re.S)
+
+
+def _module(module: str, base: Path) -> Any:
+    """A script binding's module: `<module>.py` next to the deployment file if there is one (an example's own
+    tools), else an importable module."""
+    local = base / f"{module}.py"
+    if "." not in module and local.is_file():
+        name = f"fausth_deployment_{abs(hash(str(local.resolve())))}_{module}"
+        if name not in sys.modules:
+            spec = importlib.util.spec_from_file_location(name, local)
+            assert spec is not None and spec.loader is not None
+            loaded = importlib.util.module_from_spec(spec)
+            sys.modules[name] = loaded
+            try:
+                spec.loader.exec_module(loaded)
+            except BaseException:
+                del sys.modules[name]
+                raise
+        return sys.modules[name]
+    return importlib.import_module(module)
 
 
 class ToolError(Exception):
@@ -120,7 +142,7 @@ class CliHost:
     def _script(self, id: str, ref: str, base: Path) -> Callable[[Any], Any]:
         module, _, name = ref.partition(":")
         try:
-            fn = getattr(importlib.import_module(module), name)
+            fn = getattr(_module(module, base), name)
         except (ImportError, AttributeError) as e:
             raise DeploymentError(f"binding {id}: {ref} not found ({e})") from None
 

@@ -11,7 +11,6 @@ Both engines must reproduce every expected file here byte for byte.
 | `log.json` | §7 log lines and the §5.3 view |
 | `bounds.json` | §5.5 vectors: a `tokens` count's bounds (numbers, `{window, less}`, lists of them) against the host's answer, with and without a window, and whether the condition holds |
 | `history.json` | §13.1 vectors: a launched run's history, the caller's `context` selected by a handler's `history` (`last`, `reasoning`, `strip`, `open_result`, `ack`) |
-| `chess-tools.json` | not the engines: the chess tools both hosts bind (`fausth.chess_tools`, `hosts/web/src/chess-tools.ts`), as python-chess results that chess.js must reproduce; written by `engines/py/tests/test_chess_tools.py` with `FAUSTH_WRITE_VECTORS=1` |
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
 | `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl` / `tokens.jsonl` / `history.json` / `session.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 

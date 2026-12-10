@@ -1,3 +1,2 @@
 packages:
   - "engines/ts"
-  - "hosts/web"

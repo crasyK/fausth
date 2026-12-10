@@ -141,4 +141,4 @@ Byte-identical on the whole suite. Outside it:
 6. **Messages.** Why a harness is invalid is worded by `jsonschema`, not Ajv; the texts aren't part of conformance.
    Compiling a schema also checks it against the 2020-12 meta-schema (the harness check requires that anyway).
 7. **Not ported:** the TS/Python `ChatModel` HTTP transport with retries (host side; no HTTP dependency here), the
-   chess tools and hosts.
+   Python command-line host (`run`).

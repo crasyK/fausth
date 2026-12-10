@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
 
-# The three engines, the browser host, and the conformance set they must reproduce (docs/spec-v0.7.md §14).
+# The three engines and the conformance set they must reproduce (docs/spec-v0.7.md §14).
 
 jobs:
   ts:
@@ -49,18 +49,3 @@ jobs:
       - name: Replay every fixture with the command-line tool
         run: cargo run --locked -- replay ../../conformance/fixtures/*/
 
-  web:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: pnpm
-      - run: pnpm install
-      - run: pnpm -C hosts/web typecheck
-      - run: pnpm -C hosts/web test
-      - run: pnpm -C hosts/web build
-      - name: Replay every fixture in headless Chrome
-        run: pnpm -C hosts/web check

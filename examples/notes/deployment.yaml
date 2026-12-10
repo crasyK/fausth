@@ -1,0 +1,14 @@
+# Deployment for examples/notes/harness.yaml (spec §13) on any Chat Completions endpoint. The key comes from the
+# environment, never from this file.
+model:
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  model: z-ai/glm-5.3-flash
+  provider: openrouter
+state:                          # the notes the run starts with; the tools keep them in the run's state
+  notes:
+    shopping: "Shopping\n- milk\n- bread\n"
+bindings:
+  notes_list: { script: "notes_tools:notes_list" }
+  notes_read: { script: "notes_tools:notes_read" }
+  notes_write: { script: "notes_tools:notes_write" }

@@ -1,24 +1,33 @@
+import importlib.util
+import json
+import shutil
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 
-from fausth import chess_tools
 from fausth.engine import run
 from fausth.harness import read_harness
 from fausth.engine import InfraFailure
 from fausth.host import CliHost, DeploymentError, ToolError, load_deployment
 
 ROOT = Path(__file__).resolve().parents[3]
-CHESS = read_harness((ROOT / "examples" / "chess" / "harness.yaml").read_text("utf-8"))
+EXAMPLE = ROOT / "examples" / "notes"
+NOTES = read_harness((EXAMPLE / "harness.yaml").read_text("utf-8"))
+_spec = importlib.util.spec_from_file_location("notes_tools_under_test", EXAMPLE / "notes_tools.py")
+notes_tools = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(notes_tools)
+SHOPPING = "Shopping\n- milk\n- bread\n"
 
 
 MODEL = "model: { base_url: 'http://127.0.0.1:9', api_key_env: TEST_KEY, model: m }\n"
 
 
 def test_a_deployment_that_leaves_an_id_unbound_is_rejected(tmp_path):
-    (tmp_path / "d.yaml").write_text(MODEL + "bindings:\n  board_observe: { script: 'fausth.chess_tools:board_observe' }\n")
-    with pytest.raises(DeploymentError, match="unbound: board_legal_moves, board_move"):
-        load_deployment(tmp_path / "d.yaml", CHESS)
+    (tmp_path / "d.yaml").write_text(MODEL + "bindings:\n  notes_list: { script: 'notes_tools:notes_list' }\n")
+    with pytest.raises(DeploymentError, match="unbound: notes_read, notes_write"):
+        load_deployment(tmp_path / "d.yaml", NOTES)
 
 
 def test_a_deployment_needs_a_model(tmp_path):
@@ -45,48 +54,110 @@ def test_recorded_and_model_bindings(tmp_path, monkeypatch):
     assert seen[0]["messages"][0]["text"] == '{"event":"stop"}'
 
 
-def test_timeout_ms_ends_the_run_with_host_end(monkeypatch):
+def _host(monkeypatch, user=("Add eggs to my shopping list.",), **kw):
     monkeypatch.setenv("TEST_KEY", "x")
-    deployment = load_deployment(ROOT / "examples" / "chess" / "deployment.kit.yaml", CHESS)
+    deployment = load_deployment(EXAMPLE / "deployment.yaml", NOTES)
     deployment["model"]["api_key_env"] = "TEST_KEY"
-    host = CliHost(deployment, ROOT / "examples" / "chess", iter(["Play."]), timeout_ms=0, verbose=False)
-    log = run(CHESS, host)
+    return CliHost(deployment, EXAMPLE, iter(user), verbose=False, **kw)
+
+
+def test_timeout_ms_ends_the_run_with_host_end(monkeypatch):
+    log = run(NOTES, _host(monkeypatch, timeout_ms=0))
     assert log.entries[-1]["reason"] == "host_end"
 
 
-def test_chess_tools_report_failures_the_model_should_see():
-    state = {}
-    h = chess_tools.board_observe({}, state)["position_hash"]
-    with pytest.raises(ToolError, match="stale"):
-        chess_tools.board_move({"move": "e2e4", "position_hash": "0", "reason": "r"}, state)
-    with pytest.raises(ToolError, match="illegal"):
-        chess_tools.board_move({"move": "e2e5", "position_hash": h, "reason": "r"}, state)
-    with pytest.raises(ToolError, match="not a UCI move"):
-        chess_tools.board_move({"move": "e4", "position_hash": h, "reason": "r"}, state)
-    assert chess_tools.board_move({"move": "e2e4", "position_hash": h, "reason": "r"}, state)["san"] == "e4"
-    assert chess_tools.board_observe({}, state)["side_to_move"] == "black"
-
-
-def test_the_chess_harness_runs_on_the_cli_host_with_a_scripted_model(monkeypatch):
+def test_a_script_binding_finds_a_module_next_to_the_deployment(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_KEY", "x")
-    deployment = load_deployment(ROOT / "examples" / "chess" / "deployment.kit.yaml", CHESS)
-    deployment["model"]["api_key_env"] = "TEST_KEY"
-    host = CliHost(deployment, ROOT / "examples" / "chess", iter(["Play."]), verbose=False)
+    (tmp_path / "d.yaml").write_text(MODEL + "bindings:\n  t: { script: 'missing_tools:t' }\n")
+    harness = {"spec": "x", "name": "n", "prompt": "", "tools": {"t": {"description": "", "input": {"type": "object"}}}}
+    with pytest.raises(DeploymentError, match="missing_tools:t not found"):
+        CliHost(load_deployment(tmp_path / "d.yaml", harness), tmp_path, iter([]), verbose=False)
+    (tmp_path / "missing_tools.py").write_text("def t(args, state):\n    return {'seen': args}\n")
+    host = CliHost(load_deployment(tmp_path / "d.yaml", harness), tmp_path, iter([]), verbose=False)
+    assert host.call("t", {"a": 1}) == {"ok": True, "result": {"seen": {"a": 1}}}
+
+
+def test_notes_tools_report_failures_the_model_should_see():
+    state = {"notes": {"shopping": SHOPPING}}
+    v = notes_tools.notes_read({"name": "shopping"}, state)["version"]
+    assert notes_tools.notes_list({}, state)["notes"] == [{"name": "shopping", "first_line": "Shopping", "version": v}]
+    with pytest.raises(ToolError, match="stale version"):
+        notes_tools.notes_write({"name": "shopping", "text": "x", "version": "0", "reason": "r"}, state)
+    with pytest.raises(ToolError, match="needs a name"):
+        notes_tools.notes_write({"name": " ", "text": "x", "version": "0", "reason": "r"}, state)
+    assert notes_tools.notes_read({"name": "todo"}, state) == {"name": "todo", "text": "", "version": "0"}
+    assert notes_tools.notes_write({"name": "todo", "text": "call", "version": "0", "reason": "r"}, state)["name"] == "todo"
+    notes_tools.notes_write({"name": "shopping", "text": "eggs", "version": v, "reason": "r"}, state)
+    with pytest.raises(ToolError, match="stale version"):  # the version read before the first write is stale now
+        notes_tools.notes_write({"name": "shopping", "text": "eggs", "version": v, "reason": "r"}, state)
+
+
+WRITE = {"name": "shopping", "text": SHOPPING + "- eggs\n", "reason": "added eggs"}
+
+
+def test_the_notes_harness_runs_on_the_cli_host_with_a_scripted_model(monkeypatch):
+    host = _host(monkeypatch)
+    v = notes_tools.version(SHOPPING)
     replies = iter([
-        {"tool_calls": [{"tool": "board_observe", "args": {}}]},
-        {"tool_calls": [{"tool": "board_legal_moves", "args": {}}]},
-        None,  # filled in below with the position hash the tools report
-        {"text": "Played d4."},
+        {"tool_calls": [{"tool": "notes_write", "args": dict(WRITE, version=v)}]},  # denied: notes_list not called
+        {"tool_calls": [{"tool": "notes_list", "args": {}}]},
+        {"tool_calls": [{"tool": "notes_read", "args": {"name": "shopping"}}]},
+        {"tool_calls": [{"tool": "notes_write", "args": dict(WRITE, version=v)}]},
+        {"tool_calls": [{"tool": "notes_write", "args": dict(WRITE, version=v)}]},  # denied: not read since the write
+        {"text": "Added eggs."},
     ])
-
-    def scripted(request):
-        reply = next(replies)
-        if reply is None:
-            h = chess_tools.position_hash(host.state["board"])
-            reply = {"tool_calls": [{"tool": "board_move", "args": {"move": "d2d4", "position_hash": h, "reason": "center"}}]}
-        return reply
-
-    host.transport = scripted
-    log = run(CHESS, host)
+    host.transport = lambda request: next(replies)
+    log = run(NOTES, host)
     assert log.entries[-1] == {"seq": len(log.entries), "type": "run_end", "reason": "stop"}
-    assert host.state["board"].peek().uci() == "d2d4"
+    denied = [e["hook"] for e in log.entries if e["type"] == "hook" and e["decision"] == "deny"]
+    assert denied == ["list-first", "read-before-write"]
+    assert host.state["notes"]["shopping"] == SHOPPING + "- eggs\n"
+
+
+def test_the_command_line_runs_the_example_against_a_local_endpoint(tmp_path, monkeypatch, capsys):
+    """`python -m fausth run examples/notes/harness.yaml --deployment ...` end to end, the model a local stand-in
+    for a Chat Completions endpoint."""
+    v = notes_tools.version(SHOPPING)
+    calls = [("notes_list", {}), ("notes_read", {"name": "shopping"}), ("notes_write", dict(WRITE, version=v))]
+    seen = []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            n = len(seen) - 1
+            if n < len(calls):
+                tool, args = calls[n]
+                message = {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": f"call_{n}", "type": "function", "function": {"name": tool, "arguments": json.dumps(args)}}]}
+                finish = "tool_calls"
+            else:
+                message, finish = {"role": "assistant", "content": "Added eggs."}, "stop"
+            body = json.dumps({"choices": [{"index": 0, "message": message, "finish_reason": finish}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Endpoint)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        shutil.copy(EXAMPLE / "notes_tools.py", tmp_path)
+        deployment = (EXAMPLE / "deployment.yaml").read_text("utf-8")
+        deployment = deployment.replace("https://openrouter.ai/api/v1", f"http://127.0.0.1:{server.server_port}/v1")
+        (tmp_path / "deployment.yaml").write_text(deployment.replace("OPENROUTER_API_KEY", "TEST_KEY"), "utf-8")
+        monkeypatch.setenv("TEST_KEY", "x")
+        from fausth.__main__ import main
+        code = main(["run", str(EXAMPLE / "harness.yaml"), "--deployment", str(tmp_path / "deployment.yaml"),
+                     "--user", "Add eggs to my shopping list.", "--log", str(tmp_path / "run.log.jsonl"), "--quiet"])
+    finally:
+        server.shutdown()
+    assert code == 0, capsys.readouterr().err
+    entries = [json.loads(line) for line in (tmp_path / "run.log.jsonl").read_text("utf-8").splitlines()]
+    assert entries[-1]["reason"] == "stop"
+    results = [e for e in entries if e["type"] == "tool_result"]
+    assert [r["ok"] for r in results] == [True, True, True]
+    assert [t["function"]["name"] for t in seen[0]["tools"]] == ["notes_list", "notes_read", "notes_write"]

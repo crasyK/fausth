@@ -5,6 +5,11 @@ repository produce byte-identical logs and requests for every fixture in `confor
 document is changed in place, and each release that changes it names its changes below and bumps the file version
 (`spec: harness/0.7.7`).
 
+**Unreleased** (the user's decision 44 of 2026-12-10; no normative change, files stay `harness/0.7.7`): §2's worked
+example is a notes harness (`notes_list`, `notes_read`, `notes_write`, two `core_called_since` hooks, a deployment's
+bindings) in place of the game harness the spec carried since v0.4, and the examples of §5.3, §6 and §8.1 use its
+tools; the game harness, its tools and the browser host left this repository for Mouseion (Appendix B).
+
 **Changes in 0.7.7** (the user's decision 41 of 2026-12-10, review 7, over Mouseion's specialized round 3: Skyvern,
 R&D-Agent, DeerFlow and DB-GPT, with the rows of the earlier rounds they share; it reverses decision 37's sentence
 that sessions of runs stay the host's):
@@ -240,39 +245,55 @@ Top-level fields (closed set; anything else is a validation error):
 | `start` | no | `user` (the default): the run's first request answers a user message; `request`: a top-level run makes its first request without one (§8). |
 | `session` | no | `{history: {each, last, strip}}`: a top-level run starts from its session's earlier runs (§13.3). |
 
-### Example: the chess harness from `cb-ability-v1` (arm S1G1p, with the stricter rule)
+### Example: a notes harness that reads before it writes
 
 ```yaml
 spec: harness/0.7.7
-name: chess-legal-first
+name: notes-read-first
 prompt: |
-  You are playing chess. Find the best move for the side to move and play it.
+  You keep the user's notes. Make the change the user asks for in the note it belongs to.
 tools:
-  board_observe:
-    description: "Read the current position: FEN, side to move, whether in check, position_hash."
+  notes_list:
+    description: "List the notes: each note's name, first line and version."
     input: { type: object, properties: {}, additionalProperties: false }
-  board_legal_moves:
-    description: List every legal move for the side to move, in UCI and SAN.
-    input: { type: object, properties: {}, additionalProperties: false }
-  board_move:
-    description: "Play one move in UCI notation (e.g. e2e4). Include reason: why this move."
+  notes_read:
+    description: Read one note's text and version. A note that doesn't exist yet reads as empty, version 0.
     input:
       type: object
-      required: [move, position_hash, reason]
+      required: [name]
       additionalProperties: false
-      properties: { move: { type: string }, position_hash: { type: string }, reason: { type: string } }
+      properties: { name: { type: string } }
+  notes_write:
+    description: "Replace a note's text. Include version: the version you read. Include reason: what changed."
+    input:
+      type: object
+      required: [name, text, version, reason]
+      additionalProperties: false
+      properties: { name: { type: string }, text: { type: string }, version: { type: string }, reason: { type: string } }
 hooks:
-  - id: observe-first
+  - id: list-first
     on: pre_tool
-    match: board_move
+    match: notes_write
     run: core_called_since
-    with: { tool: board_observe }
-  - id: legal-moves-first
+    with: { tool: notes_list }
+  - id: read-before-write
     on: pre_tool
-    match: board_move
+    match: notes_write
     run: core_called_since
-    with: { tool: board_legal_moves, since: board_move }
+    with: { tool: notes_read, since: notes_write }
 limits: { max_steps: 12, max_tool_calls: 12 }
+```
+
+Each write must come after a `notes_list` and after a `notes_read` made since the last write, results the model had
+seen (§6); the tools' own check of `version` catches a note that changed since it was read. What runs the tools is
+the deployment's (§13), not the file's: [`examples/notes/`](../examples/notes/) binds them to Python functions that
+keep the notes in the run's state, and names the model.
+
+```yaml
+bindings:
+  notes_list: { script: "notes_tools:notes_list" }
+  notes_read: { script: "notes_tools:notes_read" }
+  notes_write: { script: "notes_tools:notes_write" }
 ```
 
 ### 2.1 Host values
@@ -535,11 +556,11 @@ The handler receives one object:
 ```json
 {
   "event": "pre_tool",
-  "hook": "legal-moves-first",
-  "with": {"tool": "board_legal_moves", "since": "board_move"},
+  "hook": "read-before-write",
+  "with": {"tool": "notes_read", "since": "notes_write"},
   "step": 3,
   "turn": 0,
-  "call": {"tool": "board_move", "args": {"move": "e2e4", "position_hash": "...", "reason": "..."}},
+  "call": {"tool": "notes_write", "args": {"name": "shopping", "text": "...", "version": "...", "reason": "..."}},
   "result": {"ok": true, "result": {}},
   "message": "<text>",
   "reply": {"text": "<text>", "tool_calls": [ <calls> ], "finish": "tool_calls"},
@@ -1003,12 +1024,12 @@ checked before any of them runs).
 
 **Seen results only, for passing.** What makes a check pass must be a result the model had
 already seen when it made the call: a `view` entry with `step` < the current step. Example: a
-model that sends `board_legal_moves` and `board_move` in the same response fails
-`core_called_since` for the move, because it chose the move before seeing the legal moves.
+model that sends `notes_read` and `notes_write` in the same response fails
+`core_called_since` for the write, because it wrote the note before seeing what it held.
 Parallel calls stay allowed; they just don't count as proof of use. What counts against a call
 counts as soon as it has finished, same response included: the `since` call that resets
-`core_called_since`, and the calls `core_count` counts. So `[board_move, board_move]` in one
-response fails the second move, and two calls in one response can't get past `max: 1`.
+`core_called_since`, and the calls `core_count` counts. So `[notes_write, notes_write]` in one
+response fails the second write, and two calls in one response can't get past `max: 1`.
 
 | Built-in | `with` | Check passes iff | Failure text |
 |---|---|---|---|
@@ -1028,7 +1049,7 @@ condition to compare (§5.5). A `session_start` hook that runs `core_context` wi
 request` (§2.1). The strings of `with` are filled with the host's values
 when the hook fires (§2.1), so `core_context` adds a reminder with the date without a handler. `core_called_since` also takes a non-empty list of distinct tool ids as `tool`: the check
 passes if any of them qualifies, and `{tool}` renders as the ids joined by
-` or ` in the listed order (`board_check or board_piece not called yet`); a one-id list behaves as
+` or ` in the listed order (`notes_list or notes_read not called yet`); a one-id list behaves as
 the id. `since` may also be the reserved value `"@turn"` (an `@` can't occur in a tool id, §3.1):
 then only calls made in the current turn count, those with `step` > `turn` (§5.3). A run that
 spans several user messages asks "this turn" that way, which no tool id can express.
@@ -1251,9 +1272,9 @@ Let `S` be the input schema and `A` the arguments.
 
 Numbers are written in canonical form (§1). Every reason names a real violation, so it can be
 incomplete (a nested schema, `allOf`, a `$ref`) but never wrong. For example, with
-`required: [move, reason]`, `additionalProperties: false` and `reason: {type: string, minLength: 20}`,
-the arguments `{"move": "e2e4", "value": 3}` get `invalid arguments: missing required member
-reason; unknown member value (members: move, reason)`, and `{"move": "e2e4", "reason": "aaaa"}`
+`required: [name, reason]`, `additionalProperties: false` and `reason: {type: string, minLength: 20}`,
+the arguments `{"name": "shopping", "value": 3}` get `invalid arguments: missing required member
+reason; unknown member value (members: name, reason)`, and `{"name": "shopping", "reason": "aaaa"}`
 get `invalid arguments: reason: at least 20 characters (it has 4)`.
 
 A host MAY supply the reasons instead, as one text: its own validator's messages, as a rebuild of
@@ -2179,11 +2200,12 @@ at once (§8, §12.3); the host ends a run with `host_end`, which a recording ca
 `timeout_ms` is enforced that way (§8, §12, §14); a child's `host_end` ends the whole run (§10);
 malformed user messages and `reasoning_opaque` are infrastructure failures (§7, §8).
 
-**The first hosts (release 0.5.0):** a Python command line running the chess harness with
-`python-chess`, and a single HTML page running the TS engine with `chess.js`, the key pasted in,
-the fixtures replayable in the page. Both give the model the same tokens for the same game. The
-KIT gateway's CORS policy admits only its own origin, so the page talks to endpoints such as
-OpenRouter that allow browser calls.
+**The first hosts (release 0.5.0):** a Python command line and a single HTML page running the TS
+engine, the key pasted in, the fixtures replayable in the page, both running the §2 example of that
+release with tools of their own that gave the model the same tokens. The KIT gateway's CORS policy
+admits only its own origin, so the page talks to endpoints such as OpenRouter that allow browser
+calls. Since the user's decision 44 (2026-12-10) the page, that example and its tools are a Mouseion
+entry; this repository keeps the spec, the three engines, the command line and conformance.
 
 **Resolved 2026-10-26 (the user, after harness-lab's reasoning-replay-v1):** the adapters' default
 `reasoning_replay` is `turn` (§9). Sending all earlier reasoning back restored much of GLM's reasoning
