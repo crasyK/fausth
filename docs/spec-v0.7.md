@@ -1,11 +1,29 @@
-# Harness Spec v0.7 (0.7.6)
+# Harness Spec v0.7 (0.7.7)
 
-**Status:** Normative, 2026-12-10. Release 0.7.6 implements it: the TypeScript, Python and Rust engines in this
+**Status:** Normative, 2026-12-10. Release 0.7.7 implements it: the TypeScript, Python and Rust engines in this
 repository produce byte-identical logs and requests for every fixture in `conformance/`. 0.7.x is one spec line: this
 document is changed in place, and each release that changes it names its changes below and bumps the file version
-(`spec: harness/0.7.6`).
+(`spec: harness/0.7.7`).
 
-**Changes in 0.7.6** (the user's decision 37 of 2026-12-10, review 6, over Mouseion's specialized pilot and round 2:
+**Changes in 0.7.7** (the user's decision 41 of 2026-12-10, review 7, over Mouseion's specialized round 3: Skyvern,
+R&D-Agent, DeerFlow and DB-GPT, with the rows of the earlier rounds they share; it reverses decision 37's sentence
+that sessions of runs stay the host's):
+- **sessions of runs** (§13.3), in three layers: the host may hand a top-level run its session, `{id, position}`,
+  which `run_start` logs (Vanna answers each question in a fresh conversation of one session); a file may take the
+  session's earlier runs as the run's first messages, `session: {history: {each, last, strip}}` (§2, §9.3), logged as
+  its `history` entry (DB-GPT's earlier question and answer pairs); and a `stop` decision may hand the next run a
+  text, `carry`, which that run reads as the standard host value `${CARRY}` (§2.1, §5.4, §7);
+- **calls the host runs from a reply:** a `post_response` decision (`allow`, `retry` or `end`) may name `call: {tool,
+  input}` or a list of them; the engine logs them in the hook entry with ids it makes, the tools' bindings run them
+  without hooks, their results are logged as `tool_result`s and count as calls, and they are not rendered unless the
+  decision says `render: true` (§5.4, §7, §8, §9.3); AgentLab's action from the reply's text, Skyvern's actions,
+  DB-GPT's ReAct calls and GPT-Researcher's searches;
+- **a lenient reply check:** a request parameter `reply_check: {schema, lenient}`, not sent, under which the engine
+  reads the reply's text with named repairs (`fence`, `prose`, `literals`, `quotes`, `commas`, or `true` for all) and
+  gives the hooks `reply.output` and `reply.output_text`, the value written back in Python's `json.dumps` form (§5.3,
+  §9.5, §14); R&D-Agent's JSON parser and Skyvern's repair of an action list.
+
+**0.7.6** (2026-12-10) (the user's decision 37 of 2026-12-10, review 6, over Mouseion's specialized pilot and round 2:
 AIDE ML, browser-use, pine, Open Deep Research, Nod, little-coder, Vanna, AgentLab, PR-Agent, Stagehand, STORM,
 GPT-Researcher, DR Tulu 2, ChatDev, Prospero; the needs two harnesses share, and the small ones):
 - **sampling parameters:** `temperature`, `top_p` and `n` in a `request` object, for the file and on a `retry` or a
@@ -114,16 +132,16 @@ recordings of the originals token for token and had to stand in for these four o
   placeholders in the prompt and the tool descriptions are filled when the file is loaded, from a fixed set of
   standard names and the names the file declares (§2.1).
 
-The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7, 0.7.2, 0.7.3, 0.7.4 and
-0.7.5 and 0.7.6 in Appendix B.
+The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7, 0.7.2, 0.7.3, 0.7.4,
+0.7.5, 0.7.6 and 0.7.7 in Appendix B.
 **Versions:** until the user declares the spec stable, each version may break files of the previous one, and
-an engine runs only files of its own version: a 0.7.6 engine rejects a `harness/0.7.5` file, a `harness/0.7.4` one, a
+an engine runs only files of its own version: a 0.7.7 engine rejects a `harness/0.7.6` file, a `harness/0.7.5` one, a `harness/0.7.4` one, a
 `harness/0.7.3` one, a `harness/0.7.2` one, a `harness/0.7` one and a `harness/0.6` one (§2).
 Backwards compatibility starts once the spec is declared stable. (The user's decision, 2026-11-25.) How to move a
 file from one version to the next, and what then changes in the model's tokens, is in the CHANGELOG (0.7.0, 0.7.2,
-0.7.3, 0.7.4, 0.7.5, 0.7.6).
+0.7.3, 0.7.4, 0.7.5, 0.7.6, 0.7.7).
 **Project name:** undecided. Built-ins use the neutral `core_` prefix; harness files declare
-`spec: harness/0.7.6`.
+`spec: harness/0.7.7`.
 **Design target:** someone can write a conforming engine in a weekend. If a section makes that
 impossible, the section is wrong.
 
@@ -204,7 +222,7 @@ Top-level fields (closed set; anything else is a validation error):
 
 | Field | Required | Meaning |
 |---|---|---|
-| `spec` | yes | `harness/0.7.6`. A 0.7.6 engine runs no other value (see Versions, above). |
+| `spec` | yes | `harness/0.7.7`. A 0.7.7 engine runs no other value (see Versions, above). |
 | `name` | yes | Non-empty string. Not shown to the model. |
 | `prompt` | yes | The system prompt text (§9.1). |
 | `tools` | no | Model-facing tools (§3). The model is offered exactly these, in this order (§9). |
@@ -220,11 +238,12 @@ Top-level fields (closed set; anything else is a validation error):
 | `tool_concurrency` | no | `sequential` (the default) or `parallel`: a reply's calls run together, their results logged as they finish (§8). |
 | `request` | no | Request parameters for every request of the run (§9.5). |
 | `start` | no | `user` (the default): the run's first request answers a user message; `request`: a top-level run makes its first request without one (§8). |
+| `session` | no | `{history: {each, last, strip}}`: a top-level run starts from its session's earlier runs (§13.3). |
 
 ### Example: the chess harness from `cb-ability-v1` (arm S1G1p, with the stricter rule)
 
 ```yaml
-spec: harness/0.7.6
+spec: harness/0.7.7
 name: chess-legal-first
 prompt: |
   You are playing chess. Find the best move for the side to move and play it.
@@ -284,6 +303,7 @@ of its own.
 | `OS` | the operating system as `uname -s` names it (`Linux`, `Darwin`); `Windows_NT` on Windows |
 | `MODEL` | the model's id as the run's requests name it (Chat Completions: the request's `model`) |
 | `PROVIDER` | the host's id for the provider that serves the model, as its configuration names it |
+| `CARRY` | what the session's previous run handed on, its `stop` decision's `carry` (§13.3); `""` in a session's first run and outside a session. In a hook's `with` the engine fills it from the session, whatever the host's map says (since 0.7.7) |
 
 **Filling.** At load, the host gives a map from names to strings, with a value for every name the file uses, its
 hooks' `with` included (more are allowed). Each text is filled in four steps:
@@ -555,7 +575,11 @@ of its text (since 0.7.6): `output`, the text read as JSON (§1), when it reads 
 `schema` (JSON Schema, as a tool's input is checked, §3.2); else `invalid_output: true`. Neither is logged: the
 `assistant` entry keeps the response, and a replay reads the text again. The hook decides what a failed reading means
 (Open Deep Research asks again up to three times, Stagehand ends the primitive); member order and number forms in
-`output` are the canonical form's (§1), not the harness's reader's. `context` is the `messages`
+`output` are the canonical form's (§1), not the harness's reader's. A request whose parameters carry a `reply_check`
+(§9.5, since 0.7.7) reads the reply so instead, against the check's `schema` (or the `response_format`'s, or none),
+after the check's repairs when it is `lenient` (§14); a lenient reading also gives `output_text`, the value read
+written back as Python's `json.dumps` writes it (§9.4's `python_dumps` form: member order as read), the text a
+harness that repairs a reply hands on. Neither is logged either. `context` is the `messages`
 of the request as it would be rendered at that point, logged reasoning included (§9), so it includes
 the chain's earlier `add_context`; on `post_response` it is the `messages` of the request this response
 answers (the response itself is `reply`);
@@ -610,15 +634,15 @@ The handler's `result` is this object. It holds exactly the members its decision
 
 | `decision` | Members | Effect |
 |---|---|---|
-| `allow` | — | none |
-| `add_context` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient` and on `user_prompt` `before`; on `session_start` optional `message` | text is rendered for the model (§9.3) |
+| `allow` | —; on `post_response` optional `call`, `render`; on `stop` optional `carry` | none (a `post_response` decision's `call`s run, below) |
+| `add_context` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient` and on `user_prompt` `before`; on `session_start` optional `message`; on `stop` optional `carry` | text is rendered for the model (§9.3) |
 | `deny` | `text`; on `pre_tool` optional `wrap` | `pre_tool`: the call does not execute. `user_prompt`: the message is not admitted (the host shows `text` to the user). `interrupt`: the interrupt is dropped. |
 | `modify` | `pre_tool`: `args`, optional `text`; `pre_check`: `args`, `shown`, optional `args_text`; `post_response`: `calls` | `pre_tool`: the call executes with `args` (validated against the tool's input schema again). `pre_check`: the call is checked with `args` instead of the model's arguments. `post_response`: only the listed calls run (below). |
 | `replace` | `text`; on `post_tool` optional `wrap` | `post_tool`: the model sees `text` instead of the result. `user_prompt`: `text` is the user's message (below). |
-| `continue` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient`; optional `request`, `sticky` | the model is asked to keep going |
+| `continue` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient`; optional `request`, `sticky`, `carry` | the model is asked to keep going |
 | `replace_context` | `text`, optional `keep`, `wrap`; or `messages`; either with optional `system` | the conversation after the system prompt and the context messages is replaced by `text`, except its newest `keep` messages, or by `messages` (below, §9.3) |
-| `retry` | optional `text`, `wrap`, `keep_reply`, `replace_context`, `role`, `join`, `lead`, `transient`, `request`, `sticky` | none of the reply's calls runs, and the model is asked again (below) |
-| `end` | optional `text` | the run ends with `harness_end` (§12.2) |
+| `retry` | optional `text`, `wrap`, `keep_reply`, `replace_context`, `role`, `join`, `lead`, `transient`, `request`, `sticky`; on `post_response` optional `call`, `render` | none of the reply's calls runs, and the model is asked again (below) |
+| `end` | optional `text`; on `post_response` optional `call`, `render` | the run ends with `harness_end` (§12.2) |
 | `reject` | `text` | `pre_check`: the call doesn't run; `text` is its result, `ok: false` (below) |
 | `rewrite` | `results`, optional `transient` | `pre_request`: earlier tool messages show the given texts (below) |
 
@@ -764,6 +788,25 @@ message in the hook input's `context`, none twice: from this request on, each of
 instead of what its log entries make (§9.3), as Grok Build, Gemini CLI, Cline, Kilo and omp prune or mask earlier
 results. With `transient: true` the texts hold for the next request only. A later `rewrite` of the same call wins.
 
+**Calls the host runs: `call` on `post_response`** (since 0.7.7). An `allow`, a `retry` or an `end` may name `call`,
+one object `{tool, input}` or a non-empty list of them: `tool` a declared tool (an `offered: false` one too, not
+`core_spawn`), `input` arguments that pass the tool's check (§8, its `check_arguments`). Right after the hook's entry
+the engine runs each in order, as the reply's calls run (§8 step 5) but without hooks: it counts toward
+`max_tool_calls` (over it, the run ends with `limit`), the tool's binding answers, and the answer is logged as the
+call's `tool_result`. The hook entry logs the calls as `call: [{call_id, tool, args, args_text?}]`, each id of the
+engine's form `c<seq of the hook entry>-<index>` and `args_text` as §7 says. They are calls of the reply's step: the
+view, counts and streaks see them (§5.3, §5.5), and later hooks read their results. The model doesn't see them
+(`render`, a boolean, default `false`): a harness that acts on a reply's text and shows the outcome in its own words
+(AgentLab's action, written in the reply as `<action>`, is shown as the next request's page; DB-GPT shows its ReAct
+calls' results as memory text) writes those words with a later hook. With `render: true` they are calls of the reply:
+its assistant message carries them after its own, their tool messages follow its own (§9.3), as long as the reply
+stays rendered (not after a `retry` without `keep_reply`). Then the decision goes on: an `allow`, the reply's own
+calls; a `retry`, the next request; an `end`, the run's end. A `post_response` `modify` takes no `call`.
+
+**`carry` on `stop`** (since 0.7.7). A `stop` decision may name `carry`, a string: the text the session's next run
+reads as `${CARRY}` (§13.3). The hook entry logs it, and the run's `run_end` logs the last one given (`carry`, §7);
+the host hands it to the next run. A run outside a session may give one too; it is logged and goes nowhere.
+
 A decision not allowed for the event, missing members, a member of the wrong type, a `keep` above the
 conversation's length, a `wrap` on an event or decision that doesn't take it, a `message` outside `session_start` or with
 another `role` (or an `assistant` one with `group` or `lead`), `before` outside an unwrapped `user_prompt`
@@ -771,7 +814,9 @@ another `role` (or an `assistant` one with `group` or `lead`), `before` outside 
 one already kept, a `{context}` item naming no group in front or one twice, placement members on a wrapped text,
 `transient` with `join` or `lead`, `request` parameters that §9.5 doesn't allow, a `rewrite` naming no tool message of
 the context or one twice, `text` together with `messages`, an invalid `pre_tool` `modify`, a `post_response` `modify` that names a call the reply doesn't
-have or one twice, an `args_text` with `shown: model` or one that doesn't read as `args` → the hook **failed**. The same holds when the handler is
+have or one twice, an `args_text` with `shown: model` or one that doesn't read as `args`, a `call` on another event
+or decision, naming no declared tool, `core_spawn`, or input that fails the tool's check, `render` without `call`, a
+`carry` that isn't a string or outside `stop` → the hook **failed**. The same holds when the handler is
 unreachable, returns `ok: false`, answers in neither form of §3.3, or its hook input fails its `input`
 schema (§5.3). (Retrying is the host's job inside the binding, before it reports a failure.) A failed
 hook writes a `hook` entry with `decision: "failed"` and no `text`; then:
@@ -1027,11 +1072,11 @@ JSON Lines, one canonical object per line, `seq` from 1. Entry types:
 
 | `type` | Members |
 |---|---|
-| `run_start` | `harness_hash`, `depth` |
+| `run_start` | `harness_hash`, `depth`, `session?: {id, position, carry?}` (§13.3) |
 | `system` | `text` (the assembled system prompt, §9.1) |
 | `user` | `text`, `detached?` |
 | `assistant` | `step`, `text`, `tool_calls: [{call_id, tool, args, args_text?, malformed?}]`, `reasoning?`, `reasoning_opaque?`, `usage?`, `finish?`, `failure?`, `cached?` |
-| `hook` | `hook`, `event`, `decision`, `text?`, `args?`, `shown?`, `args_text?`, `calls?`, `keep?`, `wrap?`, `message?`, `messages?`, `system?`, `keep_reply?`, `replace_context?`, `role?`, `join?`, `lead?`, `before?`, `transient?`, `request?`, `sticky?`, `results?`, `call_id?` |
+| `hook` | `hook`, `event`, `decision`, `text?`, `args?`, `shown?`, `args_text?`, `calls?`, `keep?`, `wrap?`, `message?`, `messages?`, `system?`, `keep_reply?`, `replace_context?`, `role?`, `join?`, `lead?`, `before?`, `transient?`, `request?`, `sticky?`, `results?`, `call?`, `render?`, `carry?`, `call_id?` |
 | `tool_result` | `call_id`, `tool`, `ok`, `result` or `error` |
 | `interrupt` | `source`, `text`, `step` |
 | `detached` | `id`, `text`, `step` (§13.2) |
@@ -1039,7 +1084,7 @@ JSON Lines, one canonical object per line, `seq` from 1. Entry types:
 | `attempt` | `step`, `text` |
 | `history` | `messages` (§13.1) |
 | `harness_changed` | `harness_hash` (§12.3) |
-| `run_end` | `reason`: `stop` \| `limit` \| `infra_failure` \| `host_end` \| `harness_end` |
+| `run_end` | `reason`: `stop` \| `limit` \| `infra_failure` \| `host_end` \| `harness_end`; `carry?` (§13.3) |
 
 **Reasoning** (the model's thinking tokens) is always logged when the provider returns it:
 plain text as `reasoning`, an encrypted or signed blob as `reasoning_opaque: {provider, data}`
@@ -1062,7 +1107,7 @@ the host abandoned or sent again before the response it hands over (the response
 host's words for it (`HTTP 429`, `empty reply`, `stream broke after output`), `step` the step of that response. The
 policy (how often, after what, how long to wait) is the host's; the log keeps that it happened, which 18 of the 34
 rebuilt harnesses do. A `history` entry holds the messages of the caller's conversation a launched run starts from
-(§13.1), in the neutral request's form (§9), written once, after the `system` entry, when there are any: they are rendered, but they are
+(§13.1), after the messages its session's earlier runs give (§13.3), in the neutral request's form (§9), written once, after the `system` entry, when there are any: they are rendered, but they are
 no calls of this run, so they are in no view and no count (§5.5). `values`, `attempt` and `detached` entries are not rendered, and only `detached` ones are in the
 view (§5.3).
 
@@ -1083,8 +1128,8 @@ included, in chain order (§5.2); it carries `call_id` on tool events (`pre_chec
 `text` when its decision has one, `args` for a `modify` on `pre_check` or `pre_tool`, `shown` for one on
 `pre_check` and `args_text` with `shown: modified` when the argument text differs from the canonical form of
 `args` (§5.4), `calls` for a `modify` on `post_response`, and `keep`, `wrap`, `message`, `messages`, `system`,
-`keep_reply`, `replace_context`, `role`, `join`, `lead`, `before`, `transient`, `request`, `sticky` and `results` when the
-decision has them (`replace_context` as given, its `text` excerpted unless
+`keep_reply`, `replace_context`, `role`, `join`, `lead`, `before`, `transient`, `request`, `sticky`, `results`, `call`
+(the host-run calls with their ids, §5.4), `render` and `carry` when the decision has them (`replace_context` as given, its `text` excerpted unless
 its `wrap` is `false`). A
 `tool_result` carries `result` iff `ok`, else `error`. An optional member is left out, never `null`.
 Every line ends with `\n`.
@@ -1093,8 +1138,10 @@ Every line ends with `\n`.
 
 ## 8. The run loop
 
-1. Log `run_start`. Top-level run with live texts: log `values` (§2.1). Run `session_start` hooks. Assemble and log
-   `system` (§9.1). A launched run that starts from its caller's history logs `history` (§13.1).
+1. Top-level run: ask the host for its session (§13.3). Log `run_start` (a malformed session then ends the run with
+   `infra_failure`). Top-level run with live texts: log `values` (§2.1). Run `session_start` hooks. Assemble and log
+   `system` (§9.1). A run that starts from its session's earlier runs or its caller's history logs `history` (§13.1,
+   §13.3).
 2. Top-level run: take the results of detached runs the host hands over (§13.2); a `next_turn` one waiting from
    earlier, or now, is the next user message (the first of them). Else ask the host for the next user message; if
    the conversation has none left, ask the host for the results of `next_turn` runs still running (it waits for
@@ -1112,7 +1159,8 @@ Every line ends with `\n`.
    2. Run `pre_request` hooks. `end` → end with `harness_end`.
    3. Render the request (§9) and call the model. `steps_used += 1`. Log an `attempt` for each of the response's
       `attempts` (§7), then `assistant`.
-   4. Run `post_response` hooks. `end` → end with `harness_end`. `retry` → next step, none of the
+   4. Run `post_response` hooks; a decision's `call`s run right after its hook entry (§5.4). `end` → end with
+      `harness_end`. `retry` → next step, none of the
       reply's calls run. A response that failed (`failure`, §14) and that no hook retried or ended →
       end with `infra_failure`. Otherwise the reply's calls are those of the chain's last `modify`, or
       all of them.
@@ -1375,6 +1423,8 @@ same escape for `</interrupt>`.
 | `replace_context` with `system` | the system prompt of this and later requests is `system` |
 | `user_prompt` `replace` | the user's message is its text (the `user` entry), without the wrapper |
 | `history` (a launched run, §13.1) | its messages, as they are, first in the conversation, after the context messages; each a message of its own |
+| `post_response` `call` | nothing; with `render: true`, the reply's assistant message carries the calls after its own, and their tool messages follow its own, in log order |
+| `history` (a session's earlier runs, §13.3) | each earlier run's task as a user message and its answer as an assistant message without calls, first in the conversation (before a launched run's history); each a message of its own |
 | `post_response` `modify` | the assistant message carries the listed calls, in that order, under their names; their tool messages follow in that order; a call left out has none |
 | `post_response` `retry` | without `keep_reply` the reply's assistant message is gone; a `replace_context` in it replaces the messages before the reply (after the context messages) as that decision does, its wrapper with `decision="replace_context"`; its `text` is a user-role message after them: the wrapper, or with `wrap: false` the text itself, alone or placed as §5.4 says |
 | `pre_check` `modify` | with `shown: modified`, the call carries the modified arguments and their text; with `shown: model`, nothing changes |
@@ -1528,7 +1578,7 @@ rebuild's replay differs from the recording there:
 A request may carry parameters beside its messages, `params` in the neutral request: `max_tokens` (a non-negative
 integer, the output limit), `reasoning_effort` (a string, as the provider names efforts), `tool_choice` (`auto`,
 `none` or `required`), and since 0.7.6 `temperature` and `top_p` (non-negative numbers), `n` (a positive integer) and
-`response_format` (below). A `request` object (the file's, §2; a `continue`'s or a `retry`'s, §5.4) may also hold `tools`,
+`response_format` (below). A `request` may also hold `reply_check` (below, since 0.7.7), which `params` doesn't carry. A `request` object (the file's, §2; a `continue`'s or a `retry`'s, §5.4) may also hold `tools`,
 a list of distinct declared tool ids: the request offers only those (in member order), and `params` doesn't carry
 it. Anything else in a `request` makes the file invalid, or the hook fail.
 
@@ -1551,6 +1601,14 @@ adapter as `text.format` (`{"type": "json_schema", "name", "schema", "strict"}`)
 such form fails the request (an infrastructure failure) rather than send it without. Open Deep Research asks for its
 research brief so (`ResearchQuestion`, strict), Stagehand for every one of its calls. The engine reads the reply
 against it (§5.3).
+
+**`reply_check`** (since 0.7.7) is the engine's reading of the reply without asking the provider for anything: `{schema,
+lenient}`, both optional, `schema` a JSON Schema object (compiled as `response_format`'s), `lenient` `true` or a
+non-empty list of distinct repairs (`fence`, `prose`, `literals`, `quotes`, `commas`; §14), `true` naming all five.
+`params` doesn't carry it and no adapter sends it. A request whose parameters have one gives its reply `output` or
+`invalid_output` (§5.3), read against its `schema`, else the `response_format`'s, else none (any JSON); with
+`lenient` after the repairs, and with `output_text`. R&D-Agent's JSON parser takes a fenced block and Python literals
+and hands on the value written back; Skyvern repairs the action list its replies write.
 
 ---
 
@@ -1691,11 +1749,11 @@ holds:
 
 A deployment that leaves a declared id unbound is rejected before the run starts.
 
-**One file is one loop.** What runs harness files is the host's: a session of runs that share tool state (Vanna answers
-each question in a fresh conversation), a graph of agents whose outputs feed each other (ChatDev's workflow, Open Deep
-Research's stages), a fixed pipeline of model calls (STORM, GPT-Researcher), the events that wake an agent (pine). A
-harness file describes one agent's loop; a binding may launch another (§13.1), and the host decides which runs exist
-and what they are handed. (The user's decision 37, 2026-12-10.)
+**One file is one loop.** What runs harness files is the host's: a graph of agents whose outputs feed each other
+(ChatDev's workflow, Open Deep Research's stages), a fixed pipeline of model calls (STORM, GPT-Researcher), the events
+that wake an agent (pine). A harness file describes one agent's loop; a binding may launch another (§13.1), and the
+host decides which runs exist and what they are handed (the user's decision 37, 2026-12-10). A session of runs, one
+after another, is named since 0.7.7 (§13.3; the user's decision 41, 2026-12-10).
 
 ### 13.1 A binding that launches another run
 
@@ -1815,6 +1873,50 @@ A handed-over result whose `id` isn't a detached tool or handler of the run's ha
 with a string `text`, is an infrastructure failure. The engine itself starts nothing: detaching is the host's, like
 any binding (§13.1); the file says which bindings detach and the log keeps what they delivered.
 
+### 13.3 Sessions
+
+A **session** is a sequence of top-level runs of one harness, one after another, that the host chains (since 0.7.7).
+Each run is a fresh conversation and nothing is shared in the engine: what a run got from its session is in its own
+log, so **every run's log still replays alone**. Tool state stays the deployment's: bindings may keep state across a
+session's runs (Vanna's memory store and files), and the world's log is its record.
+
+The engine asks the host for the session once, before `run_start` (§8 step 1): none, or `{id, position, runs?,
+carry?}`, `id` a non-empty string, `position` the run's place in it (1 for the first), `runs` the session's earlier
+runs, each `{task, answer}` (its first user message and its last assistant text, strings), `carry` the text the
+previous run handed on. Anything else is an infrastructure failure. A child run (§10) and a launched run (§13.1)
+belong to no session of their own; a child reads its parent's `${CARRY}`.
+
+**Layer 1, linked logs.** `run_start` logs `session: {id, position}` (and `carry` when it isn't `""`). Nothing else
+changes: the runs' logs are linked by `id` and ordered by `position`. Vanna answers each question of a session in a
+fresh conversation.
+
+**Layer 2, earlier runs as a history source.** A file's `session: {history: {each, last, strip}}` makes a top-level run
+start from the session's earlier runs: `last` (a positive integer; default all) the newest that many runs; `each` (a
+non-empty list of distinct `task` and `answer`; default both) which of each run's two texts become messages, its task
+as a user message and its answer as an assistant message without calls, in run order; `strip` (ECMA-262, §3.2) as
+§13.1's step 3, each match removed and the text trimmed, but no message is dropped (an earlier run's empty answer is
+a message too). §13.1's `reasoning`, `open_result` and `ack` don't apply: an earlier run hands on texts, not a
+conversation with reasoning or open calls. The messages are logged as the run's `history` entry, before a launched
+run's caller's history when there is both (one entry), and placed as a launched run's (§9.3): first in the
+conversation, each a message of its own, in no view and no count. A file without `session` logs no history from its
+session. DB-GPT's chat shows a session's earlier question and answer pairs before its fresh memory text.
+
+**Layer 3, a text a run hands forward.** A `stop` decision's `carry` (§5.4) is logged in the hook entry and in the
+run's `run_end`; the host hands the last one to the session's next run as `carry`, which that run logs in its
+`run_start` and reads as `${CARRY}` (§2.1), `""` in a session's first run. A Markov agent that takes one step per run
+and keeps its notes so:
+
+```yaml
+spec: harness/0.7.7
+name: markov
+prompt: You take one step of a long task. Your notes from the last step come with the task.
+handlers:
+  notes: { description: "Keep the reply's last paragraph as the next step's notes." }
+hooks:
+  - { id: notes-in, on: user_prompt, run: core_context, with: { text: "Notes so far:\n${CARRY}" } }
+  - { id: notes-out, on: stop, run: notes }       # answers {decision: allow, carry: <the notes>}
+```
+
 ---
 
 ## 14. Conformance
@@ -1831,7 +1933,8 @@ A fixture directory contains:
   current step has reached `step`, all those left when the run waits for them, §13.2) and `host_text.jsonl`
   (`{text}`: the host's part of the next engine text that asks for one, §8.2; none left gives `""`)
 - optional `tokens.jsonl` (`{tokens, messages?, window?}`: the host's next token count, §5.5; a count asked for with none left
-  is an infrastructure failure) and `history.json` (the messages a launched run starts from, §13.1)
+  is an infrastructure failure), `history.json` (the messages a launched run starts from, §13.1) and `session.json`
+  (the session the run belongs to, §13.3)
 - `expected.log.jsonl`: the log
 - `expected.requests.jsonl`: every rendered model request (§9)
 
@@ -1876,6 +1979,27 @@ tools line whose `id` isn't the id being called, and a missing line in `model.js
 is over (§8 step 2). Calls that run together (`tool_concurrency: parallel`, §8) finish in the order of their lines in
 `tools.jsonl`: each line answers the first such call of its `id` not yet answered. `expected.requests.jsonl` holds one
 canonical line per model request, in order, child runs included.
+
+**The lenient reading** (since 0.7.7, `reply_check`'s `lenient`, §9.5). A reply's text is read with the named repairs,
+in these steps; the first text that reads as JSON (§1) is the reading, and none gives `invalid_output`:
+1. **Candidates.** The text; with `fence`, also the text of its first fenced block: after the first ```` ```json ````,
+   else after the first ```` ``` ```` that ends its line (followed by `\n` or `\r\n`), up to the next ```` ``` ````,
+   trimmed of JSON white space (space, tab, `\n`, `\r`). A block without its closing fence is none.
+2. **Reading.** Each candidate in turn is read as JSON; with `prose`, also as the value it begins with, after JSON
+   white space: an object or array to its matching bracket, a string to its closing quote (counting brackets outside
+   strings, a backslash skipping the code point after it), else the longest number (JSON's grammar) or `true`,
+   `false`, `null` at its start. Trailing text is so dropped.
+3. **Repairs.** If no candidate reads and `literals`, `quotes` or `commas` is named, each candidate is repaired in one
+   pass from left to right and read as in step 2: a double-quoted string is copied as it is (a backslash skipping the
+   code point after it); with `quotes`, a string in single quotes becomes one in double quotes (`\'` becomes `'`, a
+   `"` inside becomes `\"`, other escapes stay; one without its closing quote leaves the rest of the text as it is);
+   with `commas`, a comma that only JSON white space separates from a `}` or `]` is dropped; a word (an ASCII letter or
+   `_`, then ASCII letters, digits and `_`) is copied whole, with `literals` `True`, `False` and `None` written as
+   `true`, `false` and `null`.
+
+`output` is the value read; `output_text` the text read written as §9.4's `python_dumps` (compact, `", "` and `": "`,
+member order as read, `ensure_ascii`). `conformance/lenient.json` holds the reading's vectors and
+`conformance/session.json` those of §13.3's selection.
 
 ---
 
@@ -1928,7 +2052,7 @@ agent:
 
 ```yaml
 # title.yaml: the title agent
-spec: harness/0.7.6
+spec: harness/0.7.7
 name: session-title
 prompt: |
   You name chat sessions. Given the user's opening message, write a title of 3 to 7 words.
@@ -1984,7 +2108,7 @@ Hermes's title never enters the conversation.
 inside a template, and ends the run when a command prints its submit line:
 
 ```yaml
-spec: harness/0.7.6
+spec: harness/0.7.7
 name: mini-swe-agent
 prompt: You are a helpful assistant that can interact with a computer.
 argument_text: as_sent                 # LiteLLM sends the model's own text back
@@ -2195,6 +2319,18 @@ list and `call_id` in tool hooks' input (Prospero), `${each}` list blocks (Agent
 true` results (browser-use), tool-call budgets and usage thresholds (DR Tulu 2), unknown tools through the checks,
 `${NAME:json_ascii}`, `tool_order: activation` (Nod) and every other row one harness raised. Sessions of runs,
 workflow graphs and call pipelines are the host's (§13).
+
+**Resolved 2026-12-10, release 0.7.7 (the user's decision 41, after Mouseion's specialized round 3):** review 7 takes
+three forms: sessions of runs in three layers (§13.3), reversing decision 37's sentence that they stay the host's;
+calls the host runs from a reply, `post_response`'s `call` (§5.4); and a lenient reply check (§9.5, §14). Choices
+made while building: a session's earlier runs are texts (`each` takes `task` and `answer`, not whole conversations,
+which no entry needed); `carry` is a member of any `stop` decision, with no built-in; host-run calls are not rendered
+unless `render: true`; the lenient check is a request parameter of its own, not sent, so a harness that asks the
+provider for nothing reads its replies so; its reading becomes `output` and `output_text`, not the conversation's
+reply text (no entry needed that). Out: a YAML reading (PR-Agent), `not` on `changed` (pine), request parameters
+from `pre_request` (Stagehand), two requests of one run in flight (Skyvern), the retry count in `post_response`'s
+input (R&D-Agent), program-chosen templates (Skyvern, R&D-Agent), embeddings (R&D-Agent, DB-GPT) and every other
+single-harness row.
 
 **Still open:**
 1. **Images and other non-text results:** planned for a later version, after more host runs.
