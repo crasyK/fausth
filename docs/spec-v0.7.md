@@ -1,16 +1,40 @@
-# Harness Spec v0.7 (0.7.7)
+# Harness Spec v0.7 (0.7.8)
 
-**Status:** Normative, 2026-12-10. Release 0.7.7 implements it: the TypeScript, Python and Rust engines in this
+**Status:** Normative, 2026-12-11. Release 0.7.8 implements it: the TypeScript, Python and Rust engines in this
 repository produce byte-identical logs and requests for every fixture in `conformance/`. 0.7.x is one spec line: this
 document is changed in place, and each release that changes it names its changes below and bumps the file version
-(`spec: harness/0.7.7`).
+(`spec: harness/0.7.8`).
 
-**Unreleased** (the user's decision 44 of 2026-12-10; no normative change, files stay `harness/0.7.7`): §2's worked
-example is a notes harness (`notes_list`, `notes_read`, `notes_write`, two `core_called_since` hooks, a deployment's
-bindings) in place of the game harness the spec carried since v0.4, and the examples of §5.3, §6 and §8.1 use its
-tools; the game harness, its tools and the browser host left this repository for Mouseion (Appendix B).
+**Changes in 0.7.8** (the user's decision 45 of 2026-12-11, review 8, from Kabinett, the always-on personal agents:
+each bot a harness, one run per wake-up, in a session of runs):
+- **deferred calls** (§5.4, §6, §8, §12.2, §13.3): a call that can't be answered now ends the run, and a later run of
+  the session resumes the conversation with the call's answer in its place. A `pre_tool` decision `defer` (optional
+  `text`, for the host), the built-in `core_defer`, or a binding that answers `{deferred: true}` defers a call; the
+  run ends after the reply's calls with `run_end.reason: deferred` and the deferred call ids. The host resumes with
+  the session's `resume: {conversation, answers}`: one answer per deferred call, approved (`{call_id, ok: true,
+  result}`), denied (`{call_id, ok: false, text}`) or expired (`{call_id, expired: true}`, the text
+  `deferred_expired`, §8.2); the engine logs a `resume` entry and the answers as those calls' `tool_result`s, and the
+  loop goes on, `pre_request` first, so a resumed run may compact before its first request. Approvals before a send,
+  a question to the user, waiting on the world, a long job, a handoff;
+- **the launch family** (§3.2, §5.4, §13.1): a tool or handler names the harness its launched run runs, `launch`
+  (written `{$include: <file>}`), with `task` (a path into the input); `each` launches one run per item of a list,
+  `max_concurrent` caps how many run at once, and `join` reads the runs' answers in item order: `all_allow`,
+  `any_allow`, `majority` and `{quorum: n}` decide a hook, `collect` lists them as a tool's result, and `{launch:
+  <judge>}` hands them to a judge run whose answer counts. A run's answer is its `end`'s `result` when an `end` ended
+  it with one (`end` may now carry `result` and is allowed on `stop`), else its last text. Open Deep Research's
+  researcher and its compression, Nod's curators where they fit;
+- **`tool_order: activation`** (§2, §9): a tool whose `offered` turns non-empty goes after the tools already offered,
+  so the tool list's prefix stays put for a provider's prompt cache; each turn, a reload and a new run start again in
+  member order. Nod's tool list;
+- **a note on secrets** (§13, non-normative): credentials live in bindings, never in host values, hook texts or tool
+  results.
 
-**Changes in 0.7.7** (the user's decision 41 of 2026-12-10, review 7, over Mouseion's specialized round 3: Skyvern,
+**Also in 0.7.8** (the user's decision 44 of 2026-12-10; no normative change): §2's worked example is a notes
+harness (`notes_list`, `notes_read`, `notes_write`, two `core_called_since` hooks, a deployment's bindings) in place of
+the game harness the spec carried since v0.4, and the examples of §5.3, §6 and §8.1 use its tools; the game harness,
+its tools and the browser host left this repository for Mouseion (Appendix B).
+
+**0.7.7** (2026-12-10) (the user's decision 41 of 2026-12-10, review 7, over Mouseion's specialized round 3: Skyvern,
 R&D-Agent, DeerFlow and DB-GPT, with the rows of the earlier rounds they share; it reverses decision 37's sentence
 that sessions of runs stay the host's):
 - **sessions of runs** (§13.3), in three layers: the host may hand a top-level run its session, `{id, position}`,
@@ -138,15 +162,15 @@ recordings of the originals token for token and had to stand in for these four o
   standard names and the names the file declares (§2.1).
 
 The decisions behind v0.5 are in [`primitives-inventory.md`](primitives-inventory.md) §6–§8, those of 0.6, 0.7, 0.7.2, 0.7.3, 0.7.4,
-0.7.5, 0.7.6 and 0.7.7 in Appendix B.
+0.7.5, 0.7.6, 0.7.7 and 0.7.8 in Appendix B.
 **Versions:** until the user declares the spec stable, each version may break files of the previous one, and
-an engine runs only files of its own version: a 0.7.7 engine rejects a `harness/0.7.6` file, a `harness/0.7.5` one, a `harness/0.7.4` one, a
+an engine runs only files of its own version: a 0.7.8 engine rejects a `harness/0.7.7` file, a `harness/0.7.6` one, a `harness/0.7.5` one, a `harness/0.7.4` one, a
 `harness/0.7.3` one, a `harness/0.7.2` one, a `harness/0.7` one and a `harness/0.6` one (§2).
 Backwards compatibility starts once the spec is declared stable. (The user's decision, 2026-11-25.) How to move a
 file from one version to the next, and what then changes in the model's tokens, is in the CHANGELOG (0.7.0, 0.7.2,
-0.7.3, 0.7.4, 0.7.5, 0.7.6, 0.7.7).
+0.7.3, 0.7.4, 0.7.5, 0.7.6, 0.7.7, 0.7.8).
 **Project name:** undecided. Built-ins use the neutral `core_` prefix; harness files declare
-`spec: harness/0.7.7`.
+`spec: harness/0.7.8`.
 **Design target:** someone can write a conforming engine in a weekend. If a section makes that
 impossible, the section is wrong.
 
@@ -227,7 +251,7 @@ Top-level fields (closed set; anything else is a validation error):
 
 | Field | Required | Meaning |
 |---|---|---|
-| `spec` | yes | `harness/0.7.7`. A 0.7.7 engine runs no other value (see Versions, above). |
+| `spec` | yes | `harness/0.7.8`. A 0.7.8 engine runs no other value (see Versions, above). |
 | `name` | yes | Non-empty string. Not shown to the model. |
 | `prompt` | yes | The system prompt text (§9.1). |
 | `tools` | no | Model-facing tools (§3). The model is offered exactly these, in this order (§9). |
@@ -244,11 +268,12 @@ Top-level fields (closed set; anything else is a validation error):
 | `request` | no | Request parameters for every request of the run (§9.5). |
 | `start` | no | `user` (the default): the run's first request answers a user message; `request`: a top-level run makes its first request without one (§8). |
 | `session` | no | `{history: {each, last, strip}}`: a top-level run starts from its session's earlier runs (§13.3). |
+| `tool_order` | no | `member` (the default): requests offer the tools in member order; `activation`: a tool whose `offered` turns non-empty goes after those already offered (§9). |
 
 ### Example: a notes harness that reads before it writes
 
 ```yaml
-spec: harness/0.7.7
+spec: harness/0.7.8
 name: notes-read-first
 prompt: |
   You keep the user's notes. Make the change the user asks for in the note it belongs to.
@@ -421,6 +446,11 @@ tools:
     detach: true                     # optional; its launched run runs beside the caller (§13.2)
     deliver: next_turn | pending     # optional, with detach; default next_turn
     max_per_reply: <n>               # optional; a reply's later calls of it don't run (§8)
+    launch: <harness>                # optional; the harness its launched runs run, often {$include: <file>} (§13.1)
+    task: <path>                     # optional, with launch; the task, a path into the arguments or the item
+    each: <path>                     # optional, with launch; one run per item of the list there
+    max_concurrent: <n>              # optional, with each; how many of them run at once
+    join: collect | {launch: <harness>}   # with each; the runs' answers as the result, or a judge's answer
 handlers:
   <id>:
     description: <string>            # optional; documentation only
@@ -428,6 +458,8 @@ handlers:
     detach: true                     # optional (§13.2)
     deliver: next_turn | pending
     history: {last, reasoning, strip, open_result, ack}   # optional; its launched run starts from the caller's history (§13.1)
+    launch: <harness>                # optional (§13.1); with task, each, max_concurrent as for a tool
+    join: all_allow | any_allow | majority | {quorum: <n>} | {launch: <harness>}   # with each; the runs' decision
 ```
 
 Both maps are closed: no other members. The order of `tools` is the order in which the model is
@@ -457,6 +489,16 @@ MiMo Code's hidden `invalid` tool) or a string, a host value as `${NAME}` (§2.1
 filled string isn't `""` (Continue CLI offers Search while `rg` runs). `detach` and `deliver` are for a tool or
 handler the deployment binds to a launched run (§13.2), and `history` for such a handler (§13.1).
 
+`launch` (since 0.7.8) names the harness a tool's or handler's launched runs run: the file binds the id to launched
+runs of that harness (§13.1) rather than the deployment. Its value is a harness, written in place or, usually, as
+`{$include: <file>}` (§2), so the resolved harness carries it, its hash covers it and the file is checked with it: a
+`launch` that isn't a valid harness makes the file invalid. `task`, `each`, `max_concurrent` and `join` need
+`launch`; `max_concurrent` and `join` need `each`, and `each` needs `join`. `task` and `each` are paths as in §6
+(member names and array indexes joined by `.`; `""` is the whole value) into the input: a tool's arguments, a
+handler's hook input. `join` on a tool is `collect` or a judge `{launch: <harness>}`; on a handler a vote
+(`all_allow`, `any_allow`, `majority`, `{quorum: n}` with `n` ≥ 1) or a judge (§13.1). A tool or handler with
+`launch` takes no `detach`.
+
 ### 3.3 Invocation
 
 The deployment binds every tool and handler id to an implementation (§13). The engine calls it
@@ -468,6 +510,10 @@ with the arguments and gets back either `{ok: true, result: <value>}` or
   model as if it were tool output.
 - So is an answer that breaks the interface: not of the two forms above, a `result` that isn't
   JSON (§1), or a `result` that fails the tool's `output` schema.
+- A tool's binding may answer a call of the model's reply `{deferred: true}` instead (since 0.7.8): the host has
+  taken the call and will answer it in a later run of the session (§8, §13.3). The engine logs no result for it. Only
+  a top-level run's calls defer; `{deferred: true}` from a handler's binding, for a host-run call (§5.4) or for a call
+  of a child run (§10) breaks the interface.
 
 A call is **successful** iff its arguments were valid, no hook denied it, and it returned
 `ok: true`.
@@ -491,9 +537,9 @@ interpreter.
 | `pre_request` | before every model request | — | `replace_context`, `add_context`, `rewrite`, `end` |
 | `post_response` | after every model response is logged, before any of its calls runs | — | `modify`, `retry`, `end` |
 | `pre_check` | before a call of a declared tool is checked against its input schema | tool ids | `modify`, `reject` |
-| `pre_tool` | before each tool call executes | tool ids | `deny`, `modify`, `add_context` |
+| `pre_tool` | before each tool call executes | tool ids | `deny`, `modify`, `add_context`, `defer` |
 | `post_tool` | after each tool call executed | tool ids | `replace`, `add_context`, `end` |
-| `stop` | the model answered without tool calls | — | `continue`, `add_context` |
+| `stop` | the model answered without tool calls | — | `continue`, `add_context`, `end` |
 | `interrupt` | an interrupt is about to be delivered (§11) | sources | `deny`, `add_context` |
 
 `allow` (no change) is valid for every event. There are no subagent events: spawning is the tool
@@ -663,7 +709,8 @@ The handler's `result` is this object. It holds exactly the members its decision
 | `continue` | `text`, optional `wrap` and, with `wrap: false`, `role`, `join`, `lead`, `transient`; optional `request`, `sticky`, `carry` | the model is asked to keep going |
 | `replace_context` | `text`, optional `keep`, `wrap`; or `messages`; either with optional `system` | the conversation after the system prompt and the context messages is replaced by `text`, except its newest `keep` messages, or by `messages` (below, §9.3) |
 | `retry` | optional `text`, `wrap`, `keep_reply`, `replace_context`, `role`, `join`, `lead`, `transient`, `request`, `sticky`; on `post_response` optional `call`, `render` | none of the reply's calls runs, and the model is asked again (below) |
-| `end` | optional `text`; on `post_response` optional `call`, `render` | the run ends with `harness_end` (§12.2) |
+| `end` | optional `text`, `result`; on `post_response` optional `call`, `render`; on `stop` optional `carry` | the run ends with `harness_end` (§12.2) |
+| `defer` | optional `text` | `pre_tool`: the call waits for the host's answer in a later run (below) |
 | `reject` | `text` | `pre_check`: the call doesn't run; `text` is its result, `ok: false` (below) |
 | `rewrite` | `results`, optional `transient` | `pre_request`: earlier tool messages show the given texts (below) |
 
@@ -796,8 +843,19 @@ the third format error in a row) counts its earlier decisions in the log or keep
 **`end`.** The run ends with `harness_end`. On `post_response` none of the reply's calls runs; on `post_tool` the
 reply's later calls don't run and get no tool message, as mini-swe-agent ends its run once a command's output starts
 with its submit line; on `pre_request` the request isn't sent, as OpenHands, fx, Cline, SWE-agent, Crush and Continue
-CLI end a run before the next request once their stuck detectors, mistake limits or loop guards trip. `text` says
-why: it is logged, not shown.
+CLI end a run before the next request once their stuck detectors, mistake limits or loop guards trip; on `stop` (since
+0.7.8) the run ends where it would have ended with `stop`, as a researcher ends once its findings are compressed.
+`text` says why: it is logged, not shown. `result` (since 0.7.8), any JSON value, is the run's answer: the hook entry
+logs it, and when this `end` ends the run its `run_end` does too (§7); a launched run's answer is its `result` when
+it has one (§13.1), as Open Deep Research's researcher answers with its compressed findings rather than its last
+reply.
+
+**`defer` on `pre_tool`** (since 0.7.8). The call doesn't run now: it waits for an answer the host gives in a later
+run of the session (§8, §13.3), as an approval before a send, a question to the user or a payment's confirmation
+does. No later hook runs for it, no `tool_result` and no `post_tool` follow, and the view doesn't hold it (§5.3). The
+reply's other calls go on; the run ends after them with `deferred` (§8, §12.2). `text`, for the host (the question it
+asks the user, say), is logged and never shown to the model. Only a top-level run defers: a `defer` in a child run
+(§10) makes the hook fail.
 
 **`reject` on `pre_check`.** The call doesn't run and no later hook runs for it: its `tool_result` is `ok: false` with
 `text` as its `error`, whole, as a harness's own argument check answers (OpenHands' pydantic messages, Kilo's
@@ -837,7 +895,8 @@ one already kept, a `{context}` item naming no group in front or one twice, plac
 the context or one twice, `text` together with `messages`, an invalid `pre_tool` `modify`, a `post_response` `modify` that names a call the reply doesn't
 have or one twice, an `args_text` with `shown: model` or one that doesn't read as `args`, a `call` on another event
 or decision, naming no declared tool, `core_spawn`, or input that fails the tool's check, `render` without `call`, a
-`carry` that isn't a string or outside `stop` → the hook **failed**. The same holds when the handler is
+`carry` that isn't a string or outside `stop`, a `result` that isn't JSON, a `defer` in a child run → the hook
+**failed**. The same holds when the handler is
 unreachable, returns `ok: false`, answers in neither form of §3.3, or its hook input fails its `input`
 schema (§5.3). (Retrying is the host's job inside the binding, before it reports a failure.) A failed
 hook writes a `hook` entry with `decision: "failed"` and no `text`; then:
@@ -1040,6 +1099,7 @@ response fails the second write, and two calls in one response can't get past `m
 | `core_context` | `text`, optional `wrap`, `message`, `role`, `join`, `lead`, `before`, `transient`, `key` | always; returns `add_context` with `text` (and the others but `key` as given) | — |
 | `core_replace` | `text`, optional `key` | always; returns `replace` with `text`, whole | — |
 | `core_end` | optional `text` | always; returns `end` (with `text`, excerpted as a hook text, §5.4) | — |
+| `core_defer` | optional `text` | always; returns `defer` (with `text`, excerpted as a hook text, §5.4) | — |
 
 `tool`, `since`, `path` and `text` are strings, `max` is a non-negative integer, `eq` is any JSON
 value; `core_context`'s `wrap` is a boolean, allowed where an `add_context` takes it (§5.4), its `message` an
@@ -1063,8 +1123,8 @@ path that leads nowhere fails the check, and `eq` is compared by canonical form.
 
 | Event | Failed check becomes |
 |---|---|
-| `pre_tool`, `user_prompt`, `interrupt` | `deny` |
-| `stop` | `continue` |
+| `pre_tool`, `user_prompt`, `interrupt` | `deny` (`core_defer` aside) |
+| `stop` | `continue` (`core_end` aside) |
 | `post_tool` | `add_context` (the result stays; the note is appended) |
 | `pre_request` | not allowed (validation error), except `core_context` and `core_end` |
 | `session_start` | not allowed (validation error), except `core_context` |
@@ -1078,10 +1138,14 @@ the last result of the tool bound to the user.
 (§5.4), on `user_prompt` only: a launched run's question written in its file, as pine's judge is asked between a
 goal's rounds, needs no handler.
 
-`core_end` (since 0.7.4) ends the run with `harness_end` (§5.4) on `pre_request`, `post_response` and `post_tool`, the
-events that take `end`; on any other event it makes the harness invalid. With a `when` (§5.5) it is an end rule
+`core_end` (since 0.7.4) ends the run with `harness_end` (§5.4) on `pre_request`, `post_response`, `post_tool` and
+(since 0.7.8) `stop`, the events that take `end`; on any other event it makes the harness invalid. With a `when` (§5.5) it is an end rule
 without a handler: a guard over repeated calls, a limit of the harness's own, a completion tool. `core_context` with a
 `when` is a reminder on a schedule.
+
+`core_defer` (since 0.7.8) defers the call (§5.4) on `pre_tool` only; on any other event it makes the harness
+invalid. One line asks before a tool runs: `{on: pre_tool, match: [send, pay, delete], run: core_defer, with: {text:
+"Send this?"}}`. In a child run it fails the hook (§5.4).
 
 New built-ins are added only when a real harness needs one.
 
@@ -1097,15 +1161,16 @@ JSON Lines, one canonical object per line, `seq` from 1. Entry types:
 | `system` | `text` (the assembled system prompt, §9.1) |
 | `user` | `text`, `detached?` |
 | `assistant` | `step`, `text`, `tool_calls: [{call_id, tool, args, args_text?, malformed?}]`, `reasoning?`, `reasoning_opaque?`, `usage?`, `finish?`, `failure?`, `cached?` |
-| `hook` | `hook`, `event`, `decision`, `text?`, `args?`, `shown?`, `args_text?`, `calls?`, `keep?`, `wrap?`, `message?`, `messages?`, `system?`, `keep_reply?`, `replace_context?`, `role?`, `join?`, `lead?`, `before?`, `transient?`, `request?`, `sticky?`, `results?`, `call?`, `render?`, `carry?`, `call_id?` |
+| `hook` | `hook`, `event`, `decision`, `text?`, `args?`, `shown?`, `args_text?`, `calls?`, `keep?`, `wrap?`, `message?`, `messages?`, `system?`, `keep_reply?`, `replace_context?`, `role?`, `join?`, `lead?`, `before?`, `transient?`, `request?`, `sticky?`, `results?`, `call?`, `render?`, `carry?`, `result?`, `call_id?` |
 | `tool_result` | `call_id`, `tool`, `ok`, `result` or `error` |
 | `interrupt` | `source`, `text`, `step` |
 | `detached` | `id`, `text`, `step` (§13.2) |
 | `values` | `values` (§2.1) |
 | `attempt` | `step`, `text` |
 | `history` | `messages` (§13.1) |
+| `resume` | `messages` (§13.3) |
 | `harness_changed` | `harness_hash` (§12.3) |
-| `run_end` | `reason`: `stop` \| `limit` \| `infra_failure` \| `host_end` \| `harness_end`; `carry?` (§13.3) |
+| `run_end` | `reason`: `stop` \| `limit` \| `infra_failure` \| `host_end` \| `harness_end` \| `deferred`; `deferred?` (§8), `carry?` (§13.3), `result?` (§5.4) |
 
 **Reasoning** (the model's thinking tokens) is always logged when the provider returns it:
 plain text as `reasoning`, an encrypted or signed blob as `reasoning_opaque: {provider, data}`
@@ -1129,8 +1194,15 @@ host's words for it (`HTTP 429`, `empty reply`, `stream broke after output`), `s
 policy (how often, after what, how long to wait) is the host's; the log keeps that it happened, which 18 of the 34
 rebuilt harnesses do. A `history` entry holds the messages of the caller's conversation a launched run starts from
 (§13.1), after the messages its session's earlier runs give (§13.3), in the neutral request's form (§9), written once, after the `system` entry, when there are any: they are rendered, but they are
-no calls of this run, so they are in no view and no count (§5.5). `values`, `attempt` and `detached` entries are not rendered, and only `detached` ones are in the
+no calls of this run, so they are in no view and no count (§5.5). A `resume` entry (since 0.7.8) holds the
+conversation a deferring run handed over (§13.3), in the same form, written once, after the `system` entry, in place
+of a `history` entry; the `tool_result`s that follow it answer its last reply's deferred calls, and neither the
+messages nor those results are calls of this run (no view, no count). `values`, `attempt` and `detached` entries are not rendered, and only `detached` ones are in the
 view (§5.3).
+
+`run_end`'s `deferred` (since 0.7.8) lists the ids of the calls that ended the run with `deferred`, in the order of the
+reply's calls (§8); its `result` is the `result` of the `end` that ended the run with `harness_end` (§5.4), when that
+`end` has one.
 
 `args_text` is the call's argument text (§9.4), written in the form of the harness that ran the call, present
 only when it differs from the canonical form of `args`. The model's own text for the arguments (a response
@@ -1150,7 +1222,7 @@ included, in chain order (§5.2); it carries `call_id` on tool events (`pre_chec
 `pre_check` and `args_text` with `shown: modified` when the argument text differs from the canonical form of
 `args` (§5.4), `calls` for a `modify` on `post_response`, and `keep`, `wrap`, `message`, `messages`, `system`,
 `keep_reply`, `replace_context`, `role`, `join`, `lead`, `before`, `transient`, `request`, `sticky`, `results`, `call`
-(the host-run calls with their ids, §5.4), `render` and `carry` when the decision has them (`replace_context` as given, its `text` excerpted unless
+(the host-run calls with their ids, §5.4), `render`, `carry` and `result` when the decision has them (`replace_context` as given, its `text` excerpted unless
 its `wrap` is `false`). A
 `tool_result` carries `result` iff `ok`, else `error`. An optional member is left out, never `null`.
 Every line ends with `\n`.
@@ -1162,7 +1234,9 @@ Every line ends with `\n`.
 1. Top-level run: ask the host for its session (§13.3). Log `run_start` (a malformed session then ends the run with
    `infra_failure`). Top-level run with live texts: log `values` (§2.1). Run `session_start` hooks. Assemble and log
    `system` (§9.1). A run that starts from its session's earlier runs or its caller's history logs `history` (§13.1,
-   §13.3).
+   §13.3). A run that resumes a deferring run's conversation (§13.3) logs `resume` instead, then a `tool_result` for
+   each deferred call, in the order of the calls, without hooks, and goes to step 3 without a user message (its
+   first turn, `turn` 0, like `start: request`).
 2. Top-level run: take the results of detached runs the host hands over (§13.2); a `next_turn` one waiting from
    earlier, or now, is the next user message (the first of them). Else ask the host for the next user message; if
    the conversation has none left, ask the host for the results of `next_turn` runs still running (it waits for
@@ -1199,18 +1273,22 @@ Every line ends with `\n`.
         modified → the `malformed_arguments` text; arguments that fail the tool's check → the
         `invalid_arguments` text, with the reasons of §8.1. No more hooks run. (The default texts are
         fixed so that every engine and every schema library produces the same tokens.)
-      - Run `pre_tool` hooks. If denied → no execution; the deny is the result (§9.3).
-      - Execute. Log `tool_result`. Run `post_tool` hooks. `end` → end with `harness_end`.
+      - Run `pre_tool` hooks. If denied → no execution; the deny is the result (§9.3). If deferred (§5.4) → no
+        execution, no result: the call waits (below).
+      - Execute: the tool's binding, or for a tool with `launch` its launched runs (§13.1). A binding that answers
+        `{deferred: true}` (§3.3) → no result: the call waits. Else log `tool_result` and run `post_tool` hooks.
+        `end` → end with `harness_end`.
 
       With `tool_concurrency: parallel` the calls go through this list up to their execution, in order (a
       `core_spawn` call runs there); then the host runs the rest together and hands their answers over in the order
       they finished, and each is logged, followed by its `post_tool` hooks, in that order (an `end` leaves the later
       answers unlogged). Grok Build, Claude Code, Gemini CLI, OpenHands and Goose run a reply's calls concurrently
       and show the results in the order they arrived (§9.3).
-   6. If there were tool calls → next step.
+   6. If a call waits (deferred) → end with `deferred`, its `run_end` listing the waiting calls' ids in the order of
+      the reply's calls (since 0.7.8; the reply's other calls have run). Else, if there were tool calls → next step.
    7. No tool calls → if this turn has had fewer than `limits.max_continues` `continue`
-      decisions, run `stop` hooks; otherwise skip them (the model may stop). If `continue` →
-      next step. Otherwise the turn ends: go to 2. The `continue` count resets when a new user
+      decisions, run `stop` hooks; otherwise skip them (the model may stop). `end` → end with `harness_end`. If
+      `continue` → next step. Otherwise the turn ends: go to 2. The `continue` count resets when a new user
       message is admitted.
 
 **The check.** A tool's `check_arguments` (else the file's, else `schema`) says how its arguments are checked:
@@ -1221,7 +1299,8 @@ others do). With `required` the reasons are §8.1's rules 1 and 2.1 (or the host
 fails at every level. `core_spawn` is always checked against its schema.
 
 A deny never ends the run. Only limits, infrastructure failures, the host, the end of the
-conversation, or a hook's `end` do. A one-shot host is a conversation with one user message. The host may end the
+conversation, a hook's `end`, or a deferred call do. Only a top-level run defers: a child run's call that a binding
+answers `{deferred: true}` is an infrastructure failure, and a `defer` there fails its hook (§5.4). A one-shot host is a conversation with one user message. The host may end the
 run whenever it is asked for something (a user message, a model response, a binding's answer):
 the run ends with `host_end` (§12.2).
 
@@ -1295,6 +1374,7 @@ only its own placeholders; any other `{name}` makes the harness invalid.
 | `invalid_arguments` | arguments that fail the input schema | `tool`, `args`, `args_indented`, `reasons` | `invalid arguments: {reasons}` |
 | `malformed_arguments` | an argument text that isn't JSON (§14) | `tool`, `text`, `parse_error` | `invalid arguments: the arguments must be a JSON object` |
 | `over_reply_limit` | a call beyond its tool's `max_per_reply` (§3.2) | `tool`, `max` | `{tool} was not run: at most {max} calls of it per reply` |
+| `deferred_expired` | a deferred call the host answers as expired (§13.3) | `tool` | `{tool} was not run: no answer came in time` |
 | `tool_error` | how a failed result is shown (§9.3) | `error` | none: the canonical form of `{"error": <error>}` |
 
 `tool` is the name the call shows (§8.3): as the model called it (or a `post_response` `modify` renamed it), or the
@@ -1308,7 +1388,7 @@ or the host's; `text` is the argument text as the model sent it and `parse_error
 `parse_error`, `""` when it has none (§14), in the host's words: a harness whose malformed-arguments text is computed
 in full by its reader (Mistral Vibe's EOF note, ZCode's head and length) writes `malformed_arguments: "{parse_error}"`
 and lets the host's reader write it; `error` is the result's `error`; `max` is the tool's `max_per_reply` in
-canonical form. Every placeholder may be written `{name:json}`:
+canonical form. For `deferred_expired`, `tool` is the name the deferred call shows in the resumed run. Every placeholder may be written `{name:json}`:
 its value as inside a JSON string, without the quotes (§2.1 step 4), for texts that are JSON envelopes (Mistral
 Vibe, Code Puppy: `{"error":"Unknown tool name: '{tool:json}'"}`). The first three make the
 `error` that is logged. `tool_error` applies whenever a failed result is rendered, whoever wrote its
@@ -1369,12 +1449,21 @@ has `parts`. A tool message carries `ok: false` when its call failed: its result
 only if no result failed); a hook's `context` shows it too.
 
 `tools` holds the entries of the harness's `tools` in member order (§1): the order the file declares
-them, a tool whose id is an array index (`2`, `10`) first; a tool with `offered: false`, or whose `offered` string is
+them, a tool whose id is an array index (`2`, `10`) first (with `tool_order: activation`, below, another order); a
+tool with `offered: false`, or whose `offered` string is
 `""` once filled (§2.1, for this request when it is live), is left out, and so is a tool the request's `params` don't
 list in their `tools` (§9.5). A tool left out still runs when called (§8.3). A description that is a live text is
 filled for this request (§2.1). `harness_hash` sees that order (§2).
 After a live reload the tools are the new harness's, in its order: a tool it adds appears where it
-declares it, and one it drops is gone (§12.3); a child run offers its own harness's (§10). `output`
+declares it, and one it drops is gone (§12.3); a child run offers its own harness's (§10).
+
+**`tool_order: activation`** (since 0.7.8) keeps the tool list's prefix stable for a provider's prompt cache, as Nod
+appends a tool its skills load to the end of the list. The run's tools are ordered by when they became offered: at
+`run_start`, at each `user` entry (a turn starts) and at `harness_changed` (§12.3) the order is the member order of
+the tools offered then; at a `values` entry (§2.1), a tool whose `offered` string turns non-empty goes after the
+tools already offered (several at once in member order), and one that stops being offered leaves the order. The
+request offers the tools in that order, the rules above deciding which. The order is a function of the log, so a
+replay renders it alone. (Qwen Code's tools that are never offered, `offered: false`, are untouched by it.) `output`
 schemas are not shown. An assistant message repeats its log entry's `text` and `tool_calls` (without
 `malformed`), as a `post_response` `modify` and a `pre_check` `modify` with `shown: modified` changed them
 (§5.4), and its `reasoning` and `reasoning_opaque` when the entry has them (§7); `usage`, `finish` and `failure`
@@ -1450,7 +1539,8 @@ same escape for `</interrupt>`.
 | `post_response` `retry` | without `keep_reply` the reply's assistant message is gone; a `replace_context` in it replaces the messages before the reply (after the context messages) as that decision does, its wrapper with `decision="replace_context"`; its `text` is a user-role message after them: the wrapper, or with `wrap: false` the text itself, alone or placed as §5.4 says |
 | `pre_check` `modify` | with `shown: modified`, the call carries the modified arguments and their text; with `shown: model`, nothing changes |
 | `pre_check` `reject` | the call's tool message is its result, `ok: false`: the `text` as a failed result |
-| `allow`, `failed`, `end`, a `deny` on `user_prompt` or `interrupt` | nothing |
+| `resume` (§13.3) | its messages, as they are, first in the conversation, after the context messages; each a message of its own; its last reply's deferred calls get their tool messages, in the order of the calls, after the reply's other tool messages, from the `tool_result`s that follow |
+| `allow`, `failed`, `end`, `defer`, a `deny` on `user_prompt` or `interrupt` | nothing (a deferred call has no tool message in its own run) |
 
 When several decisions concern one call, its tool message is built from its log entries in log
 order: each `modify` adds its wrapper and `"\n"`; then comes the body, which is the `deny`
@@ -1733,12 +1823,14 @@ that enforces it ends the run with `host_end`). All limits are non-negative inte
 
 ### 12.2 Run end
 
-`run_end.reason`: `stop`, `limit`, `infra_failure`, `host_end`, `harness_end`. Infrastructure failures
+`run_end.reason`: `stop`, `limit`, `infra_failure`, `host_end`, `harness_end`, `deferred`. Infrastructure failures
 (model API errors, a failed response no hook answered, unreachable tools or handlers, failed hooks) are never
 scored as model behaviour. `limit` is the engine's own count and replays exactly; `host_end` is the host's
 decision (its user left, `timeout_ms` passed) and happens in replay only where a recording says so (§14);
 `harness_end` is the harness's decision, a hook's `end` (§5.4), and replays exactly, so a log tells a run its
-harness ended (mini-swe-agent's submit) from one its host stopped.
+harness ended (mini-swe-agent's submit) from one its host stopped. `deferred` (since 0.7.8) is a run that waits for
+answers to its deferred calls (§8, §13.3): the harness's decision or its binding's, it replays exactly, and the
+session's next run takes it up.
 
 ### 12.3 Live reload
 
@@ -1775,6 +1867,14 @@ A deployment that leaves a declared id unbound is rejected before the run starts
 that wake an agent (pine). A harness file describes one agent's loop; a binding may launch another (§13.1), and the
 host decides which runs exist and what they are handed (the user's decision 37, 2026-12-10). A session of runs, one
 after another, is named since 0.7.7 (§13.3; the user's decision 41, 2026-12-10).
+
+**Secrets** (non-normative, since 0.7.8). Credentials belong to the bindings: an API key, a mail account's password or
+a payment token is held by the implementation that calls the service, ideally behind a proxy that adds it to the
+outgoing request, so the process that runs the harness never holds it (Anthropic's design for always-on agents keeps
+keys out of the agent's sandbox so). Nothing the engine logs or renders should carry one: not a host value (§2.1,
+which the log records when it is refreshed and the requests show), not a hook's text or `with`, not a tool's result
+or error, and not a deferred call's `text` or answer (§13.3). A log is training data and replays elsewhere; a secret
+in it is a secret published.
 
 ### 13.1 A binding that launches another run
 
@@ -1865,6 +1965,47 @@ messages of the neutral request (§9) are an infrastructure failure of the bindi
 binding's answer, as before; the history is in the launched run's log, so each log still replays alone.
 `conformance/history.json` holds the selection's vectors.
 
+**A file that names its launched runs: `launch`** (since 0.7.8). A tool or handler may say itself which harness its
+launched runs run, `launch` (§3.2): the deployment then binds the id to those runs without being handed a harness, and
+the host runs them by this section's rules (their own logs, their own deployment, no inherited hooks). The harness is
+part of the resolved file, usually `{$include: <file>}` (§2), so the caller's `harness_hash` covers it and the file is
+invalid when it is. Open Deep Research's supervisor calls `ConductResearch` with a topic, and a researcher's run, the
+file's `researcher.yaml`, answers it.
+
+The engine asks the host to launch them, `launch({id, harness, tasks, history?, max_concurrent?})`, and the host
+answers with one value per task, in task order, each that run's **answer**: the `result` of the `end` that ended it,
+when it has one (§5.4), else the text of its last top-level assistant entry. A run that ends with `infra_failure`,
+`host_end` or `deferred` has no answer, and neither does a host that launches none: the launch is then an
+infrastructure failure of the binding (a tool's ends the calling run with `infra_failure`, a handler's fails its hook),
+as is an answer that isn't a list of that many JSON values.
+
+- **Tasks.** Without `each`, one run: its task is the value at `task` in the input (a tool's arguments, a handler's
+  hook input), or the input itself. With `each`, the value there must be a list, and each item gives a run, its task
+  the value at `task` in the item, or the item. A task that is a string is used as it is; any other value as its
+  canonical form (§1). A path that leads nowhere, or an `each` that gives no list, is an infrastructure failure of the
+  binding. A handler with `history` hands its runs the caller's history as above (the same for every item).
+- **`max_concurrent`**: how many of a fan-out's runs the host runs at once (default: all). It is the host's to honour
+  and changes no answer: the answers are read in item order.
+- **A tool's result** is `{ok: true, result}`: without `each`, the run's answer; with `join: collect`, the list of
+  the answers in item order (`[]` for no items, and no run is launched); with a judge, the judge's answer.
+- **A handler's decision.** A run's answer that is an object with a member `decision` is that decision, checked as
+  §5.4 checks a handler's (a wrong one fails the hook); any other answer is `allow` (the run did its work). Without
+  `each`, the run's decision is the hook's. With a vote, the runs' decisions are counted in item order: `all_allow`
+  holds when every decision is `allow`, `any_allow` when one is, `majority` when more than half are, `{quorum: n}`
+  when at least `min(n, items)` are; a vote over no items holds, and launches no run. A vote that holds is `allow`;
+  one that doesn't is the first decision in item order that isn't `allow` (a curator's `deny` with its text, say).
+- **A judge**, `join: {launch: <harness>}`, is one more launched run, after the fan-out's: its task is the canonical
+  form of the list of the answers in item order, and its answer is the tool's result or, read as above, the hook's
+  decision. A judge runs even over no items (its task `[]`).
+- **`first`** (the first run to finish wins) is not a join: its answer would depend on timing, which no log records.
+- **Parallel calls.** With `tool_concurrency: parallel` (§8), a tool with `launch` is one of the calls the host runs
+  together (`call_parallel`'s item `{id, launch}`, its answer the list `launch` would give); a fan-out over no items
+  needs no host and is answered at once.
+- **Replay** (§14): `tools.jsonl` holds one line per launched run, `{id, ok: true, result: <its answer>}`, in task
+  order (a judge's after the fan-out's); the launched runs replay from fixtures of their own.
+
+A launched run that deferred (§13.3) can't answer its caller: only a top-level run of a session defers.
+
 ### 13.2 Detached runs
 
 Ten of the rebuilt harnesses start a run beside their own and use its result later: Antigravity's, ZCode's, MiniMax
@@ -1902,9 +2043,10 @@ log, so **every run's log still replays alone**. Tool state stays the deployment
 session's runs (Vanna's memory store and files), and the world's log is its record.
 
 The engine asks the host for the session once, before `run_start` (§8 step 1): none, or `{id, position, runs?,
-carry?}`, `id` a non-empty string, `position` the run's place in it (1 for the first), `runs` the session's earlier
-runs, each `{task, answer}` (its first user message and its last assistant text, strings), `carry` the text the
-previous run handed on. Anything else is an infrastructure failure. A child run (§10) and a launched run (§13.1)
+carry?, resume?}`, `id` a non-empty string, `position` the run's place in it (1 for the first), `runs` the session's
+earlier runs, each `{task, answer}` (its first user message and its last assistant text, strings), `carry` the text
+the previous run handed on, `resume` a deferring run's conversation and answers (below). Anything else is an
+infrastructure failure. A child run (§10) and a launched run (§13.1)
 belong to no session of their own; a child reads its parent's `${CARRY}`.
 
 **Layer 1, linked logs.** `run_start` logs `session: {id, position}` (and `carry` when it isn't `""`). Nothing else
@@ -1928,7 +2070,7 @@ run's `run_end`; the host hands the last one to the session's next run as `carry
 and keeps its notes so:
 
 ```yaml
-spec: harness/0.7.7
+spec: harness/0.7.8
 name: markov
 prompt: You take one step of a long task. Your notes from the last step come with the task.
 handlers:
@@ -1937,6 +2079,27 @@ hooks:
   - { id: notes-in, on: user_prompt, run: core_context, with: { text: "Notes so far:\n${CARRY}" } }
   - { id: notes-out, on: stop, run: notes }       # answers {decision: allow, carry: <the notes>}
 ```
+
+**Resuming a deferred call** (since 0.7.8). A run that ended `deferred` (§8) waits for answers to its deferred calls;
+the host gets them (an approval, the user's reply, the world's confirmation, a job's end, a timer) and starts the
+session's next run with `resume: {conversation, answers}`:
+- `conversation`: the deferring run's conversation, the messages of the neutral request (§9) after the context
+  messages, as its next request would show them (the engines' `conversation(harness, log)` gives them). The whole
+  conversation, not §13.1's selection: the resumed run goes on where the earlier one stopped. Its last assistant
+  message's calls that have no tool message after it are the **open calls**.
+- `answers`: one per open call, each `{call_id, ok: true, result}` (approved, and run by the host: the result is
+  checked against the tool's `output` schema), `{call_id, ok: false, text}` (denied: `text` is the call's error) or
+  `{call_id, expired: true}` (no answer came: the `deferred_expired` text, §8.2, is the error). Every open call needs
+  exactly one answer, and nothing else may be answered; anything else, or a conversation without an open call, is an
+  infrastructure failure.
+
+The engine logs `resume` with the conversation after the `system` entry (in place of a `history` entry: the file's
+`session.history` adds nothing to a resumed run), then a `tool_result` per open call, in the order of the calls,
+without hooks (§7, §8 step 1), and the loop goes on at step 3 without a user message: `pre_request` runs first, so a
+resumed conversation that has grown too long compacts before its first request, as any run's does (§5.4,
+Appendix A.3). The resumed messages and results are no calls of the new run (no view, no count); its `session_start`
+hooks run and its context messages are its own. The deferring run's log ends `deferred`, the resuming run's starts
+from its `resume` entry: each replays alone. `carry` (Layer 3) is separate: a deferring run's `run_end` logs one too.
 
 ---
 
@@ -1955,7 +2118,7 @@ A fixture directory contains:
   (`{text}`: the host's part of the next engine text that asks for one, §8.2; none left gives `""`)
 - optional `tokens.jsonl` (`{tokens, messages?, window?}`: the host's next token count, §5.5; a count asked for with none left
   is an infrastructure failure), `history.json` (the messages a launched run starts from, §13.1) and `session.json`
-  (the session the run belongs to, §13.3)
+  (the session the run belongs to, §13.3, with a `resume` for a resumed run)
 - `expected.log.jsonl`: the log
 - `expected.requests.jsonl`: every rendered model request (§9)
 
@@ -1971,6 +2134,8 @@ itself**, i.e. exactly what a fine-tuned model would see.
 | | `{error}` | the model API failed: no response, an infrastructure failure |
 | `tools.jsonl` | `{id, ok: true, result}` / `{id, ok: false, error}` | the next answer of a tool or handler binding |
 | | `{id, unreachable: true}` | the binding couldn't be reached |
+| | `{id, deferred: true}` | the binding deferred a call of the reply (§3.3, since 0.7.8) |
+| | `{id, ok: true, result}` for a tool or handler with `launch` | one launched run's answer (§13.1): one line per run, in task order |
 | `user.jsonl` | `{text}` | the next user message |
 | `user.jsonl`, `model.jsonl` | `{end: true}` | the host ends the run here (`host_end`) |
 | `interrupts.jsonl` | `{step, source, text}` | pushed while the run was at `step` (§8): queued once the current step reaches it |
@@ -1998,7 +2163,8 @@ The replay host answers from these files in order. A model `error`, an `unreacha
 tools line whose `id` isn't the id being called, and a missing line in `model.jsonl` or
 `tools.jsonl` are infrastructure failures. When `user.jsonl` has no more lines, the conversation
 is over (§8 step 2). Calls that run together (`tool_concurrency: parallel`, §8) finish in the order of their lines in
-`tools.jsonl`: each line answers the first such call of its `id` not yet answered. `expected.requests.jsonl` holds one
+`tools.jsonl`: each line answers the first such call of its `id` not yet answered; a call with `launch` takes one line per
+run and finishes at its last. `expected.requests.jsonl` holds one
 canonical line per model request, in order, child runs included.
 
 **The lenient reading** (since 0.7.7, `reply_check`'s `lenient`, §9.5). A reply's text is read with the named repairs,
@@ -2073,7 +2239,7 @@ agent:
 
 ```yaml
 # title.yaml: the title agent
-spec: harness/0.7.7
+spec: harness/0.7.8
 name: session-title
 prompt: |
   You name chat sessions. Given the user's opening message, write a title of 3 to 7 words.
@@ -2129,7 +2295,7 @@ Hermes's title never enters the conversation.
 inside a template, and ends the run when a command prints its submit line:
 
 ```yaml
-spec: harness/0.7.7
+spec: harness/0.7.8
 name: mini-swe-agent
 prompt: You are a helpful assistant that can interact with a computer.
 argument_text: as_sent                 # LiteLLM sends the model's own text back
@@ -2174,6 +2340,25 @@ hooks:
     when: [{count: calls, since: "@reply", min: 1}, {count: steps, since: [todo_write, "@fired"], min: 10}]
     with: {wrap: false, text: "<system-reminder>Update the todo list.</system-reminder>"}
 ```
+
+**A.10 Ask before sending, with curators (0.7.8).** An always-on inbox bot (one run per wake-up in a session, §13.3)
+lets a send through only if a curator run per recipient allows it and then the owner approves; both guards are the
+file's ([`examples/inbox/`](../examples/inbox/)):
+
+```yaml
+handlers:
+  curators:
+    launch: { $include: curator.yaml }   # its stop hook ends with result {decision: allow} or {decision: deny, text}
+    each: call.args.to
+    max_concurrent: 3
+    join: all_allow
+hooks:
+  - { id: curators, on: pre_tool, match: send, run: curators }
+  - { id: ask-owner, on: pre_tool, match: send, run: core_defer, with: { text: "Send this message?" } }
+```
+
+A curator's deny reaches the model as the call's result; a send all curators allow ends the run `deferred`, and the
+session's next run resumes with the owner's answer (`resume`, §13.3).
 
 ---
 
@@ -2353,6 +2538,23 @@ reply text (no entry needed that). Out: a YAML reading (PR-Agent), `not` on `cha
 from `pre_request` (Stagehand), two requests of one run in flight (Skyvern), the retry count in `post_response`'s
 input (R&D-Agent), program-chosen templates (Skyvern, R&D-Agent), embeddings (R&D-Agent, DB-GPT) and every other
 single-harness row.
+
+**Resolved 2026-12-11, release 0.7.8 (the user's decision 45, review 8, from Kabinett's always-on agents):** four
+items: deferred calls with their resume in a session (§5.4, §8, §13.3), the launch family (§3.2, §13.1), `tool_order:
+activation` (§9) and a note on secrets (§13). Choices made while building, each the smallest form that keeps every
+log replaying alone: `launch` holds the harness, written `{$include: <file>}`, so the resolved file and its hash carry
+it (no separate path resolution, no file system at run time); `task` and `each` are §6's paths, a non-string task its
+canonical form (no template language); votes decide handlers and `collect` gives tools a result, a judge does either;
+`first` is left out (timing); a fan-out over no items launches nothing (a vote holds, `collect` gives `[]`); a failed
+item has no answer and fails the whole launch (no partial votes); a run's answer is its `end`'s `result`, else its
+last text, and an answer without `decision` is `allow`; `end` (and `core_end`) is allowed on `stop`, which the
+researcher's compression needs. A deferred call's `text` is the host's, never shown; only a top-level run defers;
+the run ends after the reply's calls (with `parallel`, after the calls the host runs together); a resume carries the
+whole conversation as the next request would show it, every open call needs one answer, and the resumed run starts
+with `pre_request` (it may compact) and no user message. `tool_order: activation` starts again at each turn, a reload
+and a new run, the order Nod's sessions give, and it leaves `offered: false` tools (Qwen Code's) as they were.
+Out (decision 45): events and schedules, delivery, a permissions table, memory across runs, compaction changes, side
+requests in the log, two requests of one run in flight and token budgets stay the host's.
 
 **Still open:**
 1. **Images and other non-text results:** planned for a later version, after more host runs.
