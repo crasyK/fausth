@@ -1,25 +1,97 @@
 # Changelog
 
-## Unreleased
+## 0.7.8 — 2026-12-11 (not tagged)
+
+Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.8" in its header). The user's decision 45 of
+2026-12-11 (Mouseion's brief `docs/briefs/fausth-0.7.8.md`): review 8, from Kabinett, the always-on personal agents
+(each bot a harness, one run per wake-up in a session of runs). Four items: deferred calls with their resume, the
+launch family, `tool_order: activation` and a note on secrets. Not in 0.7.8 (decision 45): events and schedules,
+delivery, a permissions table, memory across runs, compaction changes, side requests in the log, two requests of one
+run in flight, token budgets.
+
+### Moving a file from 0.7.7 to 0.7.8
+- **In the file:** change `spec: harness/0.7.7` to `spec: harness/0.7.8`. A 0.7.8 engine rejects `harness/0.7.7`.
+- **What may change in the tokens:** for a file that uses none of the new forms, nothing but `harness_hash` (the spec
+  value). Every 0.7.7 conformance fixture changed in `harness_hash` only.
+- **New file member forms:** `defer` on a `pre_tool` decision and the built-in `core_defer`; `launch`, `task`,
+  `each`, `max_concurrent` and `join` on tools and handlers; `result` on an `end`; `end` (and `core_end`) on `stop`;
+  top-level `tool_order`; `texts.deferred_expired`. A file without them is valid as before; `core_end` on `stop`, an
+  error before, is now valid.
+- **Hosts:** a tool's binding may answer a reply's call `{deferred: true}`; a run may end `deferred`
+  (`run_end.deferred` lists the calls); `session()` may carry `resume: {conversation, answers}` to resume one (the
+  engines' `conversation(harness, log)` gives the conversation); a host that runs files with `launch` gives
+  `launch(request)` (the engines' `launcher(host)` is one) and, under `tool_concurrency: parallel`, takes launch items
+  in `call_parallel`. Rust: `Host::call_parallel` takes `&[Parallel]` (`Call(id, input)` or `Launch(request)`), and
+  `Host::launch` is new.
+
+### Spec
+- **Deferred calls** (§3.3, §4, §5.4, §6, §7, §8, §8.2, §9.3, §12.2, §13.3). A `pre_tool` decision `defer` (optional
+  `text` for the host, never shown), `core_defer` (on `pre_tool` only) and a binding's `{deferred: true}` defer a call
+  of the reply: no `tool_result`, no `post_tool`, not in the view. After the reply's calls the run ends `deferred`,
+  `run_end.deferred` the ids in call order. Only a top-level run defers (a child's `defer` fails its hook, a binding's
+  is an infrastructure failure, and so is `{deferred: true}` from a handler or for a host-run call). The session's
+  `resume: {conversation, answers}` resumes: `conversation` the deferring run's messages after the context messages,
+  `answers` one per open call (`{call_id, ok: true, result}`, `{call_id, ok: false, text}`, `{call_id, expired:
+  true}`), every open call exactly once; the engine logs a `resume` entry (in place of `history`), the answers as
+  `tool_result`s without hooks, and starts a turn without a user message, `pre_request` first (a resumed run may
+  compact). New text `deferred_expired` (`{tool} was not run: no answer came in time`).
+- **The launch family** (§3.2, §5.4, §6, §13.1). `launch: <harness>` (usually `{$include: <file>}`) on a tool or
+  handler binds it to launched runs of that harness; `task` (a §6 path into the input or item), `each` (a path to a
+  list: one run per item), `max_concurrent` (the host's to honour) and `join`: on a handler `all_allow`, `any_allow`,
+  `majority`, `{quorum: n}`, on a tool `collect`, on either a judge `{launch: <harness>}` (its task the answers'
+  canonical JSON). A run's answer is the `result` of the `end` that ended it, else its last text; a handler reads an
+  answer with `decision` as that decision and any other as `allow`; a vote that fails gives the first non-`allow`
+  decision in item order; no items launch nothing (a vote holds, `collect` gives `[]`). A run without an answer fails
+  the launch. `first` is not a join (timing). `end` takes `result` (hook entry, `run_end` when it ends the run) and is
+  allowed on `stop`, as is `core_end`.
+- **`tool_order: activation`** (§2, §9): tools in the order they became offered, reset to member order at
+  `run_start`, each `user` entry and `harness_changed`; a tool whose `offered` turns non-empty at a `values` entry
+  goes last. `offered: false` tools are untouched.
+- **Secrets** (§13, non-normative): credentials live in bindings, never in host values, hook texts, results or a
+  deferred call's text or answer.
+- Appendix A.10 (the inbox example), Appendix B (the choices made while building).
+
+### Engines (Python, TypeScript, Rust)
+- Defer, the `deferred` run end, `resume` with its checks, `conversation(harness, log)`; `launch` on tools and
+  handlers with every join, the host's `launch`, launch items in parallel calls, `launcher(host)` and
+  `final_answer(log)`; `end` with `result`; `tool_order: activation` (`activation_order`). The launch binding
+  (`harness_binding`) answers with a run's `result` when it has one and treats a `deferred` run as one without an
+  answer.
+- Fixed: a launched run asked its launching host for a session in Python (`_OneTask` passed `session()` through); a
+  launched run belongs to no session.
+- Tests: `test_v078.py`, `v078.test.ts`, `tests/v078.rs` (the failures a fixture can't show, and `examples/inbox/`).
+
+### Conformance
+- Every file on `harness/0.7.8` (expected files changed in `harness_hash` only); 11 `v078-*` fixtures (defer by hook,
+  by binding, two in one parallel reply; resume approve, deny and expire, resume that compacts; launched tools,
+  launched runs among parallel calls, launched votes, `end` with `result`, `tool_order: activation`);
+  `valid/v078-features.yaml` and 16 `invalid/v078-*` files; `invalid/v074-core-end-on-stop.yaml` became
+  `v074-core-end-on-user-prompt.yaml`.
+
+### Examples
+- `examples/inbox/`: an inbox bot whose `send` passes three curator runs (`each` recipient, `all_allow`) and then
+  waits for the owner (`core_defer`); README with the host's part.
+
+### Also in 0.7.8: chess leaves Fausth
 
 The user's decision 44 of 2026-12-10: Fausth keeps the spec, the three engines and conformance; the chess harness,
 its tools and the browser host move to Mouseion as one entry (`chess-legal-first`), taken from tag `v0.7.7`. No
-normative change: files stay `spec: harness/0.7.7`, and every conformance fixture replays as before.
+normative change.
 
-### Spec
+#### Spec
 - **§2's worked example** is a notes harness (`notes_list`, `notes_read`, `notes_write`; hooks `list-first` and
   `read-before-write` on `core_called_since`; limits) with the deployment's bindings, in place of the chess harness
   from `cb-ability-v1`. The examples of §5.3 (hook input), §6 (seen results, a list of ids) and §8.1 (argument
-  reasons) use its tools. Appendix B's note on the first hosts says where they went. "Unreleased" note in the header.
+  reasons) use its tools. Appendix B's note on the first hosts says where they went. "Also in 0.7.8" note in the header.
 
-### Removed
+#### Removed
 - `examples/chess/` (the harness and its KIT deployment), `engines/py/fausth/chess_tools.py`,
   `engines/py/tests/test_chess_tools.py`, the `chess` extra and python-chess in `dev`; `hosts/web/` (the browser
   host with chess.js tools; its workspace entry, `test:web`/`build:web` scripts, CI job and lockfile entries);
   `conformance/chess-tools.json`.
 - `docs/build-plan-v0.4.md` moved to `docs/archive/` (release 0.5.0's finished plan, which names those hosts).
 
-### Added
+#### Added
 - `examples/notes/`: §2's harness, `deployment.yaml` (any Chat Completions endpoint; OpenRouter as written) and
   `notes_tools.py`, the tools as script bindings that keep the notes in the run's state.
 - Python host: a script binding's module may be a file `<module>.py` next to the deployment file (an example's own
