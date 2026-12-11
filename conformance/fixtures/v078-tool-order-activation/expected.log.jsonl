@@ -1,10 +1,10 @@
-{"depth":0,"harness_hash":"ce84d696c52c92582afe947204640d27b1951ac048437036586b992a59d087eb","seq":1,"type":"run_start"}
-{"seq":2,"type":"values","values":{"LOADED_PAY":""}}
+{"depth":0,"harness_hash":"a97e86714ec187d0272ed9ccb1df1e9b8612a285bf048e3fb2e0c3bfa3ce427f","seq":1,"type":"run_start"}
+{"seq":2,"type":"values","values":{"LOADED_FETCH":"","LOADED_PAY":""}}
 {"seq":3,"text":"You keep an inbox.","type":"system"}
-{"seq":4,"text":"Load pay.","type":"user"}
+{"seq":4,"text":"Load pay and fetch.","type":"user"}
 {"seq":5,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"call_1","tool":"read"}],"type":"assistant"}
-{"call_id":"call_1","ok":true,"result":"pay loaded","seq":6,"tool":"read","type":"tool_result"}
-{"seq":7,"type":"values","values":{"LOADED_PAY":"1"}}
+{"call_id":"call_1","ok":true,"result":"pay and fetch loaded","seq":6,"tool":"read","type":"tool_result"}
+{"seq":7,"type":"values","values":{"LOADED_FETCH":"2","LOADED_PAY":"1"}}
 {"seq":8,"step":2,"text":"Loaded.","tool_calls":[],"type":"assistant"}
 {"seq":9,"text":"Again.","type":"user"}
 {"seq":10,"step":3,"text":"Same.","tool_calls":[],"type":"assistant"}

@@ -548,10 +548,24 @@ function offeredWith(harness: Harness, id: string, values: Record<string, string
   return !(offered === false || (typeof offered === "string" && live(harness, offered, values) === ""));
 }
 
+/** How tools offered at the same `values` entry are ordered (§9): by their filled `offered` text, shorter first, then
+ * by code points. */
+function activationKey(harness: Harness, id: string, values: Record<string, string>): number[] {
+  const offered = harness.tools![id]!.offered;
+  return Array.from(typeof offered === "string" ? live(harness, offered, values) : "", (c) => c.codePointAt(0)!);
+}
+
+function compareKeys(a: number[], b: number[]): number {
+  if (a.length !== b.length) return a.length - b.length;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
+  return 0;
+}
+
 /** The order of the tools under `tool_order: activation` (§9): those offered when the run starts, a turn starts (a
  * `user` entry) or the harness is replaced, in member order; then each tool whose `offered` turns non-empty at a
- * `values` entry after those already offered (several at once in member order); one that stops being offered leaves
- * the order. The tools never offered follow in member order (the request leaves them out). */
+ * `values` entry after those already offered (several at once by their filled `offered` texts, a shorter one first,
+ * then by code points, else in member order: a host's counter gives the order it loaded them in); one that stops
+ * being offered leaves the order. The tools never offered follow in member order (the request leaves them out). */
 export function activationOrder(harness: Harness, entries: readonly Entry[], scope: Scope): string[] {
   const ids = toolIds(harness);
   const values: Record<string, string> = {};
@@ -561,7 +575,9 @@ export function activationOrder(harness: Harness, entries: readonly Entry[], sco
     if (e.type === "values") {
       Object.assign(values, e.values as Record<string, string>);
       const now = ids.filter((t) => offeredWith(harness, t, values));
-      order = [...order.filter((t) => now.includes(t)), ...now.filter((t) => !order.includes(t))];
+      const added = now.filter((t) => !order.includes(t)).map((t) => ({ t, key: activationKey(harness, t, values) }));
+      added.sort((a, b) => compareKeys(a.key, b.key)); // stable: member order between equals
+      order = [...order.filter((t) => now.includes(t)), ...added.map((x) => x.t)];
     } else if (e.type === "run_start" || e.type === "user" || e.type === "harness_changed") {
       order = ids.filter((t) => offeredWith(harness, t, values));
     }

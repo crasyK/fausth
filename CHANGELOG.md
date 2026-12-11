@@ -46,7 +46,8 @@ run in flight, token budgets.
   allowed on `stop`, as is `core_end`.
 - **`tool_order: activation`** (§2, §9): tools in the order they became offered, reset to member order at
   `run_start`, each `user` entry and `harness_changed`; a tool whose `offered` turns non-empty at a `values` entry
-  goes last. `offered: false` tools are untouched.
+  goes last; several at once by their filled `offered` texts (shorter first, then code points; a host's load counter
+  gives its loading order), else in member order. `offered: false` tools are untouched.
 - **Secrets** (§13, non-normative): credentials live in bindings, never in host values, hook texts, results or a
   deferred call's text or answer.
 - Appendix A.10 (the inbox example), Appendix B (the choices made while building).

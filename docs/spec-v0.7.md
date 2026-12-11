@@ -1461,10 +1461,11 @@ declares it, and one it drops is gone (§12.3); a child run offers its own harne
 appends a tool its skills load to the end of the list. The run's tools are ordered by when they became offered: at
 `run_start`, at each `user` entry (a turn starts) and at `harness_changed` (§12.3) the order is the member order of
 the tools offered then; at a `values` entry (§2.1), a tool whose `offered` string turns non-empty goes after the
-tools already offered (several at once in member order), and one that stops being offered leaves the order. The
-request offers the tools in that order, the rules above deciding which. The order is a function of the log, so a
-replay renders it alone. (Qwen Code's tools that are never offered, `offered: false`, are untouched by it.) `output`
-schemas are not shown. An assistant message repeats its log entry's `text` and `tool_calls` (without
+tools already offered (several at once by their filled `offered` texts, a shorter one first, then by code points,
+else in member order: a host that counts its loads, `1`, `2`, …, gives the order it loaded them in), and one that
+stops being offered leaves the order. The request offers the tools in that order, the rules above deciding which.
+The order is a function of the log, so a replay renders it alone. (Qwen Code's tools that are never offered,
+`offered: false`, are untouched by it.) `output` schemas are not shown. An assistant message repeats its log entry's `text` and `tool_calls` (without
 `malformed`), as a `post_response` `modify` and a `pre_check` `modify` with `shown: modified` changed them
 (§5.4), and its `reasoning` and `reasoning_opaque` when the entry has them (§7); `usage`, `finish` and `failure`
 are not part of the request. An assistant message's calls and tool messages show the name of §8.3 (`name_shown`).
@@ -2552,7 +2553,9 @@ researcher's compression needs. A deferred call's `text` is the host's, never sh
 the run ends after the reply's calls (with `parallel`, after the calls the host runs together); a resume carries the
 whole conversation as the next request would show it, every open call needs one answer, and the resumed run starts
 with `pre_request` (it may compact) and no user message. `tool_order: activation` starts again at each turn, a reload
-and a new run, the order Nod's sessions give, and it leaves `offered: false` tools (Qwen Code's) as they were.
+and a new run, the order Nod's sessions give; tools offered at the same `values` entry go by their filled `offered`
+texts (shorter first, then code points), so a host's load counter gives Nod's loading order, and member order
+between equal texts; it leaves `offered: false` tools (Qwen Code's) as they were.
 Out (decision 45): events and schedules, delivery, a permissions table, memory across runs, compaction changes, side
 requests in the log, two requests of one run in flight and token budgets stay the host's.
 

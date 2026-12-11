@@ -533,11 +533,20 @@ def _offered(harness: dict[str, Any], tid: str, values: dict[str, str]) -> bool:
     return not (offered is False or (isinstance(offered, str) and _live(harness, offered, values) == ""))
 
 
+def _activation_key(harness: dict[str, Any], tid: str, values: dict[str, str]) -> tuple[int, str]:
+    """How tools offered at the same `values` entry are ordered (§9): by their filled `offered` text, shorter first."""
+    offered = harness["tools"][tid].get("offered", True)
+    text = _live(harness, offered, values) if isinstance(offered, str) else ""
+    return len(text), text
+
+
 def activation_order(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> list[str]:
     """The order of the tools under `tool_order: activation` (§9, 0.7.8): those offered when the run starts, a turn
     starts (a `user` entry) or the harness is replaced, in member order; then each tool whose `offered` turns non-empty
-    at a `values` entry after those already offered (several at once in member order); one that stops being offered
-    leaves the order. The tools never offered follow in member order (the request leaves them out)."""
+    at a `values` entry after those already offered (several at once by their filled `offered` texts, a shorter one
+    first, then by code points, else in member order: a host's counter gives the order it loaded them in); one that
+    stops being offered leaves the order. The tools never offered follow in member order (the request leaves them
+    out)."""
     ids = tool_ids(harness)
     values: dict[str, str] = {}
     order: list[str] = []
@@ -547,7 +556,8 @@ def activation_order(harness: dict[str, Any], entries: list[dict[str, Any]], sco
         if e["type"] == "values":
             values.update(e["values"])
             now = [t for t in ids if _offered(harness, t, values)]
-            order = [t for t in order if t in now] + [t for t in now if t not in order]
+            new = sorted((t for t in now if t not in order), key=lambda t: _activation_key(harness, t, values))
+            order = [t for t in order if t in now] + new
         elif e["type"] in ("run_start", "user", "harness_changed"):
             order = [t for t in ids if _offered(harness, t, values)]
     return order + [t for t in ids if t not in order]

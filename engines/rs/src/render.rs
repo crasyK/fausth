@@ -1105,10 +1105,21 @@ fn offered(harness: &Harness, id: &str, values: &Map) -> bool {
     }
 }
 
+/// How tools offered at the same `values` entry are ordered (§9): by their filled `offered` text, shorter first (a
+/// String's order is its code points').
+fn activation_key(harness: &Harness, id: &str, values: &Map) -> (usize, String) {
+    let text = match harness.tool(id).and_then(|t| t.get("offered")) {
+        Some(Value::String(o)) => live(harness, o, values),
+        _ => String::new(),
+    };
+    (text.chars().count(), text)
+}
+
 /// The order of the tools under `tool_order: activation` (§9): those offered when the run starts, a turn starts (a
 /// `user` entry) or the harness is replaced, in member order; then each tool whose `offered` turns non-empty at a
-/// `values` entry after those already offered (several at once in member order); one that stops being offered
-/// leaves the order. The tools never offered follow in member order (the request leaves them out).
+/// `values` entry after those already offered (several at once by their filled `offered` texts, a shorter one first,
+/// then by code points, else in member order: a host's counter gives the order it loaded them in); one that stops
+/// being offered leaves the order. The tools never offered follow in member order (the request leaves them out).
 pub fn activation_order(harness: &Harness, entries: &[Entry], scope: &Scope) -> Vec<String> {
     let ids = harness.tool_ids();
     let mut values = Map::new();
@@ -1121,11 +1132,9 @@ pub fn activation_order(harness: &Harness, entries: &[Entry], scope: &Scope) -> 
                 }
                 let now: Vec<String> = ids.iter().filter(|t| offered(harness, t, &values)).cloned().collect();
                 order.retain(|t| now.contains(t));
-                for t in now {
-                    if !order.contains(&t) {
-                        order.push(t);
-                    }
-                }
+                let mut new: Vec<String> = now.into_iter().filter(|t| !order.contains(t)).collect();
+                new.sort_by_cached_key(|t| activation_key(harness, t, &values)); // stable: member order between equals
+                order.extend(new);
             }
             "run_start" | "user" | "harness_changed" => {
                 order = ids.iter().filter(|t| offered(harness, t, &values)).cloned().collect();

@@ -199,8 +199,9 @@ interleaved with the other call's, finishing at its last. `v078-launch-votes`: h
 `all_allow` failing on one deny (the first non-allow in item order is the decision), `{quorum: 2}` holding, a single
 run's `modify`, `majority` holding and failing, `any_allow` holding. `v078-end-result`: a `stop` handler with
 `launch` and `history` whose run's answer is `{decision: end, result}`: `end` on `stop`, the `result` in the hook
-entry and in `run_end`. `v078-tool-order-activation`: `tool_order: activation`, a tool whose `offered` turns
-non-empty at a `values` entry appended after the others, and the member order back at the next turn. Each engine's
+entry and in `run_end`. `v078-tool-order-activation`: `tool_order: activation`, two tools whose `offered`
+turns non-empty at one `values` entry appended after the others in the order of their texts (the host's counter:
+`pay` `1` before `fetch` `2`, against member order), and the member order back at the next turn. Each engine's
 tests check the failures a fixture can't show (`test_v078.py`, `v078.test.ts`, `tests/v078.rs`). The harness files
 `valid/v078-features.yaml` and `invalid/v078-*` (16, with the 0.7.7 file) check the structure.
 
