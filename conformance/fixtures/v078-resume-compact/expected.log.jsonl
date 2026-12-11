@@ -1,0 +1,7 @@
+{"depth":0,"harness_hash":"45a4fc5a9763769576b43d5a9abbd5a4835a080d38c42172dd08f478883bd5e1","seq":1,"session":{"id":"inbox","position":2},"type":"run_start"}
+{"seq":2,"text":"You keep an inbox.","type":"system"}
+{"messages":[{"role":"user","text":"Answer Ann."},{"reasoning":"Read first.","role":"assistant","text":"","tool_calls":[{"args":{},"call_id":"call_1","tool":"read"},{"args":{"to":["ann"]},"call_id":"call_2","tool":"send"}]},{"call_id":"call_1","role":"tool","text":"Ann: lunch?","tool":"read"}],"seq":3,"type":"resume"}
+{"call_id":"call_2","ok":true,"result":"sent","seq":4,"tool":"send","type":"tool_result"}
+{"decision":"replace_context","event":"pre_request","hook":"compact","keep":3,"seq":5,"text":"Summary: Ann asked for lunch; the answer went out.","type":"hook","wrap":false}
+{"seq":6,"step":1,"text":"Done.","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":7,"type":"run_end"}

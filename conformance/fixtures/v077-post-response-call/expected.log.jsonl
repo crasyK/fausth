@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"a38a8fe4d86375a45e43762b2effa9559f5ad9f5f73b48b5ba4ae6c33eb3a072","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"88c4e6a67d6fd7ab2d83d7bed848b7e39915b70b9b40f37a826d6200e4b984f0","seq":1,"type":"run_start"}
 {"seq":2,"text":"Answer with <action>…</action>.","type":"system"}
 {"seq":3,"text":"Click the button.","type":"user"}
 {"decision":"replace_context","event":"pre_request","hook":"step","messages":[{"role":"user","text":"Page 1: a button [13]."}],"seq":4,"type":"hook"}

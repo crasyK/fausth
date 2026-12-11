@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"01e692f5fbb3ec5e6de4e3000aa50ecae0a74c2b209dfe58c0ead4fe0cfa6523","seq":1,"session":{"id":"dbgpt-conv-1","position":4},"type":"run_start"}
+{"depth":0,"harness_hash":"81a8958aa425d1a04b7e50fd0fe0617c6124d20b71112094f0abf4a72d78df2f","seq":1,"session":{"id":"dbgpt-conv-1","position":4},"type":"run_start"}
 {"seq":2,"text":"You are a data assistant.","type":"system"}
 {"messages":[{"role":"user","text":"Q2: name the largest table"},{"role":"assistant","text":"frpm","tool_calls":[]},{"role":"user","text":"Q3: how many rows does it have?"},{"role":"assistant","text":"","tool_calls":[]}],"seq":3,"type":"history"}
 {"seq":4,"text":"Q4: and the smallest?","type":"user"}

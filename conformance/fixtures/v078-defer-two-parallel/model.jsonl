@@ -1,0 +1,1 @@
+{"tool_calls": [{"tool": "pay", "args": {"invoice": 7}, "call_id": "call_1"}, {"tool": "send", "args": {"to": ["ann"]}, "call_id": "call_2"}, {"tool": "read", "args": {}, "call_id": "call_3"}]}

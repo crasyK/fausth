@@ -59,6 +59,14 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
     const { id: _, ...rest } = line;
     return rest;
   };
+  /** A launched run's answer (§13.1, §14): a line `{id, ok: true, result}`. */
+  const runAnswer = (id: string) => {
+    const line = answer(id);
+    if (line.ok !== true || Object.keys(line).length !== 2 || !("result" in line)) {
+      throw new InfraFailure(`the launched run of ${id} has no answer`);
+    }
+    return line.result;
+  };
 
   const host: Host = {
     async user() {
@@ -79,16 +87,30 @@ export async function replayFiles(files: FixtureFiles): Promise<{ log: string; r
     async call(id) {
       return answer(id);
     },
+    async launch(request) {
+      // One line per launched run, in task order (§13.1, §14).
+      return request.tasks.map(() => runAnswer(request.id));
+    },
     async callParallel(calls) {
-      // The calls finish in the order of their lines: each line answers the first call of its id not yet answered.
+      // The calls finish in the order of their lines: each line answers the first call of its id not yet answered; a
+      // launch takes one line per run and finishes at its last.
       const out: { index: number; answer: unknown }[] = [];
-      const open = calls.map((c, index) => ({ ...c, index }));
+      const open = calls.map((c, index) => ({ c, index, runs: [] as unknown[] }));
       while (open.length > 0) {
         const line = tools[0];
-        const at = line === undefined ? -1 : open.findIndex((c) => c.id === line.id);
+        const at = line === undefined ? -1 : open.findIndex((o) => o.c.id === line.id);
         if (at < 0) throw new InfraFailure("tools.jsonl has no answer for the parallel calls");
-        const [c] = open.splice(at, 1);
-        out.push({ index: c!.index, answer: answer(c!.id) });
+        const o = open[at]!;
+        if (!("launch" in o.c)) {
+          open.splice(at, 1);
+          out.push({ index: o.index, answer: answer(o.c.id) });
+          continue;
+        }
+        o.runs.push(runAnswer(o.c.id));
+        if (o.runs.length === o.c.launch.tasks.length) {
+          open.splice(at, 1);
+          out.push({ index: o.index, answer: o.runs });
+        }
       }
       return out;
     },

@@ -1,0 +1,2 @@
+{"id": "read", "ok": true, "result": "Ann: lunch?"}
+{"id": "summary", "ok": true, "result": {"decision": "end", "result": {"findings": "Ann: lunch"}, "text": "summarised"}}

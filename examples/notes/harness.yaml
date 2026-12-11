@@ -1,4 +1,4 @@
-spec: harness/0.7.7
+spec: harness/0.7.8
 name: notes-read-first
 prompt: |
   You keep the user's notes. Make the change the user asks for in the note it belongs to.

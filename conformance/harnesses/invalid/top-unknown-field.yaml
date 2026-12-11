@@ -1,4 +1,4 @@
-spec: harness/0.7.7
+spec: harness/0.7.8
 name: base
 prompt: p
 state: { legal_checked: 0 }

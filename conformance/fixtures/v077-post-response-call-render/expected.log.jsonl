@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"e15aa37375ea4972b2da61dbe35e2c543f6ef5aebd48e746968094ddaeb84e9a","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"74a6e65836a1c313219fd4170372e777a17a9cba759b03af1c2b1e46226eb70a","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Find it.","type":"user"}
 {"seq":4,"step":1,"text":"Searching.","tool_calls":[{"args":{"q":"fausth"},"args_text":"{\"q\": \"fausth\"}","call_id":"call_1","tool":"search"}],"type":"assistant"}

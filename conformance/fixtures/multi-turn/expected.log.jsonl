@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"fbca72f3fd33eeb43d123a225a1af17df45fcb2114f5951db21dad351edaec08","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"4fb03de3f2d93e9691ad4f0ff1f50e7a673d8183cd6c1fcd3dbeeedc7fd3d012","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use echo.","type":"system"}
 {"seq":3,"text":"Say hi.","type":"user"}
 {"seq":4,"step":1,"text":"Hi.","tool_calls":[],"type":"assistant"}

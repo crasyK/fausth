@@ -27,13 +27,20 @@ export interface Tool {
   deliver?: Deliver;
   /** How many calls of it one reply may run (§3.2, 0.7.6). */
   max_per_reply?: number;
+  /** The harness its launched runs run (§3.2, §13.1, 0.7.8), and how they are made and joined. */
+  launch?: Harness; task?: string; each?: string; max_concurrent?: number; join?: Join;
 }
+/** How a fan-out's answers are joined (§13.1, 0.7.8). */
+export type Join = "all_allow" | "any_allow" | "majority" | "collect" | { quorum: number } | { launch: Harness };
+/** The votes among the joins: each run's answer read as a hook decision. */
+export const VOTES = ["all_allow", "any_allow", "majority"];
 /** How a detached run's result reaches the run that launched it (§13.2). */
 export type Deliver = "next_turn" | "pending";
 export interface Handler {
   description?: string; input?: Schema; detach?: boolean; deliver?: Deliver;
   /** Its launched run starts from the caller's history (§13.1). */
   history?: HistorySelection;
+  launch?: Harness; task?: string; each?: string; max_concurrent?: number; join?: Join;
 }
 /** Request parameters (§9.5). */
 export interface RequestParams {
@@ -72,7 +79,8 @@ export interface Limits {
   max_context_text?: number;
   timeout_ms?: number;
 }
-export type TextName = "unknown_tool" | "invalid_arguments" | "malformed_arguments" | "tool_error" | "over_reply_limit";
+export type TextName = "unknown_tool" | "invalid_arguments" | "malformed_arguments" | "tool_error" | "over_reply_limit"
+  | "deferred_expired";
 export interface Harness {
   spec: string;
   name: string;
@@ -95,10 +103,12 @@ export interface Harness {
   start?: "user" | "request";
   /** How the run starts from its session's earlier runs (§13.3, 0.7.7). */
   session?: { history?: SessionHistory };
+  /** The order of the offered tools (§9, 0.7.8): member order, or the order they were activated in. */
+  tool_order?: "member" | "activation";
 }
 
-/** The only spec value this engine runs: a 0.7.7 engine runs only `harness/0.7.7` files (spec, Versions). */
-export const SPEC = "harness/0.7.7";
+/** The only spec value this engine runs: a 0.7.8 engine runs only `harness/0.7.8` files (spec, Versions). */
+export const SPEC = "harness/0.7.8";
 
 /** The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3). */
 export const TEXTS: Record<TextName, { placeholders: string[]; default?: string }> = {
@@ -109,6 +119,7 @@ export const TEXTS: Record<TextName, { placeholders: string[]; default?: string 
   },
   tool_error: { placeholders: ["error"] },
   over_reply_limit: { placeholders: ["tool", "max"], default: "{tool} was not run: at most {max} calls of it per reply" },
+  deferred_expired: { placeholders: ["tool"], default: "{tool} was not run: no answer came in time" },
 };
 const PLACEHOLDER = /\{([a-z_]+)(:json)?\}/g;
 
@@ -336,7 +347,7 @@ export function fillHostValues(harness: Harness, values: Record<string, unknown>
 }
 
 export const BUILT_INS = new Set(["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end",
-  "core_replace"]);
+  "core_replace", "core_defer"]);
 /** The events whose hook input has `context` (§5.3). */
 export const CONTEXT_EVENTS = new Set<Event>(["pre_request", "post_response", "stop", "post_tool"]);
 
@@ -395,6 +406,22 @@ function toJson(v: unknown): Json {
 const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
 const checkStructure = ajv.compile(schema07);
 
+/** A tool's or handler's `launch` (§3.2, §13.1): a valid harness, and a join that fits: votes on a handler only,
+ * `collect` on a tool only, a judge's harness valid. */
+function launchErrors(where: string, d: Tool | Handler, tool: boolean): string[] {
+  const errors: string[] = [];
+  if (d.launch !== undefined) errors.push(...harnessErrors(d.launch).map((e) => `${where}.launch: ${e}`));
+  const join = d.join;
+  if (typeof join === "object" && join !== null && "launch" in join) {
+    errors.push(...harnessErrors(join.launch).map((e) => `${where}.join.launch: ${e}`));
+  } else if (join === "collect" && !tool) {
+    errors.push(`${where}.join: collect gives a list, not a hook decision`);
+  } else if (join !== undefined && tool && (typeof join === "object" || VOTES.includes(join))) {
+    errors.push(`${where}.join: a vote decides a hook, not a tool's result`);
+  }
+  return errors;
+}
+
 /** What is wrong with a harness; empty if it is valid. */
 export function harnessErrors(value: unknown): string[] {
   try {
@@ -410,6 +437,8 @@ export function harnessErrors(value: unknown): string[] {
   const handlers = h.handlers ?? {};
   const errors: string[] = [];
 
+  for (const [id, x] of Object.entries(tools)) errors.push(...launchErrors(`tools.${id}`, x, true));
+  for (const [id, x] of Object.entries(handlers)) errors.push(...launchErrors(`handlers.${id}`, x, false));
   for (const [id, x] of Object.entries(handlers)) {
     if (Object.hasOwn(tools, id)) errors.push(`${id}: declared as a tool and as a handler`);
     if (x.history?.strip !== undefined && !compiles(x.history.strip)) errors.push(`handlers.${id}.history.strip: not a valid regular expression`);

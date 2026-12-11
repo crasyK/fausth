@@ -42,7 +42,7 @@ def test_packaged_schema_is_the_repo_schema():
 
 
 # 0.6 (§2, §8.2, §9): the tool order, the hash that sees it, and the texts' placeholders.
-def ordered(spec="harness/0.7.7"):
+def ordered(spec="harness/0.7.8"):
     return read_harness(f"""spec: {spec}
 name: n
 prompt: p

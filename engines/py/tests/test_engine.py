@@ -4,7 +4,7 @@ import pytest
 from fausth.engine import run
 
 HARNESS = {
-    "spec": "harness/0.7.7", "name": "n", "prompt": "p",
+    "spec": "harness/0.7.8", "name": "n", "prompt": "p",
     "tools": {"edit": {"description": "Edit.", "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}}},
     "texts": {"invalid_arguments": 'Validation failed for tool "{tool}":\n{reasons}'},
 }
@@ -104,7 +104,7 @@ class _FormatHost:
         return []
 
 
-FORMAT = {"spec": "harness/0.7.7", "name": "f", "prompt": "p", "handlers": {"check": {}},
+FORMAT = {"spec": "harness/0.7.8", "name": "f", "prompt": "p", "handlers": {"check": {}},
           "hooks": [{"id": "check", "on": "post_response", "run": "check"}],
           "request": {"response_format": {"name": "answer", "schema": {
               "type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}}}}

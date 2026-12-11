@@ -1,0 +1,3 @@
+{"id": "gate", "ok": true, "result": {"decision": "defer"}}
+{"id": "read", "ok": true, "result": "Ann: lunch?"}
+{"id": "pay", "deferred": true}

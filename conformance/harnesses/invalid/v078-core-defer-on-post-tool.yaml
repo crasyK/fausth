@@ -1,0 +1,7 @@
+spec: harness/0.7.8
+name: base
+prompt: p
+tools:
+  t: { description: t, input: { type: object } }
+hooks:
+  - { id: x, on: post_tool, run: core_defer }

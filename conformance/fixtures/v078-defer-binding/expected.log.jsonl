@@ -1,0 +1,5 @@
+{"depth":0,"harness_hash":"0316ea47cf10e2447a585b073be8872402f1735825d5123e1a3d73bba9f8d6e0","seq":1,"type":"run_start"}
+{"seq":2,"text":"You keep an inbox.","type":"system"}
+{"seq":3,"text":"Pay the invoice.","type":"user"}
+{"seq":4,"step":1,"text":"Paying.","tool_calls":[{"args":{"invoice":7},"call_id":"call_1","tool":"pay"}],"type":"assistant"}
+{"deferred":["call_1"],"reason":"deferred","seq":5,"type":"run_end"}

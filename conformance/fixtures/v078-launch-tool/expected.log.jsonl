@@ -1,0 +1,10 @@
+{"depth":0,"harness_hash":"8e050b6db19a9ff0f00bb0cf3f7d22b40ce5c533372cbaf46315b66ab42e97a3","seq":1,"type":"run_start"}
+{"seq":2,"text":"You keep an inbox.","type":"system"}
+{"seq":3,"text":"Find out.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"topic":"tides"},"call_id":"call_1","tool":"research"},{"args":{"sources":["a",{"b":1}]},"call_id":"call_2","tool":"survey"},{"args":{"sources":[{"q":"x?"},{"q":"y?"}]},"call_id":"call_3","tool":"judged"},{"args":{"sources":[]},"call_id":"call_4","tool":"none"}],"type":"assistant"}
+{"call_id":"call_1","ok":true,"result":"Tides follow the moon.","seq":5,"tool":"research","type":"tool_result"}
+{"call_id":"call_2","ok":true,"result":["from a",{"b":"yes"}],"seq":6,"tool":"survey","type":"tool_result"}
+{"call_id":"call_3","ok":true,"result":"Both agree.","seq":7,"tool":"judged","type":"tool_result"}
+{"call_id":"call_4","ok":true,"result":[],"seq":8,"tool":"none","type":"tool_result"}
+{"seq":9,"step":2,"text":"Found.","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":10,"type":"run_end"}

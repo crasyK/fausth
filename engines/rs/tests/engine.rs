@@ -11,7 +11,7 @@ use fausth::{run, Harness, Log};
 
 fn harness() -> Harness {
     Harness::new(json(
-        r#"{"spec": "harness/0.7.7", "name": "n", "prompt": "p",
+        r#"{"spec": "harness/0.7.8", "name": "n", "prompt": "p",
             "tools": {"edit": {"description": "Edit.", "input": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}}},
             "texts": {"invalid_arguments": "Validation failed for tool \"{tool}\":\n{reasons}"}}"#,
     ))
@@ -181,7 +181,7 @@ fn seen_replies(harness: &str, texts: &[&str]) -> Vec<String> {
 /// A harness whose post_response hook runs `check`, with the given request parameters.
 fn format_harness(request: &str) -> String {
     format!(
-        r#"{{"spec": "harness/0.7.7", "name": "f", "prompt": "p", "handlers": {{"check": {{}}}},
+        r#"{{"spec": "harness/0.7.8", "name": "f", "prompt": "p", "handlers": {{"check": {{}}}},
             "hooks": [{{"id": "check", "on": "post_response", "run": "check"}}], "request": {request}}}"#
     )
 }

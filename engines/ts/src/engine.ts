@@ -1,7 +1,7 @@
 // The run loop (spec §8), hooks (§5, §6) and child runs (§10).
 import {
   SPAWN_INPUT, TEXTS, TURN, fill, fillWith, harnessErrors, harnessHash, liveNames, refreshNames, resolveTool,
-  withHasPlaceholders, type Event, type Harness, type Hook, type RequestParams, type ResponseFormat, type TextName,
+  withHasPlaceholders, type Event, type Handler, type Harness, type Hook, type Tool, type RequestParams, type ResponseFormat, type TextName,
 } from "./harness.js";
 import * as cond from "./conditions.js";
 import { Log, TOP, callId, inScope, view, type Scope, type ViewEntry } from "./log.js";
@@ -65,16 +65,24 @@ export interface Host {
   waitDetached?(): Promise<unknown[]>;
   /** Optional: run a reply's calls together (`tool_concurrency: parallel`, §8): the answers with the index of their
    * call, in the order they finished. A host without it calls them one after another. */
-  callParallel?(calls: { id: string; input: Json }[]): Promise<{ index: number; answer: unknown }[]>;
+  callParallel?(calls: ({ id: string; input: Json } | { id: string; launch: LaunchRequest })[]): Promise<{ index: number; answer: unknown }[]>;
+  /** Optional: run the launched runs of a tool or handler with `launch` (§3.2, §13.1): the answers, one per task in
+   * task order, each the run's answer (its `end`'s `result`, else its last assistant text). A run without an answer
+   * throws InfraFailure. In `callParallel`, `{id, launch}` items stand for such a launch; their answer is this list. */
+  launch?(request: LaunchRequest): Promise<unknown>;
   /** Optional: the host's count of a hook's request (§5.5), `{tokens}` or `{tokens, messages}`, for a hook whose `when`
    * or `cut` counts tokens; `input` is the hook input without `view`. */
   tokens?(input: Json): unknown;
   /** Optional: the messages a launched run starts from (§13.1), or null; asked once, at the run's start. */
   history?(): unknown;
-  /** Optional: the session a top-level run belongs to (§13.3), `{id, position, runs?, carry?}`, or null; asked once,
-   * before `run_start`. */
+  /** Optional: the session a top-level run belongs to (§13.3), `{id, position, runs?, carry?, resume?}`, or null;
+   * asked once, before `run_start`. */
   session?(): unknown;
 }
+
+/** What the host launches for a tool or handler with `launch` (§13.1): the harness, one task per run, the caller's
+ * history for a handler that takes it, and how many may run at once. */
+export interface LaunchRequest { id: string; harness: Json; tasks: string[]; history?: Json; max_concurrent?: number }
 
 export class InfraFailure extends Error {}
 /** Thrown by a host to end the run (its user left, `timeout_ms` passed): `host_end` (§12.2). */
@@ -94,20 +102,20 @@ const ALLOWED: Record<Event, string[]> = {
   pre_request: ["replace_context", "add_context", "rewrite", "end"],
   post_response: ["modify", "retry", "end"],
   pre_check: ["modify", "reject"],
-  pre_tool: ["deny", "modify", "add_context"],
+  pre_tool: ["deny", "modify", "add_context", "defer"],
   post_tool: ["replace", "add_context", "end"],
-  stop: ["continue", "add_context"],
+  stop: ["continue", "add_context", "end"],
   interrupt: ["deny", "add_context"],
 };
 const PUSH_BACK: Partial<Record<Event, string>> = {
   pre_tool: "deny", user_prompt: "deny", interrupt: "deny", stop: "continue", post_tool: "add_context",
 };
-const ENDS_CHAIN = new Set(["deny", "continue", "retry", "end", "reject"]);
+const ENDS_CHAIN = new Set(["deny", "continue", "retry", "end", "reject", "defer"]);
 /** The members a `hook` entry logs when its decision has them (§7). */
 const LOGGED = [
   "text", "args", "shown", "args_text", "calls", "keep", "wrap", "message", "messages", "system", "keep_reply", "replace_context",
   "role", "join", "lead", "before", "transient", "request", "sticky", "results",
-  "call", "render", "carry",
+  "call", "render", "carry", "result",
 ] as const;
 /** The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays. */
 const PLACEMENT = ["role", "join", "lead", "transient"] as const;
@@ -131,6 +139,8 @@ interface Decision extends Replacement {
   sticky?: boolean; results?: { call_id: string; text: string }[];
   /** A `post_response` decision's host-run calls and whether they render (§5.4); a `stop` decision's carry (§13.3). */
   call?: HostCall[]; render?: boolean; carry?: string;
+  /** An `end` decision's result (§5.4, §13.1). */
+  result?: Json;
   /** A pre_check hook's own `args_text`, as it gave it (not logged as such). */
   given?: string;
 }
@@ -138,7 +148,10 @@ type ReplyCall = LoggedCall & { raw?: string };
 /** A host-run call: its tool and arguments; once logged, its id and argument text too (§5.4, §7). */
 interface HostCall { tool: string; args: Json; call_id?: string; args_text?: string }
 /** The host's session (§13.3). */
-interface Session { id: string; position: number; runs?: { task: string; answer: string }[]; carry?: string }
+interface Session { id: string; position: number; runs?: { task: string; answer: string }[]; carry?: string; resume?: Resume }
+/** A session's `resume` (§13.3): the deferring run's conversation, and an answer for each deferred call. */
+interface Resume { conversation: Message[]; answers: ResumeAnswer[] }
+type ResumeAnswer = { call_id: string; ok: true; result: Json } | { call_id: string; ok: false; text: string } | { call_id: string; expired: true };
 interface Reply { text: string; tool_calls: ReplyCall[]; [k: string]: Json | undefined }
 interface Members {
   call?: { tool: string; args: Json; raw?: string; malformed?: string }; result?: Answer; message?: string;
@@ -151,10 +164,10 @@ interface Members {
 interface Ready { call: LoggedCall; id: string; args: Json; spawn?: Answer | null }
 /** A hook with the run whose harness declared it (inherited hooks keep their harness, §10). */
 interface Owned { hook: Hook; owner: Run }
-type Reason = "stop" | "limit" | "infra_failure" | "host_end" | "harness_end";
+type Reason = "stop" | "limit" | "infra_failure" | "host_end" | "harness_end" | "deferred";
 
 class Ended extends Error {
-  constructor(readonly reason: "stop" | "limit" | "harness_end") {
+  constructor(readonly reason: "stop" | "limit" | "harness_end" | "deferred") {
     super(reason);
   }
 }
@@ -200,6 +213,10 @@ class Run {
   carry = "";
   /** The latest `carry` of this run's `stop` hooks, for its `run_end` (§13.3). */
   carried: string | undefined;
+  /** The `result` of the `end` that ended the run, for its `run_end` (§13.1). */
+  ended: { result: Json } | undefined;
+  /** The reply's deferred calls (§8), in the order the reply's calls run. */
+  deferred: string[] = [];
 
   constructor(
     public harness: Harness,
@@ -298,8 +315,11 @@ class Run {
       if (failed) throw new InfraFailure("malformed session");
       if (!this.parent) this.refresh(true);
       await this.start();
-      if (!this.parent) this.history();
-      if (!this.parent && this.harness.start === "request") await this.takeTurn(); // no user message first (§8 step 2)
+      const resume = this.session?.resume;
+      if (resume !== undefined) this.resume(resume);
+      else if (!this.parent) this.history();
+      // The first turn has no user message (§8 step 2, §13.3).
+      if (resume !== undefined || (!this.parent && this.harness.start === "request")) await this.takeTurn();
       let pending = task;
       for (;;) {
         let text: unknown;
@@ -334,8 +354,36 @@ class Run {
       else if (e instanceof HostEnd) reason = "host_end";
       else throw e;
     }
-    this.append("run_end", { reason, ...(this.carried !== undefined && { carry: this.carried }) });
+    const end: { [k: string]: Json } = { reason };
+    if (reason === "deferred") end.deferred = [...this.deferred];
+    if (this.carried !== undefined) end.carry = this.carried;
+    if (reason === "harness_end" && this.ended !== undefined) end.result = this.ended.result;
+    this.append("run_end", end);
     return reason;
+  }
+
+  /** A run that resumes a deferring run's conversation (§13.3): the `resume` entry, then each deferred call's answer
+   * as its `tool_result`, in the order of the calls; no hooks run for them, and they are no calls of this run. */
+  private resume(resume: Resume): void {
+    const { conversation, answers } = resume;
+    const last = conversation.findLastIndex((m) => m.role === "assistant");
+    const answered = new Set(conversation.slice(last + 1).filter((m) => m.role === "tool").map((m) => (m as { call_id: string }).call_id));
+    const calls = last >= 0 ? ((conversation[last] as { tool_calls?: LoggedCall[] }).tool_calls ?? []) : [];
+    const open = calls.filter((c) => !answered.has(c.call_id));
+    const byId = new Map(answers.map((a) => [a.call_id, a]));
+    if (open.length === 0 || byId.size !== answers.length || byId.size !== open.length || !open.every((c) => byId.has(c.call_id))) {
+      throw new InfraFailure("the resume's answers don't answer the deferred calls");
+    }
+    this.append("resume", { messages: conversation as unknown as Json });
+    for (const c of open) {
+      const a = byId.get(c.call_id)!;
+      const id = resolveTool(this.harness, c.tool);
+      let answer: Answer;
+      if ("expired" in a) answer = { ok: false, error: this.text("deferred_expired", { tool: this.shownName(c.tool) }) };
+      else if (a.ok) answer = checkAnswer({ ok: true, result: a.result }, id === undefined ? undefined : this.schemas.get(`tools.${id}.output`));
+      else answer = { ok: false, error: a.text };
+      this.result(c, id ?? c.tool, answer);
+    }
   }
 
   /** A run's first messages: the session's earlier runs as the file's `session.history` selects them (§13.3), then a
@@ -471,9 +519,15 @@ class Run {
       this.over = this.overLimit(pairs.map((p) => p[0]));
       if (this.harness.tool_concurrency === "parallel") await this.parallel(pairs);
       else for (const [call, r] of pairs) await this.toolCall(call, r);
+      if (this.deferred.length > 0) {
+        const order = pairs.map((p) => p[0].call_id);
+        this.deferred.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+        throw new Ended("deferred"); // the run waits for the deferred calls' answers (§8, §13.3)
+      }
       if (pairs.length > 0) continue;
       if (continued < this.limits.max_continues) {
         const decisions = await this.chain("stop", { message: this.lastText, continued });
+        if (decisions.some((d) => d.decision === "end")) throw new Ended("harness_end");
         if (decisions.some((d) => d.decision === "continue")) {
           continued += 1;
           continue;
@@ -543,9 +597,92 @@ class Run {
   private async toolCall(call: LoggedCall, response: ResponseCall): Promise<void> {
     const ready = await this.prepare(call, response);
     if (ready === null) return;
-    const answer = ready.spawn ?? checkAnswer(await this.host.call(ready.id, ready.args), this.schemas.get(`tools.${ready.id}.output`));
-    if (answer === null) return;
-    await this.finish(ready, answer);
+    if (ready.spawn !== undefined) {
+      if (ready.spawn !== null) await this.finish(ready, ready.spawn);
+      return;
+    }
+    const answer = this.harness.tools![ready.id]!.launch !== undefined
+      ? await this.toolLaunch(ready.id, ready.args) : await this.host.call(ready.id, ready.args);
+    await this.answered(ready, answer);
+  }
+
+  /** A call's binding answered: deferred (§3.3), or its result checked, logged and its `post_tool` hooks run. */
+  private async answered(p: Ready, answer: unknown): Promise<void> {
+    if (isObject(answer) && Object.keys(answer).length === 1 && answer.deferred === true) {
+      if (this.parent) throw new InfraFailure("a binding deferred a call of a child run");
+      this.deferred.push(p.call.call_id);
+      return;
+    }
+    await this.finish(p, checkAnswer(answer, this.schemas.get(`tools.${p.id}.output`)));
+  }
+
+  /** A tool bound to launched runs (§13.1): the run's answer, a fan-out's list (`collect`), or its judge's answer as
+   * the result. */
+  private async toolLaunch(id: string, args: Json, answers?: Json[]): Promise<Answer> {
+    const decl = this.harness.tools![id]!;
+    answers ??= await this.launched(id, this.launchRequest(id, decl, args));
+    if (isObject(decl.join) && "launch" in decl.join) {
+      answers = await this.launched(id, { id, harness: decl.join.launch as unknown as Json, tasks: [canonical(answers)] });
+    }
+    return { ok: true, result: decl.join === "collect" ? answers : answers[0]! };
+  }
+
+  /** What the host launches for a tool or handler with `launch` (§13.1): a task for the input or for each item of the
+   * list at `each`, and the caller's history for a handler that takes it. */
+  private launchRequest(id: string, decl: Tool | Handler, input: Json, context?: Json): LaunchRequest {
+    let items: Json[];
+    if (decl.each !== undefined) {
+      const v = at(input, decl.each);
+      if (!Array.isArray(v)) throw new InfraFailure(`${id}: each does not give a list`);
+      items = v;
+    } else items = [input];
+    const tasks = items.map((item) => {
+      const v = decl.task !== undefined ? at(item, decl.task) : item;
+      if (v === undefined) throw new InfraFailure(`${id}: the task's path leads nowhere`);
+      return typeof v === "string" ? v : canonical(v);
+    });
+    const request: LaunchRequest = { id, harness: decl.launch as unknown as Json, tasks };
+    const history = (decl as Handler).history;
+    if (history !== undefined) {
+      if (!Array.isArray(context)) throw new InfraFailure(`${id}: no context for the history`);
+      request.history = cond.selectHistory(context as unknown as Message[], history) as unknown as Json;
+    }
+    if (decl.max_concurrent !== undefined) request.max_concurrent = decl.max_concurrent;
+    return request;
+  }
+
+  /** The host's answers to a launch request: one JSON value per task, in task order (§13.1). */
+  private async launched(id: string, request: LaunchRequest): Promise<Json[]> {
+    if (request.tasks.length === 0) return [];
+    if (!this.host.launch) throw new InfraFailure(`${id}: the host launches no runs`);
+    const answers = await this.host.launch(request);
+    if (!Array.isArray(answers) || answers.length !== request.tasks.length || !isJson(answers)) {
+      throw new InfraFailure(`${id}: malformed launch answers`);
+    }
+    return answers as Json[];
+  }
+
+  /** A handler's answer (§3.3): its binding's, or for a handler with `launch` the decision its runs give (§13.1): a
+   * run's answer that is an object with `decision` is that decision, any other answer `allow`; a vote holds or gives
+   * the first answer in item order that isn't `allow`; a judge's answer is the decision. */
+  private async handlerAnswer(hid: string, input: { [k: string]: Json }): Promise<unknown> {
+    const decl = this.harness.handlers?.[hid];
+    if (decl === undefined || decl.launch === undefined) return this.host.call(hid, input);
+    const answers = await this.launched(hid, this.launchRequest(hid, decl, input, input.context));
+    const asDecision = (a: Json): Json => (isObject(a) && "decision" in a ? a : { decision: "allow" });
+    const join = decl.join;
+    if (isObject(join) && "launch" in join) {
+      const judged = await this.launched(hid, { id: hid, harness: join.launch as unknown as Json, tasks: [canonical(answers)] });
+      return { ok: true, result: asDecision(judged[0]!) };
+    }
+    const decisions = answers.map(asDecision) as { [k: string]: Json }[];
+    if (join === undefined) return { ok: true, result: decisions[0]! };
+    const allows = decisions.filter((a) => a.decision === "allow").length;
+    const n = decisions.length;
+    const holds = n === 0 || (join === "all_allow" && allows === n) || (join === "any_allow" && allows > 0)
+      || (join === "majority" && 2 * allows > n) || (isObject(join) && "quorum" in join && allows >= Math.min(join.quorum as number, n));
+    if (holds) return { ok: true, result: { decision: "allow" } };
+    return { ok: true, result: decisions.find((a) => a.decision !== "allow")! };
   }
 
   /** A reply's calls run together (`tool_concurrency: parallel`, §8): each call up to its execution in order, then the
@@ -562,12 +699,30 @@ class Run {
       ready.push(p);
     }
     if (ready.length === 0) return;
-    const inputs = ready.map((p) => ({ id: p.id, input: p.args }));
+    const tools = this.harness.tools!;
+    const inputs: ({ id: string; input: Json } | { id: string; launch: LaunchRequest })[] = [];
+    for (const p of [...ready]) {
+      if (tools[p.id]!.launch === undefined) {
+        inputs.push({ id: p.id, input: p.args });
+        continue;
+      }
+      const request = this.launchRequest(p.id, tools[p.id]!, p.args);
+      if (request.tasks.length === 0) {
+        // A fan-out over no items launches nothing: its answer is there now.
+        ready.splice(ready.indexOf(p), 1);
+        await this.answered(p, await this.toolLaunch(p.id, p.args, []));
+        continue;
+      }
+      inputs.push({ id: p.id, launch: request });
+    }
+    if (ready.length === 0) return;
     let answers: { index: number; answer: unknown }[];
     if (this.host.callParallel) answers = await this.host.callParallel(inputs);
     else {
       answers = [];
-      for (const [index, c] of inputs.entries()) answers.push({ index, answer: await this.host.call(c.id, c.input) });
+      for (const [index, c] of inputs.entries()) {
+        answers.push({ index, answer: "launch" in c ? await this.launched(c.id, c.launch) : await this.host.call(c.id, c.input) });
+      }
     }
     const seen = new Set<number>();
     if (!Array.isArray(answers) || answers.length !== ready.length) throw new InfraFailure("malformed parallel answers");
@@ -577,7 +732,15 @@ class Run {
       }
       seen.add(a.index);
       const p = ready[a.index]!;
-      await this.finish(p, checkAnswer(a.answer, this.schemas.get(`tools.${p.id}.output`)));
+      const c = inputs[a.index]!;
+      let answer = a.answer;
+      if ("launch" in c) {
+        if (!Array.isArray(answer) || answer.length !== c.launch.tasks.length || !isJson(answer)) {
+          throw new InfraFailure(`${p.id}: malformed launch answers`);
+        }
+        answer = await this.toolLaunch(p.id, p.args, answer as Json[]);
+      }
+      await this.answered(p, answer);
     }
   }
 
@@ -639,6 +802,10 @@ class Run {
     }
     const pre = await this.chain("pre_tool", { call: { tool: id, args } }, call, id);
     if (pre.some((d) => d.decision === "deny")) return null;
+    if (pre.some((d) => d.decision === "defer")) {
+      this.deferred.push(call.call_id); // it waits for the host's answer in a later run (§8, §13.3)
+      return null;
+    }
     args = pre.filter((d) => d.decision === "modify").at(-1)?.args ?? args;
     if (id === "core_spawn") {
       const spawn = await this.spawn(call, args as unknown as { harness: Harness; task: string });
@@ -800,6 +967,7 @@ class Run {
       for (const k of LOGGED) if (d[k] !== undefined) logged[k] = d[k] as Json;
       const entry = this.append("hook", { hook: hook.id, event, decision: d.decision, ...logged, ...where });
       if (d.carry !== undefined) this.carried = d.carry;
+      if (d.result !== undefined) this.ended = { result: d.result };
       if (d.call !== undefined) await this.hostCalls(d.call);
       if (d.decision === "allow") continue;
       this.fired.set(hook.id, { seq: entry.seq as number, with: w });
@@ -917,6 +1085,10 @@ class Run {
     const capContext = (text: string) => excerpt(text, this.limits.max_context_text);
     const context = () => (input.context as Json[]).length;
     if (hook.run.startsWith("core_")) {
+      if (hook.run === "core_defer") {
+        if (this.parent) return null; // a child run doesn't defer (§8)
+        return { hook, decision: "defer", ...(w.text !== undefined && { text: cap(w.text as string) }) };
+      }
       if (hook.run === "core_end") return { hook, decision: "end", ...(w.text !== undefined && { text: cap(w.text as string) }) };
       if (hook.run === "core_context") {
         // An unwrapped text or a context message is whole (§5.4).
@@ -934,7 +1106,7 @@ class Run {
     if (schema && !schema(input)) return null;
     let answer: unknown;
     try {
-      answer = await this.host.call(hook.run, input);
+      answer = await this.handlerAnswer(hook.run, input);
     } catch (e) {
       if (e instanceof InfraFailure) return null;
       throw e;
@@ -977,7 +1149,17 @@ class Run {
     if (decision === "modify" && event === "post_response") return changedCalls(hook, out, members, ids ?? []);
     if (decision === "retry") return this.retry(hook, out, context(), head, groups, cap);
     if (decision === "end") {
-      if (members !== "" && members !== "text") return null;
+      if (!names.every((k) => k === "text" || k === "result")) return null;
+      if (out.text !== undefined && (typeof out.text !== "string" || !isJson(out.text))) return null;
+      if (out.result !== undefined && !isJson(out.result)) return null;
+      return {
+        hook, decision, ...(out.text !== undefined && { text: cap(out.text as string) }),
+        ...(out.result !== undefined && { result: out.result as Json }),
+      };
+    }
+    if (decision === "defer") {
+      // A call that waits for the host (§5.4); its `text` is the host's, not the model's.
+      if (this.parent || (members !== "" && members !== "text")) return null;
       if (out.text !== undefined && (typeof out.text !== "string" || !isJson(out.text))) return null;
       return { hook, decision, ...(out.text !== undefined && { text: cap(out.text as string) }) };
     }
@@ -1248,7 +1430,8 @@ function isReplyCheck(v: unknown): boolean {
 function checkSession(v: unknown): Session | null {
   if (v === null || v === undefined) return null;
   const ok = isObject(v) && "id" in v && "position" in v
-    && Object.keys(v).every((k) => ["id", "position", "runs", "carry"].includes(k))
+    && Object.keys(v).every((k) => ["id", "position", "runs", "carry", "resume"].includes(k))
+    && (v.resume === undefined || isResume(v.resume))
     && typeof v.id === "string" && v.id !== "" && typeof v.position === "number" && Number.isInteger(v.position) && v.position >= 1
     && typeof (v.carry ?? "") === "string" && Array.isArray(v.runs ?? [])
     && ((v.runs ?? []) as unknown[]).every((r) => isObject(r) && Object.keys(r).length === 2 && typeof r.task === "string"
@@ -1256,6 +1439,19 @@ function checkSession(v: unknown): Session | null {
     && isJson(v);
   if (!ok) throw new InfraFailure("malformed session");
   return v as unknown as Session;
+}
+
+/** A session's `resume` (§13.3): `conversation`, a list of neutral messages, and `answers`, each `{call_id, ok: true,
+ * result}`, `{call_id, ok: false, text}` or `{call_id, expired: true}`. */
+function isResume(v: unknown): boolean {
+  if (!isObject(v) || Object.keys(v).length !== 2 || !Array.isArray(v.conversation) || !Array.isArray(v.answers)
+    || !v.conversation.every(cond.isMessage)) return false;
+  return v.answers.every((a) => {
+    if (!isObject(a) || typeof a.call_id !== "string") return false;
+    const keys = Object.keys(a).filter((k) => k !== "call_id").sort().join(",");
+    return (keys === "expired" && a.expired === true) || (keys === "ok,result" && a.ok === true)
+      || (keys === "ok,text" && a.ok === false && typeof a.text === "string");
+  });
 }
 
 const FORMAT_NAME = /^[a-zA-Z0-9_-]{1,64}$/;

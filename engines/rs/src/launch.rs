@@ -36,6 +36,68 @@ pub fn final_text(log: &Log) -> String {
         .to_owned()
 }
 
+/// A launched run's answer (§13.1): the `result` of the `end` that ended it, else its final text.
+pub fn final_answer(log: &Log) -> Value {
+    match log.entries.last() {
+        Some(end) if kind(end) == "run_end" && end.get("result").is_some() => {
+            end.get("result").cloned().expect("a result")
+        }
+        _ => Value::from(final_text(log)),
+    }
+}
+
+/// A host's `launch` (§3.2, §13.1) for a file's tools and handlers with `launch`: each task of the request a run of
+/// its harness on `host` (its host values filled first with `values`, when given), starting from the request's
+/// `history`; the answers in task order. The runs go one after another (`max_concurrent` is a host's to honour). A
+/// run that ends with `infra_failure`, `host_end` or `deferred`, or a harness whose values can't be filled, leaves the
+/// launch without an answer: an infrastructure failure.
+pub struct Launcher<H: Host> {
+    host: H,
+    values: Option<Map>,
+    on_log: Option<OnLog>,
+}
+
+impl<H: Host> Launcher<H> {
+    pub fn new(host: H, values: Option<Map>, on_log: Option<OnLog>) -> Self {
+        Launcher { host, values, on_log }
+    }
+
+    pub fn host_mut(&mut self) -> &mut H {
+        &mut self.host
+    }
+
+    /// Run a launch request: the list of the runs' answers.
+    pub fn launch(&mut self, request: &Value) -> Result<Value, HostError> {
+        let id = request.get_str("id").unwrap_or_default().to_owned();
+        let mut harness = request.get("harness").cloned().unwrap_or(Value::Null);
+        if let Some(values) = &self.values {
+            harness = fill_host_values(&harness, values).map_err(|e| HostError::Infra(format!("{id}: {e}")))?;
+        }
+        let harness = Harness::new(harness);
+        let history = request.get("history").cloned();
+        let mut answers = Vec::new();
+        for task in request.get("tasks").and_then(Value::as_array).into_iter().flatten() {
+            let task = task.as_str().unwrap_or_default().to_owned();
+            let mut launched = OneTask {
+                host: &mut self.host,
+                task: Some(task),
+                values: self.values.clone(),
+                history: history.clone(),
+            };
+            let log = run(&harness, &mut launched);
+            if let Some(on_log) = &mut self.on_log {
+                on_log(&log);
+            }
+            let reason = log.entries.last().and_then(|e| e.get("reason")).and_then(Value::as_str).unwrap_or("");
+            if matches!(reason, "infra_failure" | "host_end" | "deferred") {
+                return Err(HostError::Infra(format!("{id}: the launched run ended with {reason}")));
+            }
+            answers.push(final_answer(&log));
+        }
+        Ok(Value::Array(answers))
+    }
+}
+
 type Pick = Box<dyn Fn(&Value) -> Option<Value>>;
 type Answer = Box<dyn Fn(&Log) -> Value>;
 type Binds = Box<dyn Fn(&str) -> bool>;
@@ -47,7 +109,7 @@ pub struct LaunchOptions {
     /// Picks the handed harness; by default `handed_harness`.
     pub harness: Option<Pick>,
     /// The answer from the log of a run that ended with `stop`, `limit` or `harness_end`; by default `{ok: true,
-    /// result: <its final text>}`.
+    /// result: <its answer>}`, the `result` of the `end` that ended it, else its final text.
     pub answer: Option<Answer>,
     /// Whether the launched run's deployment binds an id; a handed harness that declares another is not valid.
     pub binds: Option<Binds>,
@@ -133,7 +195,7 @@ impl<H: Host, T: Fn(&Value) -> Value> HarnessBinding<H, T> {
             on_log(&log);
         }
         let reason = log.entries.last().and_then(|e| e.get("reason")).and_then(Value::as_str).unwrap_or("");
-        if reason == "infra_failure" || reason == "host_end" {
+        if matches!(reason, "infra_failure" | "host_end" | "deferred") {
             return Err(HostError::Infra(format!("the launched run ended with {reason}")));
         }
         Ok(match &self.options.answer {
@@ -141,7 +203,7 @@ impl<H: Host, T: Fn(&Value) -> Value> HarnessBinding<H, T> {
             None => {
                 let mut m = Map::new();
                 m.insert("ok", Value::Bool(true));
-                m.insert("result", Value::from(final_text(&log)));
+                m.insert("result", final_answer(&log));
                 Value::Object(m)
             }
         })
@@ -198,6 +260,9 @@ impl<H: Host> Host for OneTask<'_, H> {
     }
     fn tokens(&mut self, input: &Value) -> Option<Value> {
         self.host.tokens(input)
+    }
+    fn launch(&mut self, request: &Value) -> Result<Value, HostError> {
+        self.host.launch(request)
     }
     fn history(&mut self) -> Option<Value> {
         self.history.clone()

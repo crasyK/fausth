@@ -56,7 +56,7 @@ class _Host:
 
 
 def harness(**extra):
-    return {"spec": "harness/0.7.7", "name": "h", "prompt": "p",
+    return {"spec": "harness/0.7.8", "name": "h", "prompt": "p",
             "tools": {"act": {"description": "Act.", "offered": False,
                               "input": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}}}},
             "handlers": {"reply": {}}, "hooks": [{"id": "reply", "on": "post_response", "run": "reply"}], **extra}
@@ -108,7 +108,7 @@ def test_a_malformed_session_is_an_infrastructure_failure():
 
 
 def test_carry_fills_carry_over_the_hosts_values_and_a_bad_carry_fails():
-    h = {"spec": "harness/0.7.7", "name": "h", "prompt": "p", "handlers": {"notes": {}},
+    h = {"spec": "harness/0.7.8", "name": "h", "prompt": "p", "handlers": {"notes": {}},
          "hooks": [{"id": "in", "on": "user_prompt", "run": "core_context", "with": {"text": "[${CARRY}]"}},
                    {"id": "notes", "on": "stop", "run": "notes"}]}
     host = _Host([{"ok": True, "result": {"decision": "allow", "carry": ""}}], session={"id": "s", "position": 1},
@@ -123,16 +123,16 @@ def test_carry_fills_carry_over_the_hosts_values_and_a_bad_carry_fails():
 
 def test_a_session_without_history_in_the_file_logs_no_history():
     runs = [{"task": "t", "answer": "a"}]
-    log = run({"spec": "harness/0.7.7", "name": "h", "prompt": "p"}, _Host([], session={"id": "s", "position": 2, "runs": runs}))
+    log = run({"spec": "harness/0.7.8", "name": "h", "prompt": "p"}, _Host([], session={"id": "s", "position": 2, "runs": runs}))
     assert "history" not in [e["type"] for e in log.entries]
-    log = run({"spec": "harness/0.7.7", "name": "h", "prompt": "p", "session": {"history": {}}},
+    log = run({"spec": "harness/0.7.8", "name": "h", "prompt": "p", "session": {"history": {}}},
               _Host([], session={"id": "s", "position": 2, "runs": runs}))
     assert next(e for e in log.entries if e["type"] == "history")["messages"] == [
         {"role": "user", "text": "t"}, {"role": "assistant", "text": "a", "tool_calls": []}]
 
 
 def test_reply_check_without_lenient_reads_strictly_and_lenient_gives_output_text():
-    h = {"spec": "harness/0.7.7", "name": "h", "prompt": "p", "handlers": {"check": {}},
+    h = {"spec": "harness/0.7.8", "name": "h", "prompt": "p", "handlers": {"check": {}},
          "hooks": [{"id": "check", "on": "post_response", "run": "check"}], "request": {"reply_check": {}}}
     seen = []
 

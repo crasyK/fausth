@@ -31,6 +31,39 @@ def final_text(log: Log) -> str:
     return next((e["text"] for e in reversed(log.entries) if e["type"] == "assistant" and "depth" not in e), "")
 
 
+def final_answer(log: Log) -> Any:
+    """A launched run's answer (§13.1, 0.7.8): the `result` of the `end` that ended it, else its final text."""
+    end = log.entries[-1] if log.entries else {}
+    return end["result"] if end.get("type") == "run_end" and "result" in end else final_text(log)
+
+
+def launcher(host: Host, *, values: dict[str, str] | None = None, on_log: Callable[[Log], None] | None = None
+             ) -> Callable[[dict[str, Any]], list[Any]]:
+    """A host's `launch` (§3.2, §13.1, 0.7.8) for a file's tools and handlers with `launch`: each task of the request a
+    run of its harness on `host` (its host values filled first with `values`, when given), starting from the request's
+    `history`; the answers in task order. The runs go one after another (`max_concurrent` is a host's to honour).
+    A run that ends with `infra_failure` or `host_end`, or a harness whose values can't be filled, leaves the launch
+    without an answer: InfraFailure."""
+    def launch(request: dict[str, Any]) -> list[Any]:
+        harness = request["harness"]
+        if values is not None:
+            try:
+                harness = fill_host_values(harness, values)
+            except ValueError as e:
+                raise InfraFailure(f"{request['id']}: {e}") from None
+        answers = []
+        for task in request["tasks"]:
+            log = run(harness, _OneTask(host, task, values, request.get("history")))
+            if on_log is not None:
+                on_log(log)
+            reason = log.entries[-1]["reason"]
+            if reason in ("infra_failure", "host_end", "deferred"):
+                raise InfraFailure(f"{request['id']}: the launched run ended with {reason}")
+            answers.append(final_answer(log))
+        return answers
+    return launch
+
+
 def harness_binding(host: Host, task: Callable[[Any], Any], *, harness: Callable[[Any], Any] = handed_harness,
                     answer: Callable[[Log], Any] | None = None, binds: Callable[[str], bool] | None = None,
                     on_log: Callable[[Log], None] | None = None, values: dict[str, str] | None = None,
@@ -44,7 +77,8 @@ def harness_binding(host: Host, task: Callable[[Any], Any], *, harness: Callable
     `child harness is not valid`: world feedback for a tool, a failed hook for a handler (§5.4). `host` serves the
     launched run (its model transport and its own bindings); its `user()` is never asked. A task that isn't a
     string is an infrastructure failure. `answer(log)` makes the answer from the log of a run that ended with
-    `stop`, `limit` or `harness_end`; by default `{ok: true, result: <its final text>}`. `on_log(log)` receives every launched
+    `stop`, `limit` or `harness_end`; by default `{ok: true, result: <its answer>}`, the `result` of the `end` that ended
+    it, else its final text. `on_log(log)` receives every launched
     run's log, however it ended, for the host to keep. A run that ends with `infra_failure` or `host_end` leaves the
     binding without an answer: InfraFailure, the caller's infrastructure failure (§3.3). `history`, the bound handler's
     `history` declaration, starts the launched run from the hook input's `context`, selected as §13.1 says.
@@ -70,9 +104,9 @@ def harness_binding(host: Host, task: Callable[[Any], Any], *, harness: Callable
         if on_log is not None:
             on_log(log)
         reason = log.entries[-1]["reason"]
-        if reason in ("infra_failure", "host_end"):
+        if reason in ("infra_failure", "host_end", "deferred"):
             raise InfraFailure(f"the launched run ended with {reason}")
-        return answer(log) if answer is not None else {"ok": True, "result": final_text(log)}
+        return answer(log) if answer is not None else {"ok": True, "result": final_answer(log)}
     return call
 
 
@@ -96,6 +130,9 @@ class _OneTask:
 
     def history(self) -> list[dict[str, Any]] | None:
         return self._history
+
+    def session(self) -> None:
+        return None  # a launched run belongs to no session (§13.3)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._host, name)  # model, call, interrupts, and the optional harness and reasons

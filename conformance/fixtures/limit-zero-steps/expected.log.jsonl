@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"cfd123a1318851c61df7a98720629ce92a177d8b4d0c63af87acaf960f9c2dee","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"a0a338df00b1d35b84ad500b2416b34beceb2a6f4619a650ac9f60c1b15fa1e8","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use echo.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"reason":"limit","seq":4,"type":"run_end"}

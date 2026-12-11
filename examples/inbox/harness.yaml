@@ -1,0 +1,40 @@
+spec: harness/0.7.8
+name: inbox
+prompt: |
+  You keep the owner's inbox. Read what came in, answer what needs an answer, and say what you did.
+tools:
+  inbox_read:
+    description: Read the new messages, each with its sender and subject.
+    input: { type: object, properties: {}, additionalProperties: false }
+  send:
+    description: "Send a message. to: the recipients' addresses."
+    input:
+      type: object
+      required: [to, subject, body]
+      additionalProperties: false
+      properties:
+        to: { type: array, items: { type: string }, minItems: 1 }
+        subject: { type: string }
+        body: { type: string }
+handlers:
+  # One curator run per recipient (spec §13.1): may this person get a message from the owner's bot?
+  # Every curator must allow; the first one that doesn't is the hook's decision (a deny with its reason).
+  curators:
+    description: Each recipient's access check, all of them must allow.
+    launch: { $include: curator.yaml }
+    each: call.args.to
+    max_concurrent: 3
+    join: all_allow
+hooks:
+  - id: curators
+    on: pre_tool
+    match: send
+    run: curators
+  # A send the curators let through still waits for the owner (spec §5.4, §6): the run ends `deferred`, and the
+  # session's next run resumes with the owner's answer (§13.3).
+  - id: ask-owner
+    on: pre_tool
+    match: send
+    run: core_defer
+    with: { text: "Send this message?" }
+limits: { max_steps: 12, max_tool_calls: 12 }

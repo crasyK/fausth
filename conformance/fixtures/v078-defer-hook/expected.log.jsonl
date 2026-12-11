@@ -1,0 +1,7 @@
+{"depth":0,"harness_hash":"2f68c723b53f8876eba72d9589794f5e6384f81454a619b6d3117cefa62fd55c","seq":1,"type":"run_start"}
+{"seq":2,"text":"You keep an inbox.","type":"system"}
+{"seq":3,"text":"Answer Ann.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"call_1","tool":"read"},{"args":{"to":["ann"]},"call_id":"call_2","tool":"send"}],"type":"assistant"}
+{"call_id":"call_1","ok":true,"result":"Ann: lunch?","seq":5,"tool":"read","type":"tool_result"}
+{"call_id":"call_2","decision":"defer","event":"pre_tool","hook":"approve-send","seq":6,"text":"Send this message?","type":"hook"}
+{"deferred":["call_2"],"reason":"deferred","seq":7,"type":"run_end"}

@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"9538b87ea15fd1c360b146f901fb50cd08d5fb4ab8712771107d7cddaa237bb5","seq":1,"session":{"carry":"Opened with e4. Plan: Nf3, Bc4.","id":"markov-1","position":3},"type":"run_start"}
+{"depth":0,"harness_hash":"a0c4361495a3902cf0636278a4eaf6ab19a0c7c855c65fd925ad298033366a90","seq":1,"session":{"carry":"Opened with e4. Plan: Nf3, Bc4.","id":"markov-1","position":3},"type":"run_start"}
 {"seq":2,"text":"You take one step of a long task. Your notes from the last step come with the task.","type":"system"}
 {"decision":"add_context","event":"user_prompt","hook":"carry-in","seq":3,"text":"Your notes:\nOpened with e4. Plan: Nf3, Bc4.","type":"hook","wrap":false}
 {"seq":4,"text":"Take the next step.","type":"user"}

@@ -48,7 +48,7 @@ function host(answers: unknown[], opts: { replies?: unknown[]; session?: unknown
 }
 
 const harness = (extra: Obj = {}): Harness => ({
-  spec: "harness/0.7.7", name: "h", prompt: "p",
+  spec: "harness/0.7.8", name: "h", prompt: "p",
   tools: { act: { description: "Act.", offered: false, input: { type: "object", required: ["a"], properties: { a: { type: "string" } } } } },
   handlers: { reply: {} }, hooks: [{ id: "reply", on: "post_response", run: "reply" }], ...extra,
 }) as unknown as Harness;
@@ -101,7 +101,7 @@ test("a malformed session is an infrastructure failure", async () => {
 
 test("CARRY fills over the host's values and a bad carry fails", async () => {
   const h = {
-    spec: "harness/0.7.7", name: "h", prompt: "p", handlers: { notes: {} },
+    spec: "harness/0.7.8", name: "h", prompt: "p", handlers: { notes: {} },
     hooks: [{ id: "in", on: "user_prompt", run: "core_context", with: { text: "[${CARRY}]" } }, { id: "notes", on: "stop", run: "notes" }],
   } as unknown as Harness;
   const log = await entries(h, host([{ ok: true, result: { decision: "allow", carry: "" } }],
@@ -115,10 +115,10 @@ test("CARRY fills over the host's values and a bad carry fails", async () => {
 
 test("a session without history in the file logs no history", async () => {
   const runs = [{ task: "t", answer: "a" }];
-  const plain = await entries({ spec: "harness/0.7.7", name: "h", prompt: "p" } as unknown as Harness,
+  const plain = await entries({ spec: "harness/0.7.8", name: "h", prompt: "p" } as unknown as Harness,
     host([], { session: { id: "s", position: 2, runs } }).host);
   assert.ok(!plain.some((e) => e.type === "history"));
-  const declared = await entries({ spec: "harness/0.7.7", name: "h", prompt: "p", session: { history: {} } } as unknown as Harness,
+  const declared = await entries({ spec: "harness/0.7.8", name: "h", prompt: "p", session: { history: {} } } as unknown as Harness,
     host([], { session: { id: "s", position: 2, runs } }).host);
   assert.deepEqual(declared.find((e) => e.type === "history")!.messages,
     [{ role: "user", text: "t" }, { role: "assistant", text: "a", tool_calls: [] }]);
@@ -126,7 +126,7 @@ test("a session without history in the file logs no history", async () => {
 
 test("reply_check without lenient reads strictly; lenient gives output_text", async () => {
   const h = {
-    spec: "harness/0.7.7", name: "h", prompt: "p", handlers: { check: {} },
+    spec: "harness/0.7.8", name: "h", prompt: "p", handlers: { check: {} },
     hooks: [{ id: "check", on: "post_response", run: "check" }], request: { reply_check: {} },
   } as unknown as Harness;
   const seen: Obj[] = [];

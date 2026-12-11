@@ -1,0 +1,1 @@
+{"messages":[{"role":"user","text":"Answer Ann."}],"system":"You keep an inbox.","tools":[{"description":"Read the inbox.","input":{"type":"object"},"name":"read"},{"description":"Send a message.","input":{"properties":{"to":{"type":"array"}},"type":"object"},"name":"send"},{"description":"Pay an invoice.","input":{"type":"object"},"name":"pay"}]}

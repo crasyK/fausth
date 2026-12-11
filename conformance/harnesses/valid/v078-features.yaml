@@ -1,0 +1,56 @@
+spec: harness/0.7.8
+name: features
+prompt: You run an inbox.
+tool_order: activation
+texts:
+  deferred_expired: "{tool} expired"
+host_values: [{name: LOADED_PAY, refresh: request}]
+tools:
+  send:
+    description: Send a message.
+    input: {type: object, properties: {to: {type: array}}}
+  pay:
+    description: Pay.
+    input: {type: object}
+    offered: "${LOADED_PAY}"
+  research:
+    description: Research a topic.
+    input: {type: object, properties: {topic: {type: string}}}
+    launch: {spec: harness/0.7.8, name: researcher, prompt: You research.}
+    task: topic
+  survey:
+    description: Ask each source.
+    input: {type: object}
+    launch: {spec: harness/0.7.8, name: source, prompt: You answer.}
+    each: sources
+    max_concurrent: 2
+    join: collect
+  judged:
+    description: Ask each and judge.
+    input: {type: object}
+    launch: {spec: harness/0.7.8, name: source, prompt: You answer.}
+    each: sources
+    join: {launch: {spec: harness/0.7.8, name: judge, prompt: You judge.}}
+handlers:
+  curators:
+    launch: {spec: harness/0.7.8, name: curator, prompt: You check one recipient.}
+    each: call.args.to
+    join: all_allow
+  quorum:
+    launch: {spec: harness/0.7.8, name: curator, prompt: You check one recipient.}
+    each: call.args.to
+    join: {quorum: 2}
+  review:
+    launch: {spec: harness/0.7.8, name: reviewer, prompt: You review.}
+    task: call.args
+  summary:
+    launch: {spec: harness/0.7.8, name: summary, prompt: You summarise.}
+    task: with.task
+    history: {last: 4}
+hooks:
+  - {id: approve, on: pre_tool, match: pay, run: core_defer, with: {text: "Pay this?"}}
+  - {id: curate, on: pre_tool, match: send, run: curators}
+  - {id: two, on: pre_tool, match: send, run: quorum}
+  - {id: review, on: pre_tool, match: send, run: review}
+  - {id: done, on: stop, run: core_end}
+  - {id: sum, on: stop, run: summary, with: {task: Summarise.}}

@@ -1,0 +1,4 @@
+spec: harness/0.7.8
+name: base
+prompt: p
+handlers: { h: { launch: { spec: harness/0.7.8, name: x, prompt: p }, each: x, join: first } }

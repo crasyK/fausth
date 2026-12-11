@@ -1,0 +1,4 @@
+spec: harness/0.7.8
+name: base
+prompt: p
+tool_order: newest

@@ -1,0 +1,5 @@
+{"tool_calls": [{"tool": "send", "args": {"to": ["a", "b", "c"]}, "call_id": "call_1"}]}
+{"tool_calls": [{"tool": "send", "args": {"to": ["a", "b"]}, "call_id": "call_2"}]}
+{"tool_calls": [{"tool": "notify", "args": {"to": ["a", "b", "c"]}, "call_id": "call_3"}]}
+{"tool_calls": [{"tool": "notify", "args": {"to": ["d", "e"]}, "call_id": "call_4"}]}
+{"text": "Told."}

@@ -4,7 +4,7 @@
   {
    "name": "placeholders in the prompt, standard and declared",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Main documentation: ${PKG}/README.md\nCurrent working directory: ${CWD}",
     "host_values": [
@@ -23,7 +23,7 @@
     "PKG": "/usr/lib/pi"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Main documentation: /usr/lib/pi/README.md\nCurrent working directory: /app",
     "host_values": [
@@ -34,7 +34,7 @@
   {
    "name": "tool descriptions are filled; handler descriptions, texts and with are not",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "tools": {
@@ -78,7 +78,7 @@
     "PROVIDER": "openai"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "tools": {
@@ -115,7 +115,7 @@
   {
    "name": "a slot with a value is filled",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${TOOLCHAIN}\n\nB",
     "host_values": [
@@ -126,7 +126,7 @@
     "TOOLCHAIN": "Python toolchain: python3=missing."
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nPython toolchain: python3=missing.\n\nB",
     "host_values": [
@@ -137,7 +137,7 @@
   {
    "name": "an empty slot disappears with its blank line, in the middle and at the end",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${TOOLCHAIN}\n\nB\n\n${WORKSPACE}",
     "host_values": [
@@ -150,7 +150,7 @@
     "WORKSPACE": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nB",
     "host_values": [
@@ -162,7 +162,7 @@
   {
    "name": "two empty slots in a row",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${X}\n\n${Y}\n\nB",
     "host_values": [
@@ -175,7 +175,7 @@
     "Y": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nB",
     "host_values": [
@@ -187,7 +187,7 @@
   {
    "name": "a placeholder that isn't a whole paragraph is not a slot",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${X} and more\n\n${X}\nB\n\n${X}",
     "host_values": [
@@ -198,7 +198,7 @@
     "X": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n and more\n\n\nB",
     "host_values": [
@@ -209,7 +209,7 @@
   {
    "name": "a placeholder at the very start is not a slot",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${X}\n\nB",
     "host_values": [
@@ -220,7 +220,7 @@
     "X": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "\n\nB",
     "host_values": [
@@ -231,7 +231,7 @@
   {
    "name": "a block is kept when its value isn't empty, and may hold paragraphs and placeholders",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if CODING}\nYou are a coding agent in ${CWD}.\n\nBe careful.\n${end}\n\nB",
     "host_values": [
@@ -250,7 +250,7 @@
     "CODING": "yes"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nYou are a coding agent in /app.\n\nBe careful.\n\nB",
     "host_values": [
@@ -261,7 +261,7 @@
   {
    "name": "a block disappears when its value is empty, also at the end",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if CODING}\nBrief.\n${end}\n\nB\n\n${if WSL}\nNote.\n${end}",
     "host_values": [
@@ -274,7 +274,7 @@
     "WSL": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nB",
     "host_values": [
@@ -286,7 +286,7 @@
   {
    "name": "a block body may hold a slot",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if C}\nx\n\n${S}\n\ny\n${end}",
     "host_values": [
@@ -299,7 +299,7 @@
     "S": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nx\n\ny",
     "host_values": [
@@ -311,7 +311,7 @@
   {
    "name": "the shortest body: two blocks in a row are two blocks",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if C}\none\n${end}\n\n${if D}\ntwo\n${end}\n\nB",
     "host_values": [
@@ -324,7 +324,7 @@
     "D": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\none\n\nB",
     "host_values": [
@@ -336,7 +336,7 @@
   {
    "name": "a ${end} that doesn't end a paragraph is in the body, and step 4 meets it",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if C}\none\n${end} not yet\n${end}\n\nB",
     "host_values": [
@@ -351,7 +351,7 @@
   {
    "name": "$${ writes ${ (left to right), and values are not read again",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "$${HOME} is literal, $$${HOME} keeps a dollar, $${if X} and $${end} too; cwd ${CWD}"
    },
@@ -366,7 +366,7 @@
     "PROVIDER": "openai"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${HOME} is literal, $${HOME} keeps a dollar, ${if X} and ${end} too; cwd ${HOME}"
    }
@@ -374,7 +374,7 @@
   {
    "name": "other dollars and braces stay",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${home} ${HOME:-x} $HOME ${ HOME } $ {HOME} ${1} $"
    },
@@ -389,7 +389,7 @@
     "PROVIDER": "openai"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${home} ${HOME:-x} $HOME ${ HOME } $ {HOME} ${1} $"
    }
@@ -397,7 +397,7 @@
   {
    "name": "a file without placeholders is unchanged, and extra values are allowed",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Plain.",
     "tools": {
@@ -421,7 +421,7 @@
     "UNUSED": "x"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Plain.",
     "tools": {
@@ -437,7 +437,7 @@
   {
    "name": "every standard name",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${CWD}|${HOME}|${DATE}|${YEAR}|${TIMEZONE}|${OS}|${MODEL}|${PROVIDER}"
    },
@@ -452,7 +452,7 @@
     "PROVIDER": "openai"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "/app|/root|2026-11-26|2026|UTC+00:00|Linux|glm-5.3-flash|openai"
    }
@@ -460,7 +460,7 @@
   {
    "name": "a name neither standard nor declared",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${PKG}"
    },
@@ -472,7 +472,7 @@
   {
    "name": "a declared name without a value",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${PKG}",
     "host_values": [
@@ -485,7 +485,7 @@
   {
    "name": "a standard name without a value",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${CWD}"
    },
@@ -497,7 +497,7 @@
   {
    "name": "a value that isn't a string",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${YEAR}"
    },
@@ -509,7 +509,7 @@
   {
    "name": "an undeclared name in a tool description",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "tools": {
@@ -536,7 +536,7 @@
   {
    "name": "an undeclared name in an empty slot",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${NOPE}",
     "host_values": [
@@ -551,7 +551,7 @@
   {
    "name": "an undeclared name in a removed block",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if NOPE}\nx\n${end}"
    },
@@ -563,7 +563,7 @@
   {
    "name": "${if} inside a line is not a block",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A ${if C} x ${end}",
     "host_values": [
@@ -578,7 +578,7 @@
   {
    "name": "a block not followed by a blank line or the end is a line block (an error before 0.7.2)",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if C}\nx\n${end}\nB",
     "host_values": [
@@ -589,7 +589,7 @@
     "C": "1"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nx\nB",
     "host_values": [
@@ -600,7 +600,7 @@
   {
    "name": "a stray ${end}",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A ${end}"
    },
@@ -610,7 +610,7 @@
   {
    "name": "a paragraph block may hold a line block (an error before 0.7.2: nested blocks)",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if C}\n\n${if D}\nx\n${end}\n${end}",
     "host_values": [
@@ -623,7 +623,7 @@
     "D": "1"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n\nx",
     "host_values": [
@@ -635,7 +635,7 @@
   {
    "name": "a line block is kept without its marker lines when its value isn't empty",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\n${if X}\nb\n${end}\nc",
     "host_values": [
@@ -646,7 +646,7 @@
     "X": "1"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\nb\nc",
     "host_values": [
@@ -657,7 +657,7 @@
   {
    "name": "a line block leaves nothing when its value is empty: at the start, in the middle, at the end",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${if X}\nh\n${end}\na\n${if X}\nb\n${end}\nc\n${if X}\nd\n${end}",
     "host_values": [
@@ -668,7 +668,7 @@
     "X": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\nc",
     "host_values": [
@@ -679,7 +679,7 @@
   {
    "name": "a line block may be the whole text, and its body may be empty",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${if X}\nall\n${end}",
     "host_values": [
@@ -698,7 +698,7 @@
     "Y": "1"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "",
     "host_values": [
@@ -716,7 +716,7 @@
   {
    "name": "a line block with a placeholder inside (fx's git_branch line)",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "root: ${CWD}\n${if BRANCH}\ngit_branch: ${BRANCH}\n${end}\nshell: sh",
     "host_values": [
@@ -728,7 +728,7 @@
     "BRANCH": "main"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "root: /app\ngit_branch: main\nshell: sh",
     "host_values": [
@@ -739,7 +739,7 @@
   {
    "name": "the same line block with an empty value",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "root: ${CWD}\n${if BRANCH}\ngit_branch: ${BRANCH}\n${end}\nshell: sh",
     "host_values": [
@@ -751,7 +751,7 @@
     "BRANCH": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "root: /app\nshell: sh",
     "host_values": [
@@ -762,7 +762,7 @@
   {
    "name": "two line blocks in a row, the first ending at the next ${end} line",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\n${if X}\nb\n${end}\n${if Y}\nc\n${end}\nd",
     "host_values": [
@@ -775,7 +775,7 @@
     "Y": "1"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\nc\nd",
     "host_values": [
@@ -787,7 +787,7 @@
   {
    "name": "line blocks don't nest: an inner ${if} line is left for step 4",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${if X}\n${if Y}\nx\n${end}\n${end}",
     "host_values": [
@@ -804,7 +804,7 @@
   {
    "name": "a ${if} line without an ${end} line is not a block",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\n${if X}\nb",
     "host_values": [
@@ -819,7 +819,7 @@
   {
    "name": "a marker line with more on it is not a marker",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\n${if X} \nb\n${end}",
     "host_values": [
@@ -834,7 +834,7 @@
   {
    "name": "hooks' with strings are checked at load but not filled",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "host_values": [
@@ -856,7 +856,7 @@
     "NOW": "12:00"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "host_values": [
@@ -877,7 +877,7 @@
   {
    "name": "an undeclared name in a hook's with string is a load error",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "hooks": [
@@ -899,7 +899,7 @@
   {
    "name": "a declared name in a hook's with string needs a value at load",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "host_values": [
@@ -922,7 +922,7 @@
   {
    "name": "strings deeper in with (a list, an object) are taken as written",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "hooks": [
@@ -943,7 +943,7 @@
    },
    "values": {},
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "p",
     "hooks": [
@@ -966,7 +966,7 @@
   {
    "name": "0.7.3: a paragraph block with ${else}: the body before it when the value isn't empty",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if GIT}\nIn a repository.\n${else}\nNot a repository.\n${end}\n\nB",
     "host_values": [
@@ -977,7 +977,7 @@
     "GIT": "yes"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nIn a repository.\n\nB",
     "host_values": [
@@ -988,7 +988,7 @@
   {
    "name": "0.7.3: a paragraph block with ${else}: the body after it when the value is empty",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if GIT}\nIn a repository.\n${else}\nNot a repository.\n${end}\n\nB",
     "host_values": [
@@ -999,7 +999,7 @@
     "GIT": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nNot a repository.\n\nB",
     "host_values": [
@@ -1010,7 +1010,7 @@
   {
    "name": "0.7.3: ${if !NAME}: a paragraph kept when the value is empty",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if !GH}\nNo gh here.\n${end}\n\nB",
     "host_values": [
@@ -1021,7 +1021,7 @@
     "GH": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nNo gh here.\n\nB",
     "host_values": [
@@ -1032,7 +1032,7 @@
   {
    "name": "0.7.3: ${if !NAME}: a paragraph left out when the value isn't empty",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if !GH}\nNo gh here.\n${end}\n\nB",
     "host_values": [
@@ -1043,7 +1043,7 @@
     "GH": "/usr/bin/gh"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nB",
     "host_values": [
@@ -1054,7 +1054,7 @@
   {
    "name": "0.7.3: a line block with ${else}, both ways",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\n${if GH}\nuse gh\n${else}\n\n${end}\nb\n${if !READY}\nunavailable\n${else}\nready\n${end}\nc",
     "host_values": [
@@ -1067,7 +1067,7 @@
     "READY": "1"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "a\n\nb\nready\nc",
     "host_values": [
@@ -1079,7 +1079,7 @@
   {
    "name": "0.7.3: a paragraph block's ${else} is not one of its line blocks'",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if GIT}\nRepo:\n${if CLEAN}\n(clean)\n${else}\n${STATUS}\n${end}\n${else}\nNo repo.\n${end}",
     "host_values": [
@@ -1094,7 +1094,7 @@
     "STATUS": "M a.txt"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nRepo:\nM a.txt",
     "host_values": [
@@ -1107,7 +1107,7 @@
   {
    "name": "0.7.3: the same, the paragraph's ${else} taken",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\n${if GIT}\nRepo:\n${if CLEAN}\n(clean)\n${else}\n${STATUS}\n${end}\n${else}\nNo repo.\n${end}",
     "host_values": [
@@ -1122,7 +1122,7 @@
     "STATUS": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n\nNo repo.",
     "host_values": [
@@ -1135,7 +1135,7 @@
   {
    "name": "0.7.3: ${NAME:json} writes the value as inside a JSON string, without quotes",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Task: \"${TASK:json}\" in ${CWD:json}",
     "host_values": [
@@ -1147,7 +1147,7 @@
     "CWD": "C:\\work"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Task: \"fix \\\"quotes\\\"\\n\\tand \\\\ slashes, \u00e9\" in C:\\\\work",
     "host_values": [
@@ -1158,7 +1158,7 @@
   {
    "name": "0.7.3: $${NAME:json} writes the placeholder itself",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "$${CWD:json} and ${CWD:json}"
    },
@@ -1166,7 +1166,7 @@
     "CWD": "/a"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "${CWD:json} and /a"
    }
@@ -1174,7 +1174,7 @@
   {
    "name": "0.7.3: a live text (a refreshed name) stays as written, its values checked",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Rules: ${RULES}\nStatic: ${STATIC}",
     "host_values": [
@@ -1211,7 +1211,7 @@
     "RG": "14"
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Rules: ${RULES}\nStatic: ${STATIC}",
     "host_values": [
@@ -1246,7 +1246,7 @@
   {
    "name": "0.7.3: an ${else} outside a block is a load error",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "A\n${else}\nB"
    },
@@ -1256,7 +1256,7 @@
   {
    "name": "0.7.3: a refreshed name needs a value at load too",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Rules: ${RULES}",
     "host_values": [
@@ -1272,7 +1272,7 @@
   {
    "name": "${NAME:keep} is no slot (0.7.6): its paragraph stays, empty",
    "harness": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Intro.\n\n${TREE}\n\nAfter.\n\n${KEPT:keep}\n\nEnd ${KEPT:keep}.\n\n${TREE:keep}",
     "host_values": [
@@ -1293,7 +1293,7 @@
     "KEPT": ""
    },
    "filled": {
-    "spec": "harness/0.7.7",
+    "spec": "harness/0.7.8",
     "name": "m",
     "prompt": "Intro.\n\nAfter.\n\n\n\nEnd .\n\n",
     "host_values": [

@@ -1,0 +1,8 @@
+{"depth":0,"harness_hash":"7c23881474172fa8080ab1502d3d8dc78a4373a5017d892a0a0b32157391bb43","seq":1,"type":"run_start"}
+{"seq":2,"text":"You keep an inbox.","type":"system"}
+{"seq":3,"text":"Find out.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"sources":["a","b"]},"call_id":"call_1","tool":"survey"},{"args":{},"call_id":"call_2","tool":"read"}],"type":"assistant"}
+{"call_id":"call_2","ok":true,"result":"Ann: lunch?","seq":5,"tool":"read","type":"tool_result"}
+{"call_id":"call_1","ok":true,"result":["from a","from b"],"seq":6,"tool":"survey","type":"tool_result"}
+{"seq":7,"step":2,"text":"Found.","tool_calls":[],"type":"assistant"}
+{"reason":"stop","seq":8,"type":"run_end"}

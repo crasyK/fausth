@@ -1,5 +1,5 @@
 # !!int on something that is not an integer
-spec: harness/0.7.7
+spec: harness/0.7.8
 name: base
 prompt: p
 handlers: { h: {} }

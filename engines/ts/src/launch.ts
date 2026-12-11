@@ -5,7 +5,7 @@
 // (`harness`: an orchestrator's model writes a sub-agent at runtime). The launched run inherits none of the
 // caller's hooks and is not narrowed against the caller's harness (unlike `core_spawn`, §10). It is a top-level run
 // of its own: one user message, the task the binding makes from its input, and its log is not the caller's.
-import { InfraFailure, run, type Host } from "./engine.js";
+import { InfraFailure, run, type Host, type LaunchRequest } from "./engine.js";
 import { selectHistory, type HistorySelection } from "./conditions.js";
 import { fillHostValues, harnessErrors, type Harness } from "./harness.js";
 import type { Log } from "./log.js";
@@ -31,11 +31,47 @@ export function finalText(log: Log): string {
   return (last?.text as string | undefined) ?? "";
 }
 
+/** A launched run's answer (§13.1): the `result` of the `end` that ended it, else its final text. */
+export function finalAnswer(log: Log): Json {
+  const end = log.entries.at(-1);
+  return end?.type === "run_end" && end.result !== undefined ? (end.result as Json) : finalText(log);
+}
+
+/** A host's `launch` (§3.2, §13.1) for a file's tools and handlers with `launch`: each task of the request a run of its
+ * harness on `host` (its host values filled first with `values`, when given), starting from the request's `history`;
+ * the answers in task order. The runs go one after another (`max_concurrent` is a host's to honour). A run that ends
+ * with `infra_failure`, `host_end` or `deferred`, or a harness whose values can't be filled, leaves the launch without
+ * an answer: InfraFailure. */
+export function launcher(host: Host, options: { values?: Record<string, string>; onLog?: (log: Log) => void } = {}):
+  (request: LaunchRequest) => Promise<Json[]> {
+  return async (request) => {
+    let harness = request.harness as unknown as Harness;
+    if (options.values) {
+      try {
+        harness = fillHostValues(harness, options.values);
+      } catch (e) {
+        throw new InfraFailure(`${request.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    const answers: Json[] = [];
+    for (const task of request.tasks) {
+      const log = await run(harness, oneTask(host, task, options.values, request.history as unknown as Message[] | undefined));
+      options.onLog?.(log);
+      const reason = log.entries.at(-1)!.reason;
+      if (reason === "infra_failure" || reason === "host_end" || reason === "deferred") {
+        throw new InfraFailure(`${request.id}: the launched run ended with ${reason}`);
+      }
+      answers.push(finalAnswer(log));
+    }
+    return answers;
+  };
+}
+
 export interface LaunchOptions {
   /** Picks the handed harness; by default `handedHarness`. */
   harness?: (input: Json) => unknown;
   /** The answer from the log of a run that ended with `stop`, `limit` or `harness_end`; by default `{ok: true,
-   * result: <its final text>}`. */
+   * result: <its answer>}`, the `result` of the `end` that ended it, else its final text. */
   answer?: (log: Log) => unknown;
   /** Whether the launched run's deployment binds an id; a handed harness that declares another is not valid. */
   binds?: (id: string) => boolean;
@@ -77,8 +113,10 @@ export function harnessBinding(host: Host, task: (input: Json) => unknown, optio
     const log = await run(handed as Harness, oneTask(host, text, options.values, messages));
     options.onLog?.(log);
     const reason = log.entries.at(-1)!.reason;
-    if (reason === "infra_failure" || reason === "host_end") throw new InfraFailure(`the launched run ended with ${reason}`);
-    return options.answer ? options.answer(log) : { ok: true, result: finalText(log) };
+    if (reason === "infra_failure" || reason === "host_end" || reason === "deferred") {
+      throw new InfraFailure(`the launched run ended with ${reason}`);
+    }
+    return options.answer ? options.answer(log) : { ok: true, result: finalAnswer(log) };
   };
 }
 
@@ -103,6 +141,7 @@ function oneTask(host: Host, task: string, values?: Record<string, string>, hist
     ...(host.harness && { harness: (step: number) => host.harness!(step) }),
     ...(host.reasons && { reasons: (tool: string, args: Json) => host.reasons!(tool, args) }),
     ...(host.tokens && { tokens: (input: Json) => host.tokens!(input) }),
+    ...(host.launch && { launch: (request: LaunchRequest) => host.launch!(request) }),
     ...(history && { history: () => history }),
     ...(host.hostValues ? { hostValues: () => host.hostValues!() } : values && { hostValues: () => values }),
   };

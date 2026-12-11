@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"18df36070e4a182c1c4c70ab948b4a45cc945bfdf2fe02506630c3cec3fe7332","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"0aaca9895ea7bd59c3ff3031ab510be3f8b14ed43648ad95279c6ef01f32d6c7","seq":1,"type":"run_start"}
 {"seq":2,"text":"Use echo.","type":"system"}
 {"seq":3,"text":"Clean up.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"path":"/tmp/x"},"call_id":"c4-0","tool":"rm"},{"args":{"n":1},"call_id":"c4-1","tool":"echo"}],"type":"assistant"}

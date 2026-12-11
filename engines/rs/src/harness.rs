@@ -10,11 +10,11 @@ use std::sync::OnceLock;
 
 pub use crate::yaml::read_harness;
 
-/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.7` files (spec, Versions).
-pub const SPEC: &str = "harness/0.7.7";
+/// The only spec value this engine runs: a 0.7 engine runs only `harness/0.7.8` files (spec, Versions).
+pub const SPEC: &str = "harness/0.7.8";
 
 /// The engine's texts (§8.2): each one's name, placeholders and default (`tool_error` has none: §9.3).
-pub const TEXTS: [(&str, &[&str], Option<&str>); 5] = [
+pub const TEXTS: [(&str, &[&str], Option<&str>); 6] = [
     ("unknown_tool", &["tool", "args", "args_indented", "host"], Some("invalid arguments: unknown tool")),
     ("invalid_arguments", &["tool", "args", "args_indented", "reasons"], Some("invalid arguments: {reasons}")),
     (
@@ -24,6 +24,7 @@ pub const TEXTS: [(&str, &[&str], Option<&str>); 5] = [
     ),
     ("tool_error", &["error"], None),
     ("over_reply_limit", &["tool", "max"], Some("{tool} was not run: at most {max} calls of it per reply")),
+    ("deferred_expired", &["tool"], Some("{tool} was not run: no answer came in time")),
 ];
 
 /// The `{name}` and `{name:json}` placeholders of a template (§8.2), in order, with their byte ranges and whether
@@ -77,8 +78,18 @@ pub fn normalized_name(name: &str) -> String {
     name.chars().filter(|c| *c != '_').map(|c| c.to_ascii_lowercase()).collect()
 }
 
-pub const BUILT_INS: [&str; 7] =
-    ["core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end", "core_replace"];
+pub const BUILT_INS: [&str; 8] = [
+    "core_called_since",
+    "core_last_result",
+    "core_count",
+    "core_deny",
+    "core_context",
+    "core_end",
+    "core_replace",
+    "core_defer",
+];
+/// The joins of a fan-out that vote (§13.1): each run's answer read as a decision.
+pub const VOTES: [&str; 3] = ["all_allow", "any_allow", "majority"];
 /// `core_called_since`'s `since` for "since the current turn began" (§6); `@` can't occur in a tool id (§3.1).
 pub const TURN: &str = "@turn";
 
@@ -353,6 +364,12 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
     let handlers = h.handlers().unwrap_or(&empty);
     let mut errors = Vec::new();
 
+    for (id, x) in tools.iter() {
+        errors.extend(launch_errors(&format!("tools.{id}"), x, true));
+    }
+    for (id, x) in handlers.iter() {
+        errors.extend(launch_errors(&format!("handlers.{id}"), x, false));
+    }
     for (id, x) in handlers.iter() {
         if tools.contains_key(id) {
             errors.push(format!("{id}: declared as a tool and as a handler"));
@@ -481,6 +498,30 @@ pub fn harness_errors(value: &Value) -> Vec<String> {
         }
     }
     errors_with_texts(&h, errors)
+}
+
+/// A tool's or handler's `launch` (§3.2, §13.1): a valid harness, and a join that fits: votes on a handler only,
+/// `collect` on a tool only, a judge's harness valid.
+fn launch_errors(place: &str, d: &Value, tool: bool) -> Vec<String> {
+    let mut errors = Vec::new();
+    if let Some(l) = d.get("launch") {
+        errors.extend(harness_errors(l).into_iter().map(|e| format!("{place}.launch: {e}")));
+    }
+    match d.get("join") {
+        Some(j) if j.get("launch").is_some() => {
+            errors.extend(
+                harness_errors(j.get("launch").unwrap()).into_iter().map(|e| format!("{place}.join.launch: {e}")),
+            );
+        }
+        Some(Value::String(j)) if j == "collect" && !tool => {
+            errors.push(format!("{place}.join: collect gives a list, not a hook decision"));
+        }
+        Some(j) if tool && (matches!(j, Value::Object(_)) || j.as_str().is_some_and(|s| VOTES.contains(&s))) => {
+            errors.push(format!("{place}.join: a vote decides a hook, not a tool's result"));
+        }
+        _ => {}
+    }
+    errors
 }
 
 /// The standard host values (§2.1); a file declares any other name it uses in `host_values`.

@@ -78,10 +78,27 @@ pub trait Host {
     fn wait_detached(&mut self) -> Vec<Value> {
         Vec::new()
     }
-    /// Run a reply's calls together (`tool_concurrency: parallel`, §8): the answers with the index of their call
-    /// (`(id, input)`), in the order they finished. By default one after another.
-    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
-        calls.iter().enumerate().map(|(i, (id, input))| self.call(id, input).map(|a| (i, a))).collect()
+    /// Run a reply's calls together (`tool_concurrency: parallel`, §8): the answers with the index of their call, in
+    /// the order they finished; a launch's answer is the list `launch` would give. By default one after another.
+    fn call_parallel(&mut self, calls: &[Parallel]) -> Result<Vec<(usize, Value)>, HostError> {
+        calls
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                match c {
+                    Parallel::Call(id, input) => self.call(id, input),
+                    Parallel::Launch(request) => self.launch(request),
+                }
+                .map(|a| (i, a))
+            })
+            .collect()
+    }
+    /// Run the launched runs of a tool or handler with `launch` (§3.2, §13.1): `request` is `{id, harness, tasks,
+    /// history?, max_concurrent?}`; the answer is a list, one per task in task order, each the run's answer (its
+    /// `end`'s `result`, else its last assistant text). A run without an answer is an infrastructure failure. By
+    /// default the host launches no runs.
+    fn launch(&mut self, _request: &Value) -> Result<Value, HostError> {
+        Err(HostError::Infra("the host launches no runs".into()))
     }
     /// The host's count of a hook's request (§5.5), `{tokens}` or `{tokens, messages}`, for a hook whose `when` or
     /// `cut` counts tokens; `input` is the hook input without `view`. `None` for a host that counts none.
@@ -92,11 +109,19 @@ pub trait Host {
     fn history(&mut self) -> Option<Value> {
         None
     }
-    /// The session a top-level run belongs to (§13.3), `{id, position, runs?, carry?}`, or `None`; asked once, before
-    /// `run_start`.
+    /// The session a top-level run belongs to (§13.3), `{id, position, runs?, carry?, resume?}`, or `None`; asked
+    /// once, before `run_start`.
     fn session(&mut self) -> Option<Value> {
         None
     }
+}
+
+/// A call of a reply that runs with the others (`tool_concurrency: parallel`, §8): a binding's `(id, input)`, or the
+/// launch request of a tool with `launch` (§13.1).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Parallel {
+    Call(String, Value),
+    Launch(Value),
 }
 
 impl<H: Host + ?Sized> Host for &mut H {
@@ -130,8 +155,11 @@ impl<H: Host + ?Sized> Host for &mut H {
     fn wait_detached(&mut self) -> Vec<Value> {
         (**self).wait_detached()
     }
-    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
+    fn call_parallel(&mut self, calls: &[Parallel]) -> Result<Vec<(usize, Value)>, HostError> {
         (**self).call_parallel(calls)
+    }
+    fn launch(&mut self, request: &Value) -> Result<Value, HostError> {
+        (**self).launch(request)
     }
     fn tokens(&mut self, input: &Value) -> Option<Value> {
         (**self).tokens(input)
@@ -175,8 +203,11 @@ impl<H: Host + ?Sized> Host for Box<H> {
     fn wait_detached(&mut self) -> Vec<Value> {
         (**self).wait_detached()
     }
-    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
+    fn call_parallel(&mut self, calls: &[Parallel]) -> Result<Vec<(usize, Value)>, HostError> {
         (**self).call_parallel(calls)
+    }
+    fn launch(&mut self, request: &Value) -> Result<Value, HostError> {
+        (**self).launch(request)
     }
     fn tokens(&mut self, input: &Value) -> Option<Value> {
         (**self).tokens(input)
@@ -197,6 +228,7 @@ pub enum Reason {
     InfraFailure,
     HostEnd,
     HarnessEnd,
+    Deferred,
 }
 
 impl Reason {
@@ -207,6 +239,7 @@ impl Reason {
             Reason::InfraFailure => "infra_failure",
             Reason::HostEnd => "host_end",
             Reason::HarnessEnd => "harness_end",
+            Reason::Deferred => "deferred",
         }
     }
 }
@@ -273,9 +306,9 @@ fn allowed(event: Event) -> &'static [&'static str] {
         Event::PreRequest => &["replace_context", "add_context", "rewrite", "end"],
         Event::PostResponse => &["modify", "retry", "end"],
         Event::PreCheck => &["modify", "reject"],
-        Event::PreTool => &["deny", "modify", "add_context"],
+        Event::PreTool => &["deny", "modify", "add_context", "defer"],
         Event::PostTool => &["replace", "add_context", "end"],
-        Event::Stop => &["continue", "add_context"],
+        Event::Stop => &["continue", "add_context", "end"],
         Event::Interrupt => &["deny", "add_context"],
     }
 }
@@ -290,7 +323,7 @@ fn push_back(event: Event) -> &'static str {
     }
 }
 
-const ENDS_CHAIN: [&str; 5] = ["deny", "continue", "retry", "end", "reject"];
+const ENDS_CHAIN: [&str; 6] = ["deny", "continue", "retry", "end", "reject", "defer"];
 /// The placement members of an unwrapped text (§5.4): its role, how it joins a neighbour, how long it stays.
 const PLACEMENT: [&str; 4] = ["role", "join", "lead", "transient"];
 /// What the response says beyond its text and calls, logged in the `assistant` entry as given (§7, §14).
@@ -412,6 +445,10 @@ struct Run {
     formats: HashMap<String, Check>,
     /// The latest `carry` of this run's `stop` hooks, for its `run_end` (§13.3).
     carried: Option<String>,
+    /// The `result` of the `end` that ended the run, for its `run_end` (§13.1).
+    ended: Option<Value>,
+    /// The reply's deferred calls (§8), in the order the reply's calls run.
+    deferred: Vec<String>,
 }
 
 fn compile(harness: &Harness) -> HashMap<String, Check> {
@@ -457,6 +494,8 @@ impl Run {
             over: HashSet::new(),
             formats: HashMap::new(),
             carried: None,
+            ended: None,
+            deferred: Vec::new(),
         }
     }
 
@@ -615,8 +654,14 @@ impl Engine<'_> {
             Ok(()) => unreachable!("a run ends by a halt"),
         };
         let mut end = obj(vec![("reason", Value::from(reason.name()))]);
+        if reason == Reason::Deferred {
+            end.insert("deferred", Value::Array(self.cur().deferred.iter().cloned().map(Value::from).collect()));
+        }
         if let Some(c) = self.cur().carried.clone() {
             end.insert("carry", Value::from(c));
+        }
+        if let Some(r) = self.cur().ended.clone().filter(|_| reason == Reason::HarnessEnd) {
+            end.insert("result", r);
         }
         self.append("run_end", end);
         reason
@@ -627,11 +672,14 @@ impl Engine<'_> {
             self.refresh(true)?;
         }
         self.start()?;
-        if !self.is_child() {
+        let resume = if self.is_child() { None } else { self.session.as_ref().and_then(|s| s.get("resume")).cloned() };
+        if let Some(r) = &resume {
+            self.resume(r)?;
+        } else if !self.is_child() {
             self.history()?;
-            if self.cur().harness.option("start") == Some("request") {
-                self.take_turn()?; // the first turn has no user message (§8 step 2)
-            }
+        }
+        if resume.is_some() || (!self.is_child() && self.cur().harness.option("start") == Some("request")) {
+            self.take_turn()?; // the first turn has no user message (§8 step 2, §13.3)
         }
         let mut pending = task;
         loop {
@@ -696,6 +744,60 @@ impl Engine<'_> {
         }
         if !all.is_empty() {
             self.append("history", obj(vec![("messages", Value::Array(all))]));
+        }
+        Ok(())
+    }
+
+    /// A run that resumes a deferring run's conversation (§13.3): the `resume` entry, then each deferred call's answer
+    /// as its `tool_result`, in the order of the calls; no hooks run for them, and they are no calls of this run.
+    fn resume(&mut self, resume: &Value) -> Step<()> {
+        let conv = resume.get("conversation").and_then(Value::as_array).cloned().unwrap_or_default();
+        let answers = resume.get("answers").and_then(Value::as_array).cloned().unwrap_or_default();
+        let open: Vec<Value> = match conv.iter().rposition(|m| m.get_str("role") == Some("assistant")) {
+            None => Vec::new(),
+            Some(last) => {
+                let answered: HashSet<&str> = conv[last + 1..]
+                    .iter()
+                    .filter(|m| m.get_str("role") == Some("tool"))
+                    .filter_map(|m| m.get_str("call_id"))
+                    .collect();
+                let calls = conv[last].get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+                calls.into_iter().filter(|c| !c.get_str("call_id").is_some_and(|id| answered.contains(id))).collect()
+            }
+        };
+        let given: HashSet<&str> = answers.iter().filter_map(|a| a.get_str("call_id")).collect();
+        let open_ids: HashSet<&str> = open.iter().filter_map(|c| c.get_str("call_id")).collect();
+        if open.is_empty() || given.len() != answers.len() || given != open_ids {
+            return Err(Halt::Infra);
+        }
+        self.append("resume", obj(vec![("messages", Value::Array(conv.clone()))]));
+        for c in &open {
+            let cid = c.get_str("call_id").unwrap_or_default();
+            let a = answers.iter().find(|a| a.get_str("call_id") == Some(cid)).expect("an answer");
+            let tool = c.get_str("tool").unwrap_or_default();
+            let id = self.cur().harness.resolve_tool(tool);
+            let (ok, value) = if a.get("expired") == Some(&Value::Bool(true)) {
+                let name = self.cur().harness.shown_name(tool);
+                (false, Value::from(self.cur().text("deferred_expired", &[("tool", &name)])))
+            } else if a.get("ok") == Some(&Value::Bool(true)) {
+                let answer =
+                    obj(vec![("ok", true.into()), ("result", a.get("result").cloned().unwrap_or(Value::Null))]);
+                let schema = id.as_ref().and_then(|i| self.cur().schemas.get(&format!("tools.{i}.output")));
+                check_answer(Value::Object(answer), schema)?
+            } else {
+                (false, a.get("text").cloned().unwrap_or(Value::Null))
+            };
+            let call = Call {
+                logged: Value::Null,
+                id: cid.to_owned(),
+                tool: tool.to_owned(),
+                args: Value::Null,
+                args_text: None,
+                malformed: None,
+                raw: None,
+                parse_error: String::new(),
+            };
+            self.result(&call, id.as_deref().unwrap_or(tool), ok, value);
         }
         Ok(())
     }
@@ -927,6 +1029,7 @@ impl Engine<'_> {
                     .collect();
             }
             let had_calls = !calls.is_empty();
+            let order: Vec<String> = calls.iter().map(|c| c.id.clone()).collect();
             let over = self.over_limit(&calls);
             self.cur_mut().over = over;
             if self.cur().harness.option("tool_concurrency") == Some("parallel") {
@@ -936,12 +1039,20 @@ impl Engine<'_> {
                     self.tool_call(call)?;
                 }
             }
+            if !self.cur().deferred.is_empty() {
+                // The run waits for the deferred calls' answers (§8, §13.3).
+                self.cur_mut().deferred.sort_by_key(|id| order.iter().position(|o| o == id));
+                return Err(Halt::Ended(Reason::Deferred));
+            }
             if had_calls {
                 continue;
             }
             if (continued as f64) < self.cur().limits.get("max_continues") {
                 let members = Members { message: Some(text), continued: Some(continued), ..Members::default() };
                 let decisions = self.chain(Event::Stop, members, None)?;
+                if decisions.iter().any(|d| d.decision == "end") {
+                    return Err(Halt::Ended(Reason::HarnessEnd));
+                }
                 if decisions.iter().any(|d| d.decision == "continue") {
                     continued += 1;
                     continue;
@@ -1078,14 +1189,136 @@ impl Engine<'_> {
 
     fn tool_call(&mut self, call: Call) -> Step<()> {
         let Some(ready) = self.prepare(call)? else { return Ok(()) };
-        let answer = match ready.spawn.clone() {
+        if let Some(a) = ready.spawn.clone() {
+            return self.finish(ready, a);
+        }
+        let answer = if self.cur().harness.tool(&ready.id).is_some_and(|t| t.get("launch").is_some()) {
+            self.tool_launch(&ready.id, &ready.args, None)?
+        } else {
+            self.host.call(&ready.id, &ready.args)?
+        };
+        self.answered(ready, answer)
+    }
+
+    /// A call's binding answered: deferred (§3.3), or its result checked, logged and its `post_tool` hooks run.
+    fn answered(&mut self, p: Ready, answer: Value) -> Step<()> {
+        if answer.as_object().is_some_and(|m| m.len() == 1 && m.get("deferred") == Some(&Value::Bool(true))) {
+            if self.is_child() {
+                return Err(Halt::Infra); // a binding deferred a call of a child run
+            }
+            self.cur_mut().deferred.push(p.call.id.clone());
+            return Ok(());
+        }
+        let answer = check_answer(answer, self.cur().schemas.get(&format!("tools.{}.output", p.id)))?;
+        self.finish(p, answer)
+    }
+
+    /// A tool bound to launched runs (§13.1): the run's answer, a fan-out's list (`collect`), or its judge's answer as
+    /// the result.
+    fn tool_launch(&mut self, id: &str, args: &Value, answers: Option<Vec<Value>>) -> Result<Value, HostError> {
+        let decl = self.cur().harness.tool(id).cloned().unwrap_or(Value::Null);
+        let mut answers = match answers {
             Some(a) => a,
             None => {
-                let answer = self.host.call(&ready.id, &ready.args)?;
-                check_answer(answer, self.cur().schemas.get(&format!("tools.{}.output", ready.id)))?
+                let request = self.launch_request(id, &decl, args, None)?;
+                self.launched(id, &request)?
             }
         };
-        self.finish(ready, answer)
+        if let Some(judge) = decl.get("join").and_then(|j| j.get("launch")) {
+            answers = self.launched(id, &judge_request(id, judge, answers))?;
+        }
+        let result = if decl.get_str("join") == Some("collect") {
+            Value::Array(answers)
+        } else {
+            answers.into_iter().next().unwrap_or(Value::Null)
+        };
+        Ok(Value::Object(obj(vec![("ok", true.into()), ("result", result)])))
+    }
+
+    /// What the host launches for a tool or handler with `launch` (§13.1): a task for the input or for each item of
+    /// the list at `each`, and the caller's history for a handler that takes it.
+    fn launch_request(
+        &self,
+        id: &str,
+        decl: &Value,
+        input: &Value,
+        context: Option<&Value>,
+    ) -> Result<Value, HostError> {
+        let items: Vec<Value> = match decl.get_str("each") {
+            Some(path) => match at(input, path) {
+                Some(Value::Array(items)) => items.clone(),
+                _ => return Err(HostError::Infra(format!("{id}: each does not give a list"))),
+            },
+            None => vec![input.clone()],
+        };
+        let mut tasks = Vec::new();
+        for item in &items {
+            let v = match decl.get_str("task") {
+                Some(path) => at(item, path),
+                None => Some(item),
+            };
+            let Some(v) = v else { return Err(HostError::Infra(format!("{id}: the task's path leads nowhere"))) };
+            tasks.push(match v {
+                Value::String(s) => Value::String(s.clone()),
+                v => Value::from(canon(v)),
+            });
+        }
+        let harness = decl.get("launch").cloned().unwrap_or(Value::Null);
+        let mut request = obj(vec![("id", id.into()), ("harness", harness), ("tasks", Value::Array(tasks))]);
+        if let Some(history) = decl.get("history") {
+            let Some(Value::Array(context)) = context else {
+                return Err(HostError::Infra(format!("{id}: no context for the history")));
+            };
+            request.insert("history", Value::Array(crate::conditions::select_history(context, history)));
+        }
+        if let Some(m) = decl.get("max_concurrent") {
+            request.insert("max_concurrent", m.clone());
+        }
+        Ok(Value::Object(request))
+    }
+
+    /// The host's answers to a launch request: one JSON value per task, in task order (§13.1).
+    fn launched(&mut self, id: &str, request: &Value) -> Result<Vec<Value>, HostError> {
+        let n = request.get("tasks").and_then(Value::as_array).map_or(0, Vec::len);
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let answers = self.host.launch(request)?;
+        launch_answers(id, n, answers)
+    }
+
+    /// A handler's answer (§3.3): its binding's, or for a handler with `launch` the decision its runs give (§13.1): a
+    /// run's answer that is an object with `decision` is that decision, any other answer `allow`; a vote holds or gives
+    /// the first answer in item order that isn't `allow`; a judge's answer is the decision.
+    fn handler_answer(&mut self, hid: &str, input: &Value) -> Result<Value, HostError> {
+        let decl = self.cur().harness.handlers().and_then(|h| h.get(hid)).cloned();
+        let Some(decl) = decl.filter(|d| d.get("launch").is_some()) else { return self.host.call(hid, input) };
+        let request = self.launch_request(hid, &decl, input, input.get("context"))?;
+        let answers = self.launched(hid, &request)?;
+        let allow = || Value::Object(obj(vec![("decision", "allow".into())]));
+        let as_decision = |a: &Value| if a.get("decision").is_some() { a.clone() } else { allow() };
+        let answered = |result: Value| Value::Object(obj(vec![("ok", true.into()), ("result", result)]));
+        let join = decl.get("join");
+        if let Some(judge) = join.and_then(|j| j.get("launch")) {
+            let judged = self.launched(hid, &judge_request(hid, judge, answers))?;
+            return Ok(answered(as_decision(&judged[0])));
+        }
+        let decisions: Vec<Value> = answers.iter().map(as_decision).collect();
+        let Some(join) = join else { return Ok(answered(decisions.into_iter().next().unwrap_or_else(allow))) };
+        let allows = decisions.iter().filter(|a| a.get_str("decision") == Some("allow")).count();
+        let n = decisions.len();
+        let holds = n == 0
+            || match join {
+                Value::String(j) if j == "all_allow" => allows == n,
+                Value::String(j) if j == "any_allow" => allows > 0,
+                Value::String(j) if j == "majority" => 2 * allows > n,
+                j => j.get("quorum").and_then(Value::as_f64).is_some_and(|q| allows as f64 >= q.min(n as f64)),
+            };
+        if holds {
+            return Ok(answered(allow()));
+        }
+        let first = decisions.into_iter().find(|a| a.get_str("decision") != Some("allow")).expect("a non-allow");
+        Ok(answered(first))
     }
 
     /// A reply's calls run together (`tool_concurrency: parallel`, §8): each call up to its execution in order, then
@@ -1102,7 +1335,29 @@ impl Engine<'_> {
         if ready.is_empty() {
             return Ok(());
         }
-        let inputs: Vec<(String, Value)> = ready.iter().map(|p| (p.id.clone(), p.args.clone())).collect();
+        let mut inputs = Vec::new();
+        let mut kept = Vec::new();
+        for p in ready {
+            let decl = self.cur().harness.tool(&p.id).cloned().unwrap_or(Value::Null);
+            if decl.get("launch").is_none() {
+                inputs.push(Parallel::Call(p.id.clone(), p.args.clone()));
+                kept.push(p);
+                continue;
+            }
+            let request = self.launch_request(&p.id, &decl, &p.args, None)?;
+            if request.get("tasks").and_then(Value::as_array).is_some_and(Vec::is_empty) {
+                // A fan-out over no items launches nothing: its answer is there now.
+                let answer = self.tool_launch(&p.id, &p.args, Some(Vec::new()))?;
+                self.answered(p, answer)?;
+                continue;
+            }
+            inputs.push(Parallel::Launch(request));
+            kept.push(p);
+        }
+        let ready = kept;
+        if ready.is_empty() {
+            return Ok(());
+        }
         let answers = self.host.call_parallel(&inputs)?;
         if answers.len() != ready.len() {
             return Err(Halt::Infra);
@@ -1115,8 +1370,15 @@ impl Engine<'_> {
             }
             seen.push(i);
             let p = slots[i].take().expect("a call");
-            let answer = check_answer(answer, self.cur().schemas.get(&format!("tools.{}.output", p.id)))?;
-            self.finish(p, answer)?;
+            let answer = match &inputs[i] {
+                Parallel::Launch(request) => {
+                    let n = request.get("tasks").and_then(Value::as_array).map_or(0, Vec::len);
+                    let runs = launch_answers(&p.id, n, answer)?;
+                    self.tool_launch(&p.id, &p.args, Some(runs))?
+                }
+                Parallel::Call(..) => answer,
+            };
+            self.answered(p, answer)?;
         }
         Ok(())
     }
@@ -1231,6 +1493,10 @@ impl Engine<'_> {
         if pre.iter().any(|d| d.decision == "deny") {
             return Ok(None);
         }
+        if pre.iter().any(|d| d.decision == "defer") {
+            self.cur_mut().deferred.push(call.id.clone()); // it waits for the host's answer in a later run (§8, §13.3)
+            return Ok(None);
+        }
         let args = pre.iter().rev().find(|d| d.decision == "modify").and_then(|d| d.args.clone()).unwrap_or(args);
         if id == "core_spawn" {
             return Ok(self.spawn(&call, &args)?.map(|a| Ready { call, id, args, spawn: Some(a) }));
@@ -1294,6 +1560,7 @@ impl Engine<'_> {
         match reason {
             Reason::InfraFailure => Err(Halt::Infra),
             Reason::HostEnd => Err(Halt::HostEnd),
+            Reason::Deferred => Err(Halt::Infra), // a child run doesn't defer (§8)
             Reason::Stop | Reason::Limit | Reason::HarnessEnd => {
                 let result = obj(vec![
                     ("text", child.last_text.into()),
@@ -1611,6 +1878,9 @@ impl Engine<'_> {
             if let Some(c) = d.extra.get_str("carry") {
                 self.cur_mut().carried = Some(c.to_owned());
             }
+            if let Some(r) = d.extra.get("result") {
+                self.cur_mut().ended = Some(r.clone());
+            }
             self.host_calls(host_calls)?;
             if d.decision == "allow" {
                 continue;
@@ -1815,6 +2085,12 @@ impl Engine<'_> {
         let cap = |t: &str| excerpt(t, max);
         let cap_context = |t: &str| excerpt(t, max_context);
         if hook.run.starts_with("core_") {
+            if hook.run == "core_defer" {
+                if self.is_child() {
+                    return Ok(None); // a child run doesn't defer (§8)
+                }
+                return Ok(Some(Decision::new(hook, "defer", w.get_str("text").map(cap))));
+            }
             if hook.run == "core_end" {
                 return Ok(Some(Decision::new(hook, "end", w.get_str("text").map(cap))));
             }
@@ -1851,7 +2127,7 @@ impl Engine<'_> {
                 return Ok(None);
             }
         }
-        let answer = match self.host.call(&hook.run, input) {
+        let answer = match self.handler_answer(&hook.run, input) {
             Ok(a) => a,
             Err(HostError::Infra(_)) => return Ok(None),
             Err(HostError::End(_)) => return Err(Halt::HostEnd),
@@ -1907,12 +2183,30 @@ impl Engine<'_> {
             return Ok(retry(hook, out, context.map_or(0, Vec::len), head, &cap, &harness));
         }
         if decision == "end" {
-            if !members.is_empty() && members != "text" {
+            if !names.iter().all(|n| *n == "text" || *n == "result") {
+                return Ok(None);
+            }
+            let mut d = match text {
+                None => Decision::new(hook, "end", None),
+                Some(Value::String(t)) => Decision::new(hook, "end", Some(cap(t))),
+                Some(_) => return Ok(None),
+            };
+            if let Some(r) = out.get("result") {
+                if !is_json(r) {
+                    return Ok(None);
+                }
+                d.extra.insert("result", r.clone());
+            }
+            return Ok(Some(d));
+        }
+        if decision == "defer" {
+            // A call that waits for the host (§5.4); its `text` is the host's, not the model's.
+            if self.is_child() || (!members.is_empty() && members != "text") {
                 return Ok(None);
             }
             return Ok(match text {
-                None => Some(Decision::new(hook, "end", None)),
-                Some(Value::String(t)) => Some(Decision::new(hook, "end", Some(cap(t)))),
+                None => Some(Decision::new(hook, "defer", None)),
+                Some(Value::String(t)) => Some(Decision::new(hook, "defer", Some(cap(t)))),
                 Some(_) => None,
             });
         }
@@ -2212,7 +2506,8 @@ fn is_reply_check(v: &Value) -> bool {
 fn check_session(v: Option<Value>) -> Result<Option<Value>, ()> {
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(None) };
     let Some(m) = v.as_object() else { return Err(()) };
-    let ok = m.keys().all(|k| ["id", "position", "runs", "carry"].contains(&k.as_str()))
+    let ok = m.keys().all(|k| ["id", "position", "runs", "carry", "resume"].contains(&k.as_str()))
+        && m.get("resume").is_none_or(is_resume)
         && m.get_str("id").is_some_and(|id| !id.is_empty())
         && m.get("position").and_then(Value::as_f64).is_some_and(|p| p >= 1.0 && p.fract() == 0.0)
         && m.get("carry").is_none_or(|c| c.as_str().is_some())
@@ -2229,6 +2524,41 @@ fn check_session(v: Option<Value>) -> Result<Option<Value>, ()> {
         Ok(Some(v))
     } else {
         Err(())
+    }
+}
+
+/// A session's `resume` (§13.3): `conversation`, a list of neutral messages, and `answers`, each `{call_id, ok: true,
+/// result}`, `{call_id, ok: false, text}` or `{call_id, expired: true}`.
+fn is_resume(v: &Value) -> bool {
+    let Some(m) = v.as_object().filter(|m| m.len() == 2) else { return false };
+    let (Some(Value::Array(conv)), Some(Value::Array(answers))) = (m.get("conversation"), m.get("answers")) else {
+        return false;
+    };
+    conv.iter().all(crate::conditions::is_message)
+        && answers.iter().all(|a| {
+            let Some(a) = a.as_object().filter(|a| a.get_str("call_id").is_some()) else { return false };
+            let mut keys: Vec<&str> = a.keys().map(String::as_str).filter(|k| *k != "call_id").collect();
+            keys.sort_unstable();
+            match keys.as_slice() {
+                ["expired"] => a.get("expired") == Some(&Value::Bool(true)),
+                ["ok", "result"] => a.get("ok") == Some(&Value::Bool(true)),
+                ["ok", "text"] => a.get("ok") == Some(&Value::Bool(false)) && a.get_str("text").is_some(),
+                _ => false,
+            }
+        })
+}
+
+/// A judge's launch request (§13.1): its harness, and one task, the canonical JSON of the answers in item order.
+fn judge_request(id: &str, judge: &Value, answers: Vec<Value>) -> Value {
+    let task = Value::from(canon(&Value::Array(answers)));
+    Value::Object(obj(vec![("id", id.into()), ("harness", judge.clone()), ("tasks", Value::Array(vec![task]))]))
+}
+
+/// A launch's answers (§13.1): a list of JSON values, one per task.
+fn launch_answers(id: &str, n: usize, answers: Value) -> Result<Vec<Value>, HostError> {
+    match answers {
+        Value::Array(a) if a.len() == n && a.iter().all(is_json) => Ok(a),
+        _ => Err(HostError::Infra(format!("{id}: malformed launch answers"))),
     }
 }
 

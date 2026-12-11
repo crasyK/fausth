@@ -20,7 +20,7 @@ from yaml.scanner import Scanner
 from .schema import compile_schema, js_regex, structure_validator
 from .values import canonical, hash, json_escaped, member_names, number
 
-SPEC = "harness/0.7.7"  # the only spec value this engine runs (spec, Versions)
+SPEC = "harness/0.7.8"  # the only spec value this engine runs (spec, Versions)
 
 # The engine's texts (§8.2): each one's placeholders and its default (`tool_error` has none: §9.3).
 TEXTS = {
@@ -29,6 +29,7 @@ TEXTS = {
     "malformed_arguments": (("tool", "text", "parse_error"), "invalid arguments: the arguments must be a JSON object"),
     "tool_error": (("error",), None),
     "over_reply_limit": (("tool", "max"), "{tool} was not run: at most {max} calls of it per reply"),
+    "deferred_expired": (("tool",), "{tool} was not run: no answer came in time"),
 }
 _PLACEHOLDER = re.compile(r"\{([a-z_]+)(:json)?\}")
 
@@ -273,7 +274,9 @@ def fill_host_values(harness: dict[str, Any], values: dict[str, Any]) -> dict[st
 
 
 BUILT_INS = frozenset({"core_called_since", "core_last_result", "core_count", "core_deny", "core_context", "core_end",
-                       "core_replace"})
+                       "core_replace", "core_defer"})
+# The joins of a fan-out (§13.1): votes read each run's answer as a decision, `collect` lists the answers.
+VOTES = ("all_allow", "any_allow", "majority")
 # `core_called_since`'s `since` for "since the current turn began" (§6); `@` can't occur in a tool id (§3.1).
 TURN = "@turn"
 
@@ -450,6 +453,9 @@ def harness_errors(value: Any) -> list[str]:
     handlers = value.get("handlers", {})
     errors: list[str] = []
 
+    for kind, decls in (("tools", tools), ("handlers", handlers)):
+        for i, d in decls.items():
+            errors += _launch_errors(f"{kind}.{i}", d, kind == "tools")
     for hid in handlers:
         if hid in tools:
             errors.append(f"{hid}: declared as a tool and as a handler")
@@ -552,6 +558,22 @@ def harness_errors(value: Any) -> list[str]:
         for placeholder, _json in _PLACEHOLDER.findall(template):
             if placeholder not in TEXTS[name][0]:
                 errors.append(f"texts.{name}: {{{placeholder}}} is not one of its placeholders")
+    return errors
+
+
+def _launch_errors(where: str, d: dict[str, Any], tool: bool) -> list[str]:
+    """A tool's or handler's `launch` (§3.2, §13.1): a valid harness, and a join that fits: votes on a handler only,
+    `collect` on a tool only, a judge's harness valid."""
+    errors = []
+    if "launch" in d:
+        errors += [f"{where}.launch: {e}" for e in harness_errors(d["launch"])]
+    join = d.get("join")
+    if isinstance(join, dict) and "launch" in join:
+        errors += [f"{where}.join.launch: {e}" for e in harness_errors(join["launch"])]
+    elif join == "collect" and not tool:
+        errors.append(f"{where}.join: collect gives a list, not a hook decision")
+    elif join is not None and (join in VOTES or isinstance(join, dict)) and tool:
+        errors.append(f"{where}.join: a vote decides a hook, not a tool's result")
     return errors
 
 

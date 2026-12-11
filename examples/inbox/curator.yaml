@@ -1,0 +1,24 @@
+spec: harness/0.7.8
+name: inbox-curator
+prompt: |
+  You check one recipient of a message the owner's inbox bot wants to send. The task is the recipient's address.
+  Look the address up. Answer with exactly one line: ALLOW if the address is one of the owner's contacts, else
+  DENY and the reason.
+tools:
+  contacts_lookup:
+    description: Look an address up in the owner's contacts.
+    input:
+      type: object
+      required: [address]
+      additionalProperties: false
+      properties: { address: { type: string } }
+handlers:
+  # Turns the curator's last line into its answer (§5.4 `end` with `result`): {decision: allow}, or
+  # {decision: deny, text: <the reason>} for the inbox's hook.
+  verdict:
+    description: Reads ALLOW or DENY from the curator's reply.
+hooks:
+  - id: verdict
+    on: stop
+    run: verdict
+limits: { max_steps: 4, max_tool_calls: 4 }

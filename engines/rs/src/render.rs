@@ -683,6 +683,39 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
                     }
                 }
             }
+            "resume" => {
+                // A resumed conversation (§13.3): its messages as they are; the last reply's calls without a tool
+                // message get one each when their answers are logged, after the reply's other tool messages, in
+                // call order.
+                let messages: Vec<Value> = e.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+                for m in &messages {
+                    if let Some(message) = Message::from_value(m) {
+                        st.items.push(Item::Message(message, Flags { mark: Mark::Alone, ..Flags::default() }));
+                    }
+                }
+                if let Some(last) = messages.iter().rposition(|m| m.get_str("role") == Some("assistant")) {
+                    let answered: Vec<&str> = messages[last + 1..]
+                        .iter()
+                        .filter(|m| m.get_str("role") == Some("tool"))
+                        .filter_map(|m| m.get_str("call_id"))
+                        .collect();
+                    for c in messages[last].get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+                        let id = c.get_str("call_id").unwrap_or_default();
+                        if answered.contains(&id) {
+                            continue;
+                        }
+                        st.slots.push(Slot {
+                            call_id: id.to_owned(),
+                            tool: c.get_str("tool").unwrap_or_default().to_owned(),
+                            finished: true,
+                            ..Slot::default()
+                        });
+                        let i = st.slots.len() - 1;
+                        slot_of.insert(id.to_owned(), i);
+                        st.items.push(Item::Slot(i, None));
+                    }
+                }
+            }
             "interrupt" => {
                 let text =
                     format!("{}{}", interrupt_wrapper(&s(e, "source"), &s(e, "text")), joined(&interrupt_contexts));
@@ -1035,26 +1068,20 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
         .get("tools")
         .and_then(Value::as_array)
         .map(|t| t.iter().filter_map(Value::as_str).map(str::to_owned).collect());
-    let tools = harness
-        .tools()
-        .map(|declared| {
-            declared
-                .iter()
-                .filter(|(name, t)| {
-                    let offered = match t.get("offered") {
-                        Some(Value::Bool(false)) => false,
-                        Some(Value::String(o)) => !live(harness, o, &values).is_empty(),
-                        _ => true,
-                    };
-                    offered && only.as_ref().is_none_or(|o| o.contains(name))
-                })
-                .map(|(name, t)| {
-                    let (description, input) = shown_tool(name, t);
-                    ToolSpec { name: name.clone(), description: live(harness, &description, &values), input }
-                })
-                .collect()
+    let order = if harness.option("tool_order") == Some("activation") {
+        activation_order(harness, entries, scope)
+    } else {
+        harness.tool_ids()
+    };
+    let tools = order
+        .iter()
+        .filter_map(|name| harness.tool(name).map(|t| (name, t)))
+        .filter(|(name, _)| offered(harness, name, &values) && only.as_ref().is_none_or(|o| o.contains(name)))
+        .map(|(name, t)| {
+            let (description, input) = shown_tool(name, t);
+            ToolSpec { name: name.clone(), description: live(harness, &description, &values), input }
         })
-        .unwrap_or_default();
+        .collect();
     params.remove("tools");
     params.remove("reply_check"); // neither is sent (§9.5)
     let params = (!params.is_empty()).then_some(params);
@@ -1067,6 +1094,58 @@ pub fn render_parts(harness: &Harness, entries: &[Entry], scope: &Scope) -> (Req
         }
     }
     (Request { system, tools, messages, params }, count, front_groups)
+}
+
+/// Whether a tool is offered with these values (§9): not `offered: false`, and an `offered` string not "" filled.
+fn offered(harness: &Harness, id: &str, values: &Map) -> bool {
+    match harness.tool(id).and_then(|t| t.get("offered")) {
+        Some(Value::Bool(false)) => false,
+        Some(Value::String(o)) => !live(harness, o, values).is_empty(),
+        _ => true,
+    }
+}
+
+/// The order of the tools under `tool_order: activation` (§9): those offered when the run starts, a turn starts (a
+/// `user` entry) or the harness is replaced, in member order; then each tool whose `offered` turns non-empty at a
+/// `values` entry after those already offered (several at once in member order); one that stops being offered
+/// leaves the order. The tools never offered follow in member order (the request leaves them out).
+pub fn activation_order(harness: &Harness, entries: &[Entry], scope: &Scope) -> Vec<String> {
+    let ids = harness.tool_ids();
+    let mut values = Map::new();
+    let mut order: Vec<String> = Vec::new();
+    for e in entries.iter().filter(|e| in_scope(e, scope)) {
+        match kind(e) {
+            "values" => {
+                for (k, v) in e.get("values").and_then(Value::as_object).into_iter().flat_map(Map::iter) {
+                    values.insert(k.clone(), v.clone());
+                }
+                let now: Vec<String> = ids.iter().filter(|t| offered(harness, t, &values)).cloned().collect();
+                order.retain(|t| now.contains(t));
+                for t in now {
+                    if !order.contains(&t) {
+                        order.push(t);
+                    }
+                }
+            }
+            "run_start" | "user" | "harness_changed" => {
+                order = ids.iter().filter(|t| offered(harness, t, &values)).cloned().collect();
+            }
+            _ => {}
+        }
+    }
+    for t in ids {
+        if !order.contains(&t) {
+            order.push(t);
+        }
+    }
+    order
+}
+
+/// A run's conversation as its next request would show it (§9.3): the messages after the context messages, as JSON
+/// values. What a host hands a resumed run of a run that ended `deferred` (§13.3).
+pub fn conversation(harness: &Harness, entries: &[Entry], scope: &Scope) -> Vec<Value> {
+    let (request, head, _) = render_parts(harness, entries, scope);
+    request.messages[head..].iter().map(Message::to_value).collect()
 }
 
 /// The next request's `reply_check` (§9.5, §14): the request's parameters as `params` are made (the file's `request`,

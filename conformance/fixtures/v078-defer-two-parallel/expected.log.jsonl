@@ -1,0 +1,7 @@
+{"depth":0,"harness_hash":"b44a879a29d0cc8626501465fd4f74204f280f95e2afeded0076e035cfd004c4","seq":1,"type":"run_start"}
+{"seq":2,"text":"You keep an inbox.","type":"system"}
+{"seq":3,"text":"Reply and pay.","type":"user"}
+{"seq":4,"step":1,"text":"","tool_calls":[{"args":{"invoice":7},"call_id":"call_1","tool":"pay"},{"args":{"to":["ann"]},"call_id":"call_2","tool":"send"},{"args":{},"call_id":"call_3","tool":"read"}],"type":"assistant"}
+{"call_id":"call_2","decision":"defer","event":"pre_tool","hook":"gate","seq":5,"type":"hook"}
+{"call_id":"call_3","ok":true,"result":"Ann: lunch?","seq":6,"tool":"read","type":"tool_result"}
+{"deferred":["call_1","call_2"],"reason":"deferred","seq":7,"type":"run_end"}

@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "survey", "args": {"sources": ["a", "b"]}, "call_id": "call_1"}, {"tool": "read", "args": {}, "call_id": "call_2"}]}
+{"text": "Found."}

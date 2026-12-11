@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"6229633a8472dad2cfbe2b6e2682a085a882778b1cf67113de1dfd42524fe82d","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"9c1117186da33dd396bc6b884cbc952467f7b8f85e24a565fe55cb3cb9b40ec6","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"a":"dup","b":1,"c":[100,18446744073709552000,0,1e-7,0.5],"d":{},"e":[],"f":" /"},"args_text":"{\"b\": 1.0, \"a\": \"dup\", \"c\": [100.0, 18446744073709551615, 0, 1e-07, 0.5], \"d\": {}, \"e\": [], \"f\": \"\\u2028/\"}","call_id":"p1","tool":"run"},{"args":{"x":[{"k":null}],"y":"ü","z":1},"args_text":"{\"z\": 1, \"y\": \"\\u00fc\", \"x\": [{\"k\": null}]}","call_id":"p2","tool":"run"},{"args":{},"call_id":"p3","tool":"run"},{"args":{"m":[1,2],"n":"x"},"args_text":"{\"n\": \"x\", \"m\": [1, 2]}","call_id":"p4","tool":"strict"}],"type":"assistant"}

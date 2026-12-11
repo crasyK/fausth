@@ -1,6 +1,6 @@
 //! The replay host (spec §14): answers a run from a fixture's recorded files.
 
-use crate::engine::{run, Host, HostError, Request};
+use crate::engine::{run, Host, HostError, Parallel, Request};
 use crate::harness::Harness;
 use crate::value::{canon, parse_json, Value};
 use std::collections::VecDeque;
@@ -114,6 +114,17 @@ impl ReplayHost {
         Ok(Value::Object(answer))
     }
 
+    /// A launched run's answer (§13.1, §14): a line `{id, ok: true, result}`.
+    fn run_answer(&mut self, id: &str) -> Result<Value, HostError> {
+        let line = self.answer(id)?;
+        match line.as_object() {
+            Some(m) if m.len() == 2 && m.get("ok") == Some(&Value::Bool(true)) && m.get("result").is_some() => {
+                Ok(m.get("result").cloned().expect("a result"))
+            }
+            _ => Err(infra(format!("the launched run of {id} has no answer"))),
+        }
+    }
+
     /// The results of detached.jsonl whose step has come (all of them with `None`), without their step.
     fn due(&mut self, step: Option<u64>) -> Vec<Value> {
         let (due, rest): (Vec<Value>, Vec<Value>) = std::mem::take(&mut self.detached).into_iter().partition(|l| {
@@ -164,17 +175,48 @@ impl Host for ReplayHost {
         self.answer(id)
     }
 
-    fn call_parallel(&mut self, calls: &[(String, Value)]) -> Result<Vec<(usize, Value)>, HostError> {
-        // The calls finish in the order of their lines: each line answers the first call of its id not answered.
-        let mut open: Vec<(usize, &String)> = calls.iter().enumerate().map(|(i, (id, _))| (i, id)).collect();
+    fn launch(&mut self, request: &Value) -> Result<Value, HostError> {
+        // One line per launched run, in task order (§13.1, §14).
+        let id = request.get_str("id").unwrap_or_default().to_owned();
+        let n = request.get("tasks").and_then(Value::as_array).map_or(0, Vec::len);
+        (0..n).map(|_| self.run_answer(&id)).collect::<Result<Vec<_>, _>>().map(Value::Array)
+    }
+
+    fn call_parallel(&mut self, calls: &[Parallel]) -> Result<Vec<(usize, Value)>, HostError> {
+        // The calls finish in the order of their lines: each line answers the first call of its id not answered; a
+        // launch takes one line per run and finishes at its last.
+        let mut open: Vec<(usize, String, Option<usize>, Vec<Value>)> = calls
+            .iter()
+            .enumerate()
+            .map(|(i, c)| match c {
+                Parallel::Call(id, _) => (i, id.clone(), None, Vec::new()),
+                Parallel::Launch(r) => {
+                    let n = r.get("tasks").and_then(Value::as_array).map_or(0, Vec::len);
+                    (i, r.get_str("id").unwrap_or_default().to_owned(), Some(n), Vec::new())
+                }
+            })
+            .collect();
         let mut out = Vec::new();
         while !open.is_empty() {
             let next =
                 self.tools.front().and_then(|l| l.as_ref().ok()).and_then(|l| l.get_str("id")).map(str::to_owned);
-            let at = next.and_then(|id| open.iter().position(|(_, c)| **c == id));
+            let at = next.and_then(|id| open.iter().position(|(_, c, _, _)| *c == id));
             let Some(at) = at else { return Err(infra("tools.jsonl has no answer for the parallel calls")) };
-            let (i, id) = open.remove(at);
-            out.push((i, self.answer(id)?));
+            let id = open[at].1.clone();
+            match open[at].2 {
+                None => {
+                    let (i, ..) = open.remove(at);
+                    out.push((i, self.answer(&id)?));
+                }
+                Some(n) => {
+                    let a = self.run_answer(&id)?;
+                    open[at].3.push(a);
+                    if open[at].3.len() == n {
+                        let (i, _, _, runs) = open.remove(at);
+                        out.push((i, Value::Array(runs)));
+                    }
+                }
+            }
         }
         Ok(out)
     }

@@ -31,7 +31,7 @@ for (const f of files("invalid")) {
 }
 
 // 0.6 (§2, §8.2, §9): the tool order, the hash that sees it, and the texts' placeholders.
-const ordered = (spec = "harness/0.7.7") => readHarness(`spec: ${spec}
+const ordered = (spec = "harness/0.7.8") => readHarness(`spec: ${spec}
 name: n
 prompt: p
 tools:
@@ -46,7 +46,7 @@ test("tools come in member order: array-index ids first, the rest as declared", 
   assert.deepEqual(toolIds(ordered()), ["2", "10", "zeta", "Alpha", "007"]);
 });
 
-test("a 0.7.7 engine runs only harness/0.7.7 files", () => {
+test("a 0.7.7 engine runs only harness/0.7.8 files", () => {
   assert.deepEqual(harnessErrors(ordered()), []);
   assert.notDeepEqual(harnessErrors(ordered("harness/0.6")), []);
   assert.notDeepEqual(harnessErrors(ordered("harness/0.7.2")), []);

@@ -14,11 +14,15 @@ Both engines must reproduce every expected file here byte for byte.
 | `openai.json` | not the engines: the Chat Completions adapters (§9, §13), request and answer mappings |
 | `fixtures/<name>/` | recorded runs: `harness.json`, `model.jsonl`, `tools.jsonl`, optional `user.jsonl` / `interrupts.jsonl` / `reloads.jsonl` / `host_values.json` / `host_values.jsonl` / `detached.jsonl` / `host_text.jsonl` / `tokens.jsonl` / `history.json` / `session.json`, and the expected `expected.log.jsonl` and `expected.requests.jsonl` |
 
-Every harness here declares `spec: harness/0.7.7`: a 0.7.7 engine runs no other version (spec, Versions;
-`harnesses/invalid/v077-spec-0.7.6.yaml` is a 0.7.6 file it rejects, `v076-spec-0.7.5.yaml` a 0.7.5 one,
+Every harness here declares `spec: harness/0.7.8`: a 0.7.8 engine runs no other version (spec, Versions;
+`harnesses/invalid/v078-spec-0.7.7.yaml` is a 0.7.7 file it rejects, `v077-spec-0.7.6.yaml` a 0.7.6 one,
+`v076-spec-0.7.5.yaml` a 0.7.5 one,
 `v075-spec-0.7.4.yaml` a 0.7.4 one,
 `v074-spec-0.7.3.yaml` a 0.7.3 one, `v073-spec-0.7.2.yaml` a 0.7.2 one and `v072-spec-0.7.yaml` a 0.7.0 one). When
-0.7.7 dropped 0.7.6's files, every fixture was moved to `harness/0.7.7`; their expected files changed only in
+0.7.8 dropped 0.7.7's files, every fixture was moved to `harness/0.7.8`; their expected files changed only in
+`harness_hash` (and the spec value inside child harnesses), and `invalid/v074-core-end-on-stop.yaml` became
+`v074-core-end-on-user-prompt.yaml` (0.7.8 allows `end` on `stop`). When 0.7.7 dropped 0.7.6's files, every fixture
+was moved to `harness/0.7.7`; their expected files changed only in
 `harness_hash` (and the spec value inside child harnesses). When 0.7.6 dropped 0.7.5's files, every fixture was moved to `harness/0.7.6`; their expected files changed only in
 `harness_hash` (and the spec value inside child harnesses). When 0.7.5 dropped 0.7.4's files, every fixture was moved
 to `harness/0.7.5`; their expected files changed only in `harness_hash` (and the spec value inside
@@ -175,6 +179,30 @@ fence forms, prose after each kind of value, the order of candidates, `output_te
 each engine's tests check what a handler reads (`test_v077.py`, `v077.test.ts`, `tests/v077.rs`). `session.json`
 holds §13.3's selection vectors (6). The harness files `valid/v077-features.yaml` and `invalid/v077-*` (11, with the
 0.7.6 file) check the structure.
+
+The `v078-*` fixtures cover what 0.7.8 added. `v078-defer-hook`: a `pre_tool` `core_defer` (its `text` for the host,
+in the hook entry only) on the second of two calls: the first runs, the deferred one gets no `tool_result` and no
+`post_tool`, and the run ends `deferred` with its id. `v078-defer-binding`: a binding that answers `{deferred: true}`
+(`tools.jsonl` `{id, deferred: true}`). `v078-defer-two-parallel`: two deferred calls in one reply under
+`tool_concurrency: parallel`, one by a handler's `defer`, one by its binding, a third call running between them;
+`run_end.deferred` lists them in call order. `v078-resume-approve`: a session's `resume` (`session.json`, §13.3) with
+the conversation a deferring run handed over: the `resume` entry in place of `history` (the file's `session.history`
+adds nothing), the approved call's `tool_result` without hooks, a turn without a user message, then the next user
+message. `v078-resume-deny-expire`: a denial (`error` is its text, under `texts.tool_error`) and an expiry
+(`deferred_expired`) answered in call order, not in the answers' order. `v078-resume-compact`: a resumed run whose
+`pre_request` `replace_context` (`keep: 3`) compacts the handed-over conversation before its first request.
+`v078-launch-tool`: tools with `launch` (§13.1): one run with `task` a path, a fan-out `collect`ed (`max_concurrent`
+in the request, an item that isn't a string as canonical JSON), a fan-out judged by a launched judge (its task the
+answers' canonical JSON), and a fan-out over no items (no run, `[]`); `tools.jsonl` holds one line per launched run.
+`v078-launch-parallel`: a launched fan-out among plain calls under `tool_concurrency: parallel`, its runs' lines
+interleaved with the other call's, finishing at its last. `v078-launch-votes`: handlers with `launch` on `pre_tool`:
+`all_allow` failing on one deny (the first non-allow in item order is the decision), `{quorum: 2}` holding, a single
+run's `modify`, `majority` holding and failing, `any_allow` holding. `v078-end-result`: a `stop` handler with
+`launch` and `history` whose run's answer is `{decision: end, result}`: `end` on `stop`, the `result` in the hook
+entry and in `run_end`. `v078-tool-order-activation`: `tool_order: activation`, a tool whose `offered` turns
+non-empty at a `values` entry appended after the others, and the member order back at the next turn. Each engine's
+tests check the failures a fixture can't show (`test_v078.py`, `v078.test.ts`, `tests/v078.rs`). The harness files
+`valid/v078-features.yaml` and `invalid/v078-*` (16, with the 0.7.7 file) check the structure.
 
 Replay a fixture and compare (`--write` rewrites the expected files):
 

@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"5d15f08275bf948f26cf4b52bc0bde6ec2da0e5a72103c856e2fc6fb66f9968d","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"78ad949c9eb39da52d726e5b3e8470db8c13518d6fcd104c5b09f0d18f3833ab","seq":1,"type":"run_start"}
 {"seq":2,"text":"Answer briefly.","type":"system"}
 {"seq":3,"text":"Hi.","type":"user"}
 {"decision":"allow","event":"pre_request","hook":"size","seq":4,"type":"hook"}

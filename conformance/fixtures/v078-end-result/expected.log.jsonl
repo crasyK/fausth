@@ -1,0 +1,8 @@
+{"depth":0,"harness_hash":"3cd632712ffa3918a1cc482ea08d0a152e45b494236bfd4e2fff42c671a49360","seq":1,"type":"run_start"}
+{"seq":2,"text":"You keep an inbox.","type":"system"}
+{"seq":3,"text":"What is new?","type":"user"}
+{"reasoning":"Look.","seq":4,"step":1,"text":"","tool_calls":[{"args":{},"call_id":"call_1","tool":"read"}],"type":"assistant"}
+{"call_id":"call_1","ok":true,"result":"Ann: lunch?","seq":5,"tool":"read","type":"tool_result"}
+{"seq":6,"step":2,"text":"Ann asked for lunch.","tool_calls":[],"type":"assistant"}
+{"decision":"end","event":"stop","hook":"sum","result":{"findings":"Ann: lunch"},"seq":7,"text":"summarised","type":"hook"}
+{"reason":"harness_end","result":{"findings":"Ann: lunch"},"seq":8,"type":"run_end"}

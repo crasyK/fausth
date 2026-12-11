@@ -43,6 +43,12 @@ def replay(directory: str | Path) -> tuple[str, str]:
             raise InfraFailure(f"tools.jsonl has no answer for {id}")
         return {k: v for k, v in line.items() if k != "id"}
 
+    def run_answer(id: str) -> Any:
+        line = answer(id)
+        if line.get("ok") is not True or set(line) != {"ok", "result"}:
+            raise InfraFailure(f"the launched run of {id} has no answer")
+        return line["result"]
+
     class _Host:
         def user(self) -> str | None:
             if not user:
@@ -68,16 +74,28 @@ def replay(directory: str | Path) -> tuple[str, str]:
         def call(self, id: str, input: Any) -> Any:
             return answer(id)
 
+        def launch(self, request: dict[str, Any]) -> list[Any]:
+            # One line per launched run, in task order: `{id, ok: true, result}`, the run's answer (§13.1, §14).
+            return [run_answer(request["id"]) for _ in request["tasks"]]
+
         def call_parallel(self, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            # The calls finish in the order of their lines: each line answers the first call of its id not answered.
+            # The calls finish in the order of their lines: each line answers the first call of its id not answered; a
+            # launch takes one line per run and finishes at its last.
             out = []
-            open_calls = [{**c, "index": i} for i, c in enumerate(calls)]
+            open_calls = [{**c, "index": i, "runs": []} for i, c in enumerate(calls)]
             while open_calls:
                 at = next((i for i, c in enumerate(open_calls) if tools and c["id"] == tools[0].get("id")), -1)
                 if at < 0:
                     raise InfraFailure("tools.jsonl has no answer for the parallel calls")
-                c = open_calls.pop(at)
-                out.append({"index": c["index"], "answer": answer(c["id"])})
+                c = open_calls[at]
+                if "launch" not in c:
+                    open_calls.pop(at)
+                    out.append({"index": c["index"], "answer": answer(c["id"])})
+                    continue
+                c["runs"].append(run_answer(c["id"]))
+                if len(c["runs"]) == len(c["launch"]["tasks"]):
+                    open_calls.pop(at)
+                    out.append({"index": c["index"], "answer": c["runs"]})
             return out
 
         def detached(self, step: int) -> list[dict[str, Any]]:

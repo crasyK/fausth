@@ -1,6 +1,6 @@
 // Rendering (spec §9): the provider-neutral request, a function of the harness and the log.
 import { fill, fillFrom, isLive, resolveTool, shownTool, toolIds, type Harness, type RequestParams } from "./harness.js";
-import { inScope, type Entry, type Scope } from "./log.js";
+import { TOP, inScope, type Entry, type Scope } from "./log.js";
 import { canonical, type Json } from "./values.js";
 
 /** A tool call as the request carries it (§9): `args_text` only when it isn't the canonical form of `args` (§9.4). */
@@ -50,8 +50,9 @@ interface Slot {
   replaced?: string;
   contexts: string[];
   ok: boolean;
-  /** The assistant item of its reply, and whether it has finished (its result or deny logged). */
-  reply: AssistantItem;
+  /** The assistant item of its reply (null for a resumed call, §13.3), and whether it has finished (its result or deny
+   * logged). */
+  reply: AssistantItem | null;
   finished: boolean;
 }
 type Transient = "request" | "until_tool";
@@ -298,6 +299,21 @@ export function renderParts(
     } else if (e.type === "history") {
       // A launched run's first messages (§13.1), each a message of its own.
       for (const m of e.messages as unknown as Message[]) items.push({ ...m, alone: true } as unknown as Item);
+    } else if (e.type === "resume") {
+      // A resumed conversation (§13.3): its messages as they are; the last reply's calls without a tool message get one
+      // each when their answers are logged, after the reply's other tool messages, in call order.
+      const messages = (e.messages as unknown as Message[]).map((m) => (m.role === "assistant" ? { ...m, tool_calls: m.tool_calls.map((c) => ({ ...c })) } : { ...m }));
+      for (const m of messages) items.push({ ...m, alone: true } as unknown as Item);
+      const last = messages.findLastIndex((m) => m.role === "assistant");
+      if (last >= 0) {
+        const answered = new Set(messages.slice(last + 1).filter((m) => m.role === "tool").map((m) => (m as { call_id: string }).call_id));
+        for (const c of (messages[last] as { tool_calls: ToolCall[] }).tool_calls) {
+          if (answered.has(c.call_id)) continue;
+          const slot: Slot = { call_id: c.call_id, tool: c.tool, modifies: [], contexts: [], ok: true, reply: null, finished: true };
+          slots.set(c.call_id, slot);
+          items.push({ role: "tool", slot });
+        }
+      }
     } else if (e.type === "interrupt") {
       items.push({ role: "user", text: interruptWrapper(e.source as string, e.text as string) + joined(interruptContexts) });
       interruptContexts = [];
@@ -329,7 +345,7 @@ export function renderParts(
         slot.ok = e.ok === true;
         finished(slot);
         // A call of a declared tool that isn't itself transient ends the `until_tool` messages (§5.4).
-        const transientCall = slot.reply.transientCalls?.has(slot.call_id) ?? false;
+        const transientCall = slot.reply?.transientCalls?.has(slot.call_id) ?? false;
         if (Object.hasOwn(harness.tools ?? {}, e.tool as string) && !transientCall) leave("until_tool");
       }
     } else if (e.type === "hook") {
@@ -473,7 +489,7 @@ export function renderParts(
     if (slot.finished) return;
     slot.finished = true;
     const at = items.findIndex((it) => it.role === "tool" && "slot" in it && it.slot === slot);
-    const start = items.indexOf(slot.reply);
+    const start = slot.reply === null ? -1 : items.indexOf(slot.reply);
     if (at < 0 || start < 0) return;
     const [item] = items.splice(at, 1);
     let to = start + 1;
@@ -511,7 +527,8 @@ export function renderParts(
   }
   const params: RequestParams = { ...(harness.request ?? {}), ...sticky, ...once };
   const declared = harness.tools ?? {};
-  const tools = toolIds(harness).filter((id) => {
+  const order = harness.tool_order === "activation" ? activationOrder(harness, entries, scope) : toolIds(harness);
+  const tools = order.filter((id) => {
     const offered = declared[id]!.offered;
     if (offered === false || (typeof offered === "string" && live(harness, offered, values) === "")) return false;
     return params.tools === undefined || params.tools.includes(id);
@@ -523,6 +540,40 @@ export function renderParts(
   const request: Request = { system, tools, messages, ...(Object.keys(rest).length > 0 && { params: rest }) };
   const front_groups = [...new Set(head.filter((m) => m.group !== undefined).map((m) => m.group!))];
   return { request, head: inFront.length, groups: front_groups };
+}
+
+/** Whether a tool is offered with these values (§9): not `offered: false`, and an `offered` string not "" filled. */
+function offeredWith(harness: Harness, id: string, values: Record<string, string>): boolean {
+  const offered = harness.tools![id]!.offered;
+  return !(offered === false || (typeof offered === "string" && live(harness, offered, values) === ""));
+}
+
+/** The order of the tools under `tool_order: activation` (§9): those offered when the run starts, a turn starts (a
+ * `user` entry) or the harness is replaced, in member order; then each tool whose `offered` turns non-empty at a
+ * `values` entry after those already offered (several at once in member order); one that stops being offered leaves
+ * the order. The tools never offered follow in member order (the request leaves them out). */
+export function activationOrder(harness: Harness, entries: readonly Entry[], scope: Scope): string[] {
+  const ids = toolIds(harness);
+  const values: Record<string, string> = {};
+  let order: string[] = [];
+  for (const e of entries) {
+    if (!inScope(e, scope)) continue;
+    if (e.type === "values") {
+      Object.assign(values, e.values as Record<string, string>);
+      const now = ids.filter((t) => offeredWith(harness, t, values));
+      order = [...order.filter((t) => now.includes(t)), ...now.filter((t) => !order.includes(t))];
+    } else if (e.type === "run_start" || e.type === "user" || e.type === "harness_changed") {
+      order = ids.filter((t) => offeredWith(harness, t, values));
+    }
+  }
+  return [...order, ...ids.filter((t) => !order.includes(t))];
+}
+
+/** A run's conversation as its next request would show it (§9.3): the messages after the context messages. What a
+ * host hands a resumed run of a run that ended `deferred` (§13.3). */
+export function conversation(harness: Harness, entries: readonly Entry[], scope: Scope = TOP): Message[] {
+  const { request, head } = renderParts(harness, entries, scope);
+  return request.messages.slice(head);
 }
 
 /** A refreshed text filled with the values, or the logged text when it can't be. */

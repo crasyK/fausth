@@ -96,7 +96,7 @@ impl Host for H {
 
 fn harness() -> Value {
     json(
-        r#"{"spec": "harness/0.7.7", "name": "h", "prompt": "p",
+        r#"{"spec": "harness/0.7.8", "name": "h", "prompt": "p",
             "tools": {"act": {"description": "Act.", "offered": false,
                               "input": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}}}},
             "handlers": {"reply": {}}, "hooks": [{"id": "reply", "on": "post_response", "run": "reply"}]}"#,
@@ -188,7 +188,7 @@ fn a_malformed_session_is_an_infrastructure_failure() {
 #[test]
 fn carry_fills_carry_over_the_hosts_values_and_a_bad_carry_fails() {
     let h1 = Harness::new(json(
-        r#"{"spec": "harness/0.7.7", "name": "h", "prompt": "p", "handlers": {"notes": {}},
+        r#"{"spec": "harness/0.7.8", "name": "h", "prompt": "p", "handlers": {"notes": {}},
             "hooks": [{"id": "in", "on": "user_prompt", "run": "core_context", "with": {"text": "[${CARRY}]"}},
                       {"id": "notes", "on": "stop", "run": "notes"}]}"#,
     ));
@@ -212,11 +212,11 @@ fn a_session_without_history_in_the_file_logs_no_history() {
     let session = json(r#"{"id": "s", "position": 2, "runs": [{"task": "t", "answer": "a"}]}"#);
     let mut h = H::new(vec![]);
     h.session = Some(session.clone());
-    let log = run(&Harness::new(json(r#"{"spec": "harness/0.7.7", "name": "h", "prompt": "p"}"#)), &mut h);
+    let log = run(&Harness::new(json(r#"{"spec": "harness/0.7.8", "name": "h", "prompt": "p"}"#)), &mut h);
     assert!(!log.entries.iter().any(|e| kind(e) == "history"));
     let mut h = H::new(vec![]);
     h.session = Some(session);
-    let declared = json(r#"{"spec": "harness/0.7.7", "name": "h", "prompt": "p", "session": {"history": {}}}"#);
+    let declared = json(r#"{"spec": "harness/0.7.8", "name": "h", "prompt": "p", "session": {"history": {}}}"#);
     let log = run(&Harness::new(declared), &mut h);
     let history = log.entries.iter().find(|e| kind(e) == "history").unwrap();
     assert_eq!(
@@ -227,7 +227,7 @@ fn a_session_without_history_in_the_file_logs_no_history() {
 
 #[test]
 fn reply_check_without_lenient_reads_strictly_and_lenient_gives_output_text() {
-    let base = r#"{"spec": "harness/0.7.7", "name": "h", "prompt": "p", "handlers": {"check": {}},
+    let base = r#"{"spec": "harness/0.7.8", "name": "h", "prompt": "p", "handlers": {"check": {}},
                    "hooks": [{"id": "check", "on": "post_response", "run": "check"}], "request": {"reply_check": REPLY}}"#;
     let mut seen = Vec::new();
     for (check, text) in [

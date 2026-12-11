@@ -1,5 +1,5 @@
 {
-  "spec": "harness/0.7.7",
+  "spec": "harness/0.7.8",
   "name": "session-title",
   "prompt": "You name chat sessions. Given the user's opening message, write a title of 3 to 7 words.\n\nReply with JSON only: {\"title\": \"...\"}",
   "handlers": {

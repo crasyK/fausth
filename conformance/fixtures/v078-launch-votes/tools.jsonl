@@ -1,0 +1,18 @@
+{"id": "curators", "ok": true, "result": {"decision": "allow"}}
+{"id": "curators", "ok": true, "result": "fine"}
+{"id": "curators", "ok": true, "result": {"decision": "deny", "text": "c is not a contact"}}
+{"id": "curators", "ok": true, "result": "fine"}
+{"id": "curators", "ok": true, "result": "fine"}
+{"id": "two", "ok": true, "result": "ok"}
+{"id": "two", "ok": true, "result": {"decision": "allow"}}
+{"id": "review", "ok": true, "result": {"decision": "modify", "args": {"to": ["a"]}, "text": "only a"}}
+{"id": "send", "ok": true, "result": "sent to a"}
+{"id": "most", "ok": true, "result": "ok"}
+{"id": "most", "ok": true, "result": "ok"}
+{"id": "most", "ok": true, "result": {"decision": "deny", "text": "no"}}
+{"id": "any", "ok": true, "result": {"decision": "deny", "text": "no"}}
+{"id": "any", "ok": true, "result": "ok"}
+{"id": "any", "ok": true, "result": {"decision": "deny", "text": "no"}}
+{"id": "notify", "ok": true, "result": "notified"}
+{"id": "most", "ok": true, "result": {"decision": "deny", "text": "d is away"}}
+{"id": "most", "ok": true, "result": "ok"}

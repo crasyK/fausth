@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"83fddaecac35b1c9234c1eb23b650ef783648f24d38fee08a6520aeb7c0664c8","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"896d8c21654d47fa84a5539e178f99d6f237b16a8bb97b1f4d795b46a8d98c1a","seq":1,"type":"run_start"}
 {"seq":2,"text":"P.","type":"system"}
 {"seq":3,"text":"Go.","type":"user"}
 {"seq":4,"step":1,"text":"HTTP 429","type":"attempt"}

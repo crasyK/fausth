@@ -1,4 +1,4 @@
-{"depth":0,"harness_hash":"fefe039b58b123ac3e272cc6a95f3fbfa0c73660adcf5e66a9506719d82f7135","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"78153ddef851c26e34be67f44ae7e91d81f38272a7227e4914935dbdef1e3c70","seq":1,"type":"run_start"}
 {"decision":"add_context","event":"session_start","hook":"head","message":{"role":"user"},"seq":2,"text":"Instructions: be brief.","type":"hook"}
 {"decision":"add_context","event":"session_start","hook":"ack","message":{"role":"assistant"},"seq":3,"text":"I have read the instructions.","type":"hook"}
 {"seq":4,"text":"","type":"system"}

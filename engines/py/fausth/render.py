@@ -292,6 +292,25 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
             # A launched run's first messages (§13.1), each a message of its own.
             for m in e["messages"]:
                 items.append({**m, "alone": True})
+        elif t == "resume":
+            # A resumed conversation (§13.3): its messages as they are; the last reply's calls without a tool message
+            # get one each when their answers are logged, after the reply's other tool messages, in call order.
+            messages = [dict(m) for m in e["messages"]]
+            for m in messages:
+                if m["role"] == "assistant":
+                    m["tool_calls"] = [dict(c) for c in m["tool_calls"]]
+                items.append({**m, "alone": True})
+            last = next((m for m in reversed(messages) if m["role"] == "assistant"), None)
+            if last is not None:
+                after = messages[messages.index(last) + 1:]
+                answered = {m["call_id"] for m in after if m["role"] == "tool"}
+                for c in last["tool_calls"]:
+                    if c["call_id"] in answered:
+                        continue
+                    slot = {"call_id": c["call_id"], "tool": c["tool"], "modifies": [], "contexts": [], "ok": True,
+                            "reply": None, "finished": True}
+                    slots[c["call_id"]] = slot
+                    items.append({"role": "tool", "slot": slot})
         elif t == "interrupt":
             items.append({"role": "user", "text": interrupt_wrapper(e["source"], e["text"]) + _joined(interrupt_contexts)})
             interrupt_contexts = []
@@ -321,7 +340,7 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
                 slot["ok"] = e["ok"] is True
                 finished(slot)
                 # A call of a declared tool that isn't itself transient ends the `until_tool` messages (§5.4).
-                transient_call = slot["call_id"] in slot["reply"].get("transient_calls", {})
+                transient_call = slot["call_id"] in (slot["reply"] or {}).get("transient_calls", {})
                 if e["tool"] in harness.get("tools", {}) and not transient_call:
                     leave("until_tool")
         elif t == "hook":
@@ -491,7 +510,8 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
     params = {**harness.get("request", {}), **sticky, **once}
     declared = harness.get("tools", {})
     tools = []
-    for tid in tool_ids(harness):
+    order = activation_order(harness, entries, scope) if harness.get("tool_order") == "activation" else tool_ids(harness)
+    for tid in order:
         offered = declared[tid].get("offered", True)
         if offered is False or (isinstance(offered, str) and _live(harness, offered, values) == ""):
             continue
@@ -505,6 +525,39 @@ def render_parts(harness: dict[str, Any], entries: list[dict[str, Any]],
         request["params"] = rest
     front_groups = list(dict.fromkeys(m["group"] for m in head if "group" in m))
     return request, len(in_front), front_groups
+
+
+def _offered(harness: dict[str, Any], tid: str, values: dict[str, str]) -> bool:
+    """Whether a tool is offered with these values (§9): not `offered: false`, and an `offered` string not "" filled."""
+    offered = harness["tools"][tid].get("offered", True)
+    return not (offered is False or (isinstance(offered, str) and _live(harness, offered, values) == ""))
+
+
+def activation_order(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> list[str]:
+    """The order of the tools under `tool_order: activation` (§9, 0.7.8): those offered when the run starts, a turn
+    starts (a `user` entry) or the harness is replaced, in member order; then each tool whose `offered` turns non-empty
+    at a `values` entry after those already offered (several at once in member order); one that stops being offered
+    leaves the order. The tools never offered follow in member order (the request leaves them out)."""
+    ids = tool_ids(harness)
+    values: dict[str, str] = {}
+    order: list[str] = []
+    for e in entries:
+        if not in_scope(e, scope):
+            continue
+        if e["type"] == "values":
+            values.update(e["values"])
+            now = [t for t in ids if _offered(harness, t, values)]
+            order = [t for t in order if t in now] + [t for t in now if t not in order]
+        elif e["type"] in ("run_start", "user", "harness_changed"):
+            order = [t for t in ids if _offered(harness, t, values)]
+    return order + [t for t in ids if t not in order]
+
+
+def conversation(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope | None = None) -> list[dict[str, Any]]:
+    """A run's conversation as its next request would show it (§9.3): the messages after the context messages. What a
+    host hands a resumed run of a run that ended `deferred` (§13.3)."""
+    request, head, _ = render_parts(harness, entries, scope if scope is not None else Scope())
+    return request["messages"][head:]
 
 
 def reply_check(harness: dict[str, Any], entries: list[dict[str, Any]], scope: Scope) -> dict[str, Any] | None:

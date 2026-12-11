@@ -1,9 +1,9 @@
-{"depth":0,"harness_hash":"0d620855a374d0e09f06a02fce605dc0ad2187a70a8d232c7978c623b7afb39f","seq":1,"type":"run_start"}
+{"depth":0,"harness_hash":"78a803d39f544bfd590c132637638bbaeca8776ccbbbff83a48bf7d8a1406f7f","seq":1,"type":"run_start"}
 {"seq":2,"text":"Take notes.","type":"system"}
 {"seq":3,"text":"Note it twice.","type":"user"}
 {"seq":4,"step":1,"text":"","tool_calls":[{"args":{"a":1,"b":"é"},"args_text":"{\"b\":\"é\",\"a\":1}","call_id":"c4-0","tool":"note"}],"type":"assistant"}
 {"call_id":"c4-0","ok":true,"result":"n1","seq":5,"tool":"note","type":"tool_result"}
-{"harness_hash":"549609b11ab6c792cb9e619c36e2ef0467e5bb9cb03858a8444a8c94127ba00d","seq":6,"type":"harness_changed"}
+{"harness_hash":"5e38a45b113a8368a810a0e0246d469a2870f83d2bf772ff377317c332821de3","seq":6,"type":"harness_changed"}
 {"seq":7,"text":"Take notes.","type":"system"}
 {"seq":8,"step":2,"text":"","tool_calls":[{"args":{"a":1,"b":"é"},"args_text":"{\"a\":1.0,\"b\":\"\\u00e9\"}","call_id":"c8-0","tool":"note"}],"type":"assistant"}
 {"call_id":"c8-0","ok":true,"result":"n2","seq":9,"tool":"note","type":"tool_result"}

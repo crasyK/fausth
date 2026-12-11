@@ -1,0 +1,2 @@
+{"tool_calls": [{"tool": "read", "args": {}, "call_id": "call_1"}], "reasoning": "Look."}
+{"text": "Ann asked for lunch."}
