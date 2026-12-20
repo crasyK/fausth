@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.8.3 — 2026-12-20 (not tagged)
+
+Hosted runs in the Python and Rust engines (spec §15, "Changes in 0.7.8.3"), the user's word of 2026-12-20 after
+0.7.8.2. Files stay `spec: harness/0.7.8`; every fixture and `harness_hash` is as in 0.7.8; the hosts are unchanged.
+
+### Python engine
+- `fausth.hosted.HostedRun`: the engine's run on a thread of its own, with the host's methods of the TypeScript
+  bridge (`next`, `submit`, `denial`, `respond`, `verdict`, `ran`, `shown`, `contexts`, `fixture`, `close`, `fail`,
+  `abort`) and `done()` for the log. The host's side reads the engine's events only while the engine waits for it,
+  and raises instead of waiting for ever. `tests/test_hosted.py` drives the 82 fixtures a host can carry and the
+  three cases of the TypeScript tests.
+- The host interface: an optional `call_tool(id, input, call_id)` for a tool call (else `call`), and an optional
+  `entry(entry)` observer; `Log(on_entry)`.
+- `fausth.replay.replay_files(files)` replays a fixture from its files' texts (`read_fixture(dir)` reads them);
+  `replay(dir)` is unchanged.
+
+### Rust engine
+- `fausth::hosted::HostedRun` (`src/hosted.rs`): the same bridge, with `Action`, `Verdict` and `Reaction` enums,
+  `HostedOptions` (values, entry observer, host texts, handlers) and `done()`; a run dropped before its end ends as
+  the host's. `tests/hosted.rs` drives the 82 fixtures and the three cases, and a dropped run.
+- `Host::call_tool(id, input, call_id)` (default: `call`) for a tool call, and `Host::entry(&Entry)`.
+
 ## 0.7.8.2 — 2026-12-20 (not tagged)
 
 pi hosts a harness file (spec §15, "Changes in 0.7.8.2"), the user's decision of 2026-12-20 after 0.7.8.1. Files stay

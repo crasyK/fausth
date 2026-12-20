@@ -21,8 +21,11 @@ TOP = Scope()
 class Log:
     """One log for a whole run, child runs included: `seq` counts from 1 across all of it."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_entry: Callable[[dict[str, Any]], None] | None = None) -> None:
+        """`on_entry` hears each entry as it is appended: a host that drives the run from outside (a hosted run)
+        reads the log as it grows."""
         self.entries: list[dict[str, Any]] = []
+        self._on_entry = on_entry
 
     def append(self, scope: Scope, type: str, members: dict[str, Any]) -> dict[str, Any]:
         """Append an entry written by the run in `scope`. Absent members are left out by the caller
@@ -32,6 +35,8 @@ class Log:
             entry["depth"] = scope.depth
             entry["parent_call"] = scope.parent_call
         self.entries.append(entry)
+        if self._on_entry is not None:
+            self._on_entry(entry)
         return entry
 
     def text(self) -> str:

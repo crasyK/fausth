@@ -7,7 +7,8 @@ byte-identical logs and model requests.
 **Status:** release 0.7.8 implements [`docs/spec-v0.7.md`](docs/spec-v0.7.md), the normative
 spec: all three engines reproduce every fixture in [`conformance/`](conformance/) byte for byte.
 0.7.8.1 adds hosted runs (spec §15): the TypeScript engine on Claude Code's loop, [`hosts/claude-code/`](hosts/claude-code/);
-0.7.8.2 on pi's, [`hosts/pi/`](hosts/pi/).
+0.7.8.2 on pi's, [`hosts/pi/`](hosts/pi/); 0.7.8.3 gives the Python and Rust engines the same bridge
+(`fausth.hosted`, `fausth::hosted`).
 Built along [`docs/archive/build-plan-v0.4.md`](docs/archive/build-plan-v0.4.md) (0.5.0) and changed per the [CHANGELOG](CHANGELOG.md). Not production-safe.
 
 **Versions.** Until the spec is declared stable, each version may break files of the previous one,

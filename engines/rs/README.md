@@ -68,6 +68,7 @@ patterns × 40 strings (4 differ, see below).
 | `src/render.rs` | §9 | `Request`, `Message`, `render`, wrappers |
 | `src/engine.rs` | §8, §5, §6, §10–§12 | `Host`, `run`, hooks, built-ins, `core_spawn`, interrupts, reload |
 | `src/replay.rs` | §14 | the replay host, `replay_dir` |
+| `src/hosted.rs` | §15 | `HostedRun`: the run driven from another harness's loop |
 | `src/launch.rs` | §13.1 | `harness_binding`: a binding that launches another run |
 | `src/openai.rs` | §9, §13 | Chat Completions mapping (`to_chat`, `from_chat`) |
 | `src/main.rs` | | the `fausth replay` command |
@@ -112,6 +113,9 @@ std::fs::write("run.log.jsonl", log.text())?;                              // th
 - `fausth::launch::harness_binding(host, task, LaunchOptions)` gives a binding (`.call(input)`) that launches the
   harness it is handed as a run of its own (§13.1), like `harnessBinding` in `launch.ts`.
 - `fausth::replay::{replay_dir, replay_files, ReplayHost}` replay a fixture (§14).
+- `fausth::hosted::HostedRun` is for a program that owns its loop and its model call (§15): it runs the engine on a
+  thread of its own and tells the host what comes next (`next`), what a reply came to (`respond`), whether each call
+  runs (`verdict`, then `ran` and `shown`), and records the run as a fixture (`fixture`).
 - `Host` is synchronous. An async runner (Codex uses tokio) runs `run` on a blocking thread
   (`tokio::task::spawn_blocking`) and blocks on its async calls inside the `Host` methods (`Handle::block_on`).
 

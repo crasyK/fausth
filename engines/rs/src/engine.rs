@@ -4,7 +4,7 @@ use crate::harness::{
     fill, fill_with, harness_errors, live_names, refresh_names, spawn_input, with_has_placeholders, Event, Harness,
     Hook, TEXTS, TURN,
 };
-use crate::log::{call_id, in_scope, kind, view_resolved, Log, Scope};
+use crate::log::{call_id, in_scope, kind, view_resolved, Entry, Log, Scope};
 use crate::render::{render_parts, reply_check, values_of, ToolCall};
 use crate::schema::{argument_reasons, compile_schema, required_reasons, Check};
 use crate::value::{
@@ -44,6 +44,13 @@ pub trait Host {
     fn model(&mut self, request: &Request) -> Result<Value, HostError>;
     /// Call the binding of a tool or handler; the answer (`{ok, result}` / `{ok, error}`) is checked by the engine.
     fn call(&mut self, id: &str, input: &Value) -> Result<Value, HostError>;
+    /// Call the binding of a tool for the model's call `call_id`, its id in the log (§7), which a host that runs the
+    /// model's calls itself (a hosted run, §15) matches its own to. By default `call`.
+    fn call_tool(&mut self, id: &str, input: &Value, _call_id: &str) -> Result<Value, HostError> {
+        self.call(id, input)
+    }
+    /// Hears every log entry as it is appended, children's included (a hosted run reads the log as it grows).
+    fn entry(&mut self, _entry: &Entry) {}
     /// Interrupts (`{source, text}`) queued for delivery at this step boundary, in arrival order (§11).
     fn interrupts(&mut self, _step: u64) -> Vec<Value> {
         Vec::new()
@@ -134,6 +141,12 @@ impl<H: Host + ?Sized> Host for &mut H {
     fn call(&mut self, id: &str, input: &Value) -> Result<Value, HostError> {
         (**self).call(id, input)
     }
+    fn call_tool(&mut self, id: &str, input: &Value, call_id: &str) -> Result<Value, HostError> {
+        (**self).call_tool(id, input, call_id)
+    }
+    fn entry(&mut self, entry: &Entry) {
+        (**self).entry(entry)
+    }
     fn interrupts(&mut self, step: u64) -> Vec<Value> {
         (**self).interrupts(step)
     }
@@ -181,6 +194,12 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn call(&mut self, id: &str, input: &Value) -> Result<Value, HostError> {
         (**self).call(id, input)
+    }
+    fn call_tool(&mut self, id: &str, input: &Value, call_id: &str) -> Result<Value, HostError> {
+        (**self).call_tool(id, input, call_id)
+    }
+    fn entry(&mut self, entry: &Entry) {
+        (**self).entry(entry)
     }
     fn interrupts(&mut self, step: u64) -> Vec<Value> {
         (**self).interrupts(step)
@@ -613,7 +632,8 @@ impl Engine<'_> {
 
     fn append(&mut self, kind: &str, members: Map) {
         let scope = self.cur().scope.clone();
-        self.log.append(&scope, kind, members);
+        let entry = self.log.append(&scope, kind, members);
+        self.host.entry(entry);
     }
 
     /// The hooks of the current run: inherited ones first (§10), each with the run that declared it.
@@ -1195,7 +1215,7 @@ impl Engine<'_> {
         let answer = if self.cur().harness.tool(&ready.id).is_some_and(|t| t.get("launch").is_some()) {
             self.tool_launch(&ready.id, &ready.args, None)?
         } else {
-            self.host.call(&ready.id, &ready.args)?
+            self.host.call_tool(&ready.id, &ready.args, &ready.call.id)?
         };
         self.answered(ready, answer)
     }

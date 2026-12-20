@@ -5,6 +5,10 @@ repository produce byte-identical logs and requests for every fixture in `confor
 document is changed in place, and each release that changes it names its changes below and bumps the file version
 (`spec: harness/0.7.8`).
 
+**Changes in 0.7.8.3** (the user's word of 2026-12-20; files stay `harness/0.7.8`):
+- **hosted runs in every engine** (§15): the Python and Rust engines drive a run from a host's events as the
+  TypeScript engine does, each tested on the same 82 fixtures and recording itself as a fixture.
+
 **Changes in 0.7.8.2** (the user's decision of 2026-12-20; files stay `harness/0.7.8`):
 - **pi hosts a harness file** (§15): an extension for pi 1.10.0 that sends the engine's request whole, so pi carries
   what Claude Code can't (changes to earlier messages, any `retry`, tool lists that change, `temperature`, `top_p`,
@@ -2234,6 +2238,17 @@ the host's turn is the engine's `stop`. The engine's log (§7) is the run's log.
   `model.jsonl`, `tools.jsonl`, `user.jsonl`, `host_values.json`, `host_text.jsonl`); replaying them gives the run's
   log byte for byte. That is a host's conformance: its log must be its own run's, and the requests it sent must be
   the ones the engine rendered.
+
+**Engines.** Each engine has the bridge a host drives (since 0.7.8.3; TypeScript since 0.7.8.1): `HostedRun` in
+`engines/ts/src/hosted.ts`, `fausth.hosted.HostedRun` (Python) and `fausth::hosted::HostedRun` (Rust). It is the
+engine's own run on a host whose answers wait for the host's events; the host asks what comes next (a request, a user
+message, the end), gives the model's reply, asks the verdict on each of the reply's calls, gives what it ran, and
+reads what the model reads of it. Each engine's tests drive every fixture a host can carry through it as a host
+would and require the fixture's log, and the same log from the replay of the run's recording. The Python and Rust
+engines run the engine on a thread of their own and read its events only while it waits for the host, so what the
+host sees doesn't depend on timing. For this the engines' host interface gains two optional parts: a tool call's id
+(the TypeScript `call`'s third argument, Python's `call_tool(id, input, call_id)`, Rust's `Host::call_tool`) and an
+observer of each log entry as it is appended (`entry`).
 
 **Not hosted yet:** interrupts (§11), reloads (§12.3), `core_spawn` (§10), launched and detached runs (§13.1–13.2),
 token counts (§5.5), sessions (§13.3) and `tool_concurrency: parallel`. A file that uses them runs on an engine's own

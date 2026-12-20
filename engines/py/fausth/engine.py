@@ -34,6 +34,12 @@ class Host(Protocol):
     def call(self, id: str, input: Any) -> Any:
         """Call the binding of a tool or handler; the answer is checked by the engine (§3.3)."""
 
+    # Optional: call_tool(id, input, call_id) -> call the binding of a tool for the model's call `call_id`, its id in
+    # the log (§7), which a host that runs the model's calls itself (a hosted run, §15) matches its own to. A host
+    # without it is asked `call(id, input)`.
+    # Optional: entry(entry) -> hears every log entry as it is appended, children's included (a hosted run reads the
+    # log as it grows).
+
     def interrupts(self, step: int) -> list[dict[str, str]]:
         """Interrupts queued for delivery at this step boundary, in arrival order (§11)."""
 
@@ -104,7 +110,7 @@ class _Ended(Exception):
 
 def run(harness: dict[str, Any], host: Host) -> Log:
     """Run a validated harness to its end and return the log."""
-    log = Log()
+    log = Log(getattr(host, "entry", None))
     _Run(harness, host, log, TOP, _top_limits(harness), {"step": 0}, None, []).run(None)
     return log
 
@@ -544,8 +550,12 @@ class _Run:
         elif "launch" in self.harness["tools"][ready["id"]]:
             answer = self._tool_launch(ready["id"], ready["args"])
         else:
-            answer = self.host.call(ready["id"], ready["args"])
+            answer = self._call_tool(ready["id"], ready["args"], ready["call"]["call_id"])
         self._answered(ready, answer)
+
+    def _call_tool(self, id: str, args: Any, call_id: str) -> Any:
+        f = getattr(self.host, "call_tool", None)
+        return self.host.call(id, args) if f is None else f(id, args, call_id)
 
     def _answered(self, p: dict[str, Any], answer: Any) -> None:
         """A call's binding answered: deferred (§3.3, 0.7.8), or its result checked, logged and its `post_tool` hooks."""
@@ -644,9 +654,11 @@ class _Run:
             return
         tools = self.harness["tools"]
         inputs = []
+        call_ids = []
         for p in list(ready):
             if "launch" not in tools[p["id"]]:
                 inputs.append({"id": p["id"], "input": p["args"]})
+                call_ids.append(p["call"]["call_id"])
                 continue
             request = self._launch_request(p["id"], tools[p["id"]], p["args"])
             if not request["tasks"]:
@@ -654,6 +666,7 @@ class _Run:
                 self._answered(p, self._tool_launch(p["id"], p["args"], []))
                 continue
             inputs.append({"id": p["id"], "launch": request})
+            call_ids.append(p["call"]["call_id"])
         if not ready:
             return
         together = getattr(self.host, "call_parallel", None)
@@ -661,7 +674,7 @@ class _Run:
             answers = together(inputs)
         else:
             answers = [{"index": i, "answer": self._launched(c["id"], tools[c["id"]], c["launch"]) if "launch" in c
-                        else self.host.call(c["id"], c["input"])} for i, c in enumerate(inputs)]
+                        else self._call_tool(c["id"], c["input"], call_ids[i])} for i, c in enumerate(inputs)]
         if not isinstance(answers, list) or len(answers) != len(ready):
             raise InfraFailure("malformed parallel answers")
         seen: set[int] = set()

@@ -10,32 +10,54 @@ from .harness import harness_errors, read_harness
 from .values import canonical, parse_json
 
 
-def _lines(path: Path) -> list[Any]:
-    if not path.exists():
-        return []
-    return [parse_json(line) for line in path.read_text("utf-8").split("\n") if line.strip()]
+# A fixture's files (§14) by the key `replay_files` takes them under; the recorded ones are optional.
+FILES = {"harness": "harness.json", "model": "model.jsonl", "tools": "tools.jsonl", "user": "user.jsonl",
+         "interrupts": "interrupts.jsonl", "reloads": "reloads.jsonl", "host_values": "host_values.json",
+         "host_values_steps": "host_values.jsonl", "detached": "detached.jsonl", "host_text": "host_text.jsonl",
+         "tokens": "tokens.jsonl", "history": "history.json", "session": "session.json"}
+
+
+def _lines(text: str | None) -> list[Any]:
+    return [parse_json(line) for line in (text or "").split("\n") if line.strip()]
+
+
+def read_fixture(directory: str | Path) -> dict[str, str]:
+    """A fixture directory's files as texts, by their keys in FILES."""
+    d = Path(directory)
+    return {k: (d / name).read_text("utf-8") for k, name in FILES.items() if (d / name).exists()}
 
 
 def replay(directory: str | Path) -> tuple[str, str]:
     """Replay a fixture directory; returns the log and the rendered requests as JSON Lines."""
-    d = Path(directory)
-    harness = read_harness((d / "harness.json").read_text("utf-8"))
+    try:
+        return replay_files(read_fixture(directory))
+    except _InvalidHarness as err:
+        raise ValueError(f"{directory}: invalid harness: {err}") from None
+
+
+class _InvalidHarness(ValueError):
+    pass
+
+
+def replay_files(files: dict[str, str]) -> tuple[str, str]:
+    """Replay a fixture from its files' texts (keys as in FILES); returns the log and the rendered requests as JSON
+    Lines."""
+    harness = read_harness(files["harness"])
     errors = harness_errors(harness)
     if errors:
-        raise ValueError(f"{d}: invalid harness: {'; '.join(errors)}")
+        raise _InvalidHarness("; ".join(errors))
     model, tools, user, pending, reloads = (
-        _lines(d / n) for n in ("model.jsonl", "tools.jsonl", "user.jsonl", "interrupts.jsonl", "reloads.jsonl"))
+        _lines(files.get(n)) for n in ("model", "tools", "user", "interrupts", "reloads"))
     requests: list[str] = []
-    values_file = d / "host_values.json"  # the host's values when a hook fires (§2.1, §14)
-    values = json.loads(values_file.read_text("utf-8")) if values_file.exists() else {}
-    value_steps = _lines(d / "host_values.jsonl")  # `{step, values}`: values that hold from that step on
-    detached = _lines(d / "detached.jsonl")  # `{step, id, text}`: results of detached runs (§13.2)
-    host_texts = _lines(d / "host_text.jsonl")  # `{text}`: the host's part of each engine text that asks (§8.2)
-    counts = _lines(d / "tokens.jsonl")  # `{tokens, messages?}`: the host's token counts, in order (§5.5)
-    history_file = d / "history.json"  # the messages a launched run starts from (§13.1)
-    history = parse_json(history_file.read_text("utf-8")) if history_file.exists() else None
-    session_file = d / "session.json"  # the session the run belongs to (§13.3)
-    session = parse_json(session_file.read_text("utf-8")) if session_file.exists() else None
+    # the host's values when a hook fires (§2.1, §14)
+    values = json.loads(files["host_values"]) if "host_values" in files else {}
+    value_steps = _lines(files.get("host_values_steps"))  # `{step, values}`: values that hold from that step on
+    detached = _lines(files.get("detached"))  # `{step, id, text}`: results of detached runs (§13.2)
+    host_texts = _lines(files.get("host_text"))  # `{text}`: the host's part of each engine text that asks (§8.2)
+    counts = _lines(files.get("tokens"))  # `{tokens, messages?}`: the host's token counts, in order (§5.5)
+    # the messages a launched run starts from (§13.1); the session the run belongs to (§13.3)
+    history = parse_json(files["history"]) if "history" in files else None
+    session = parse_json(files["session"]) if "session" in files else None
 
     def answer(id: str) -> Any:
         line = tools.pop(0) if tools else None
