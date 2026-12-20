@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.8.4 — 2026-12-20 (not tagged)
+
+A pi hotfix (the user's request of 2026-12-20). Files stay `spec: harness/0.7.8`; the engines and the Claude Code mod
+are unchanged.
+
+### Hosts
+- `hosts/pi/`: with a thinking model (an Anthropic-style stream with a `signature_delta`), every hosted run ended with
+  `infra_failure` after the first reply, before any tool ran: the extension handed the signature to the engine as a
+  plain string, and the engine takes `reasoning_opaque` only as `{provider, data}` (§14). The signature is now
+  `{provider: "pi", data}`, and goes back to pi as the thinking block's signature with its turn. Extension `0.7.8+hosted.3`.
+- Tests: a `thinking` scenario (the scripted model streams thinking with a signature and a tool call, then thinking
+  and text): the run ends `stop`, the tool's result is ok, and the second request carries the first signature. The
+  shared stub takes a turn's `signature`; a script with thinking runs on a reasoning model.
+
 ## 0.7.8.3 — 2026-12-20 (not tagged)
 
 Hosted runs in the Python and Rust engines (spec §15, "Changes in 0.7.8.3"), the user's word of 2026-12-20 after

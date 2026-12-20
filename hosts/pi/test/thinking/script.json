@@ -1,0 +1,4 @@
+[
+  {"thinking": "I list the folder.", "signature": "sig-one-4f2a", "tool_uses": [{"id": "toolu_41", "name": "bash", "input": {"command": "echo one"}}]},
+  {"thinking": "The command ran.", "signature": "sig-two-9c1e", "text": "Listed."}
+]

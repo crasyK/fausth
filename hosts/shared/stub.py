@@ -11,7 +11,8 @@ ids = itertools.count(1)
 
 def blocks_of(turn):
     out = []
-    if turn.get("thinking"): out.append({"type": "thinking", "thinking": turn["thinking"]})
+    if turn.get("thinking"):
+        out.append({"type": "thinking", "thinking": turn["thinking"], "signature": turn.get("signature", "stub")})
     if turn.get("text"): out.append({"type": "text", "text": turn["text"]})
     for c in turn.get("tool_uses", []):
         out.append({"type": "tool_use", "id": c.get("id") or f"toolu_{next(ids):04d}", "name": c["name"], "input": c["input"]})
@@ -49,7 +50,7 @@ class H(BaseHTTPRequestHandler):
             elif b["type"] == "thinking":
                 ev("content_block_start", {"index": i, "content_block": {"type": "thinking", "thinking": ""}})
                 ev("content_block_delta", {"index": i, "delta": {"type": "thinking_delta", "thinking": b["thinking"]}})
-                ev("content_block_delta", {"index": i, "delta": {"type": "signature_delta", "signature": "stub"}})
+                ev("content_block_delta", {"index": i, "delta": {"type": "signature_delta", "signature": b["signature"]}})
             else:
                 ev("content_block_start", {"index": i, "content_block": {"type": "tool_use", "id": b["id"], "name": b["name"], "input": {}}})
                 ev("content_block_delta", {"index": i, "delta": {"type": "input_json_delta", "partial_json": json.dumps(b["input"])}})

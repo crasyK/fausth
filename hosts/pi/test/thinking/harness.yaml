@@ -1,0 +1,12 @@
+spec: harness/0.7.8
+name: hosted-thinking-pi
+prompt: |
+  You answer briefly.
+tools:
+  bash:
+    description: Run a shell command.
+    input: {type: object, required: [command], properties: {command: {type: string}}}
+handlers:
+  guard: {description: "Denies rm; makes every echo also print its marker."}
+hooks:
+  - {id: guard, on: pre_tool, match: bash, run: guard}

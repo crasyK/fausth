@@ -1,0 +1,3 @@
+# A thinking model: each reply carries thinking with a signature, which pi sends back with its turn. bash is pi's own.
+bindings:
+  guard: {command: [python3, -I, ../../../shared/bindings.py, guard]}

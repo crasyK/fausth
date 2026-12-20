@@ -112,3 +112,16 @@ test("hosted on pi: request parameters in the payload; a post_tool end stops pi 
   assert.deepEqual([bodies[0].temperature, bodies[0].top_p, bodies[0].max_tokens], [0.2, 0.9, 500]);
   assert.match(stderr, /fausth: the run ended \(harness_end\)/);
 });
+
+test("hosted on pi: a thinking model's signature is kept and goes back with its turn", async () => {
+  const { result, entries, decisions, bodies } = await hosted("thinking");
+  assert.equal(result, "Listed.");
+  assert.equal(entries.at(-1).reason, "stop");
+  assert.deepEqual(decisions, ["guard:modify"]);
+  const replies = entries.filter((e) => e.type === "assistant");
+  assert.deepEqual(replies.map((e) => e.reasoning_opaque), [{ provider: "pi", data: "sig-one-4f2a" }, { provider: "pi", data: "sig-two-9c1e" }]);
+  assert.equal(entries.find((e) => e.type === "tool_result").ok, true);
+  // the second request carries the first reply's thinking with its signature
+  const thinking = bodies[1].messages.flatMap((m) => Array.isArray(m.content) ? m.content : []).filter((b) => b.type === "thinking");
+  assert.deepEqual(thinking.map((b) => [b.thinking, b.signature]), [["I list the folder.", "sig-one-4f2a"]]);
+});

@@ -19705,7 +19705,8 @@ function toPi(request, model) {
         content.push({
           type: "thinking",
           thinking: m.reasoning,
-          ...typeof m.reasoning_opaque === "string" && { thinkingSignature: m.reasoning_opaque }
+          // the signature pi gave, kept as the engine's opaque reasoning (§14: `{provider, data}`)
+          ...typeof m.reasoning_opaque?.data === "string" && { thinkingSignature: m.reasoning_opaque.data }
         });
       }
       if (m.text) content.push({ type: "text", text: m.text });
@@ -19755,7 +19756,7 @@ function fromPi(message) {
   }
   const out = { text, tool_calls: calls };
   if (reasoning) out.reasoning = reasoning;
-  if (opaque) out.reasoning_opaque = opaque;
+  if (opaque) out.reasoning_opaque = { provider: "pi", data: opaque };
   const finish = { stop: "stop", length: "length", toolUse: "tool_calls" }[message.stopReason];
   if (finish) out.finish = finish;
   if (message.usage) out.usage = { input: message.usage.input, output: message.usage.output };

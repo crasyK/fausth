@@ -5,6 +5,10 @@ repository produce byte-identical logs and requests for every fixture in `confor
 document is changed in place, and each release that changes it names its changes below and bumps the file version
 (`spec: harness/0.7.8`).
 
+**Changes in 0.7.8.4** (the user's hotfix request of 2026-12-20; files stay `harness/0.7.8`):
+- **pi** (§15): a reply's thinking signature is the response's `reasoning_opaque` as `{provider: "pi", data}` (§14),
+  and goes back with its turn; before, a thinking model's first reply ended the run with `infra_failure`.
+
 **Changes in 0.7.8.3** (the user's word of 2026-12-20; files stay `harness/0.7.8`):
 - **hosted runs in every engine** (§15): the Python and Rust engines drive a run from a host's events as the
   TypeScript engine does, each tested on the same 82 fixtures and recording itself as a fixture.
@@ -2295,7 +2299,8 @@ nothing of its own.
 
 Arguments are the engine's to check: pi takes any object for a declared tool. pi hands over a call's parsed
 arguments, not the text the model wrote, so `argument_text: as_sent` (§9.4) writes the parsed arguments as for a
-call without a recorded text.
+call without a recorded text. A reply's thinking is the response's `reasoning`, and its signature its
+`reasoning_opaque`, `{provider: "pi", data: <signature>}`; both go back to pi with their turn.
 Request parameters other than those three end the run with `infra_failure`. A declared tool without a command is
 pi's built-in of that name or of the name its `host` binding gives (`host: bash`): `read`, `bash`, `edit`, `write`,
 `grep`, `find`, `ls`.
