@@ -1,3 +1,3 @@
 # Bash is Claude Code's own; the handler is a command.
 bindings:
-  check: {command: [python3, -I, ../bindings.py, check-note]}
+  check: {command: [python3, -I, ../../../shared/bindings.py, check-note]}

@@ -1,0 +1,3 @@
+# bash is pi's own; the handler is a command.
+bindings:
+  check: {command: [python3, -I, ../../../shared/bindings.py, check]}

@@ -11,6 +11,15 @@
   "scripts": {
     "test": "pnpm -C engines/ts test",
     "typecheck": "pnpm -C engines/ts typecheck",
-    "test:hosts": "pnpm -C hosts/claude-code test"
+    "test:hosts": "pnpm -C hosts/claude-code test && pnpm -C hosts/pi test"
+  },
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./hosts/pi/extension/fausth.js"
+    ],
+    "changelogPath": ""
   }
 }

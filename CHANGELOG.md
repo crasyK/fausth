@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.8.2 — 2026-12-20 (not tagged)
+
+pi hosts a harness file (spec §15, "Changes in 0.7.8.2"), the user's decision of 2026-12-20 after 0.7.8.1. Files stay
+`spec: harness/0.7.8`; the engine is unchanged.
+
+### Hosts
+- `hosts/pi/`: an extension for pi 1.10.0 (`hosts/pi/extension/fausth.js`, installed with `pi install
+  git:github.com/crasyK/fausth`; the root `package.json` names it for pi). Every request pi sends is the engine's
+  own (`context_with_system`), so pi carries changes to earlier messages, any `retry`, tool lists that change, and
+  `temperature`, `top_p`, `max_tokens`. Each declared tool is the extension's (a pi built-in wrapped, or a command)
+  and runs one call at a time. Tests: five headless `pi -p` scenarios against the scripted model, each checking that
+  the log equals the replay of its recording and that every request pi sent equals the engine's, field for field.
+- `hosts/claude-code/`: `reasoning_effort` sets the step's effort; other request parameters and a tool list that
+  changes end the run with `infra_failure` (before, they went unsent). Plugin `0.7.8+hosted.2`.
+- `hosts/shared/`: the scripted model and the bindings script both hosts' tests use.
+
 ## 0.7.8.1 — 2026-12-20 (not tagged)
 
 Hosted runs (spec §15, "Changes in 0.7.8.1" in its header), the user's decisions of 2026-12-20: a program that owns

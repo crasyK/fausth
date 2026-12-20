@@ -1,0 +1,9 @@
+spec: harness/0.7.8
+name: hosted-params
+prompt: |
+  You answer briefly.
+request: {temperature: 0.2}
+tools:
+  Bash:
+    description: Run a shell command.
+    input: {type: object, required: [command], properties: {command: {type: string}}}

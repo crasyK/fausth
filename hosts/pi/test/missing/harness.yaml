@@ -1,0 +1,8 @@
+spec: harness/0.7.8
+name: hosted-missing-pi
+prompt: |
+  You answer briefly.
+tools:
+  Frobnicate:
+    description: A tool no one provides.
+    input: {type: object}

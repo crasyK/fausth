@@ -1,0 +1,5 @@
+# Bindings for the hosted run: bash and read are pi's own (by name); deliver and the handlers are commands.
+bindings:
+  deliver: {command: [python3, -I, ../../../shared/bindings.py, deliver]}
+  guard: {command: [python3, -I, ../../../shared/bindings.py, guard]}
+  shorten: {command: [python3, -I, ../../../shared/bindings.py, shorten]}

@@ -1,0 +1,16 @@
+{
+  "name": "@fausth/host-pi",
+  "version": "0.7.8+hosted.2",
+  "private": true,
+  "description": "Fausth on pi: a pi extension that runs a harness file on pi's own loop (spec §15).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "esbuild": "^0.25.12"
+  }
+}

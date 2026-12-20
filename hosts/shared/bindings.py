@@ -1,4 +1,4 @@
-"""Command bindings of the test scenarios: the input as JSON on stdin, the answer on stdout."""
+"""Command bindings of the hosts' test scenarios: the input as JSON on stdin, the answer on stdout."""
 import json, sys
 
 kind, data = sys.argv[1], json.load(sys.stdin)

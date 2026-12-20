@@ -1,0 +1,11 @@
+spec: harness/0.7.8
+name: hosted-params-pi
+prompt: |
+  You answer briefly.
+request: {temperature: 0.2, top_p: 0.9, max_tokens: 500}
+tools:
+  bash:
+    description: Run a shell command.
+    input: {type: object, required: [command], properties: {command: {type: string}}}
+hooks:
+  - {id: done, on: post_tool, match: bash, run: core_end, with: {text: "one command is enough"}}

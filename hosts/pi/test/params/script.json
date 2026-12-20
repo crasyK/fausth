@@ -1,0 +1,4 @@
+[
+  {"text": "Listing.", "tool_uses": [{"id": "toolu_21", "name": "bash", "input": {"command": "echo one"}}]},
+  {"text": "Not sent."}
+]

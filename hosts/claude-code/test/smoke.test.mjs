@@ -91,3 +91,10 @@ test("hosted on Claude Code: a tool no one provides is rejected before any reque
   assert.equal(entries.at(-1).reason, "host_end");
   assert.equal(sent.length, 0);
 });
+
+test("hosted on Claude Code: a request parameter it can't send fails the run, unsent", { skip }, async () => {
+  const { result, entries, sent } = await hosted("params");
+  assert.equal(entries.at(-1).reason, "infra_failure");
+  assert.equal(sent.length, 0);
+  assert.match(result.result, /request parameters temperature are not carried on Claude Code/);
+});

@@ -9,7 +9,7 @@ mkdir -p "$out/work" "$out/config"; out=$(cd "$out" && pwd)
 [ -d "$scenario/work" ] && cp -r "$scenario/work/." "$out/work/"
 sed "s#@WORK@#$out/work#g" "$scenario/script.json" > "$out/script.json"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
-python3 -I "$here/stub.py" "$out/script.json" "$out/requests.jsonl" "$port" & stub=$!
+python3 -I "$here/../../shared/stub.py" "$out/script.json" "$out/requests.jsonl" "$port" & stub=$!
 trap 'kill $stub 2>/dev/null || true' EXIT
 sleep 0.4
 cd "$out/work"

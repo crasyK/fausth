@@ -29,6 +29,8 @@ interface Active {
   calls: Set<string>
   /** The messages of the last request Claude Code sent for the engine. */
   sent: any[] | null
+  /** The names of the tools the session began with. */
+  tools: string | null
   error?: string
 }
 
@@ -91,7 +93,7 @@ async function load($: any, cwd: string): Promise<void> {
       },
     })
     const fixture = await $.env.get('FAUSTH_FIXTURE')
-    active = { run, harness, bindings, logPath, lines, saved: 0, calls: new Set(), sent: null, ...(fixture && { fixtureDir: absolute(cwd, fixture) }) }
+    active = { run, harness, bindings, logPath, lines, saved: 0, calls: new Set(), sent: null, tools: null, ...(fixture && { fixtureDir: absolute(cwd, fixture) }) }
   } catch (err) {
     failure = `fausth: ${err instanceof Error ? err.message : String(err)}`
   }
@@ -171,8 +173,16 @@ function turnMessage(request: any): { text: string; context: string[] } {
 }
 
 /** Why Claude Code can't send the engine's request, or null. Claude Code keeps the conversation itself and only adds
- * to it (a reply, tool results, texts after them, a prompt), and a step it sends again it sends unchanged. */
-function uncarried(sent: any[] | null, messages: any[], retry: boolean): string | null {
+ * to it (a reply, tool results, texts after them, a prompt), sends a step again unchanged, keeps the session's tool
+ * list, and of the request parameters takes only the effort. */
+function uncarried(sent: any[] | null, request: any, retry: boolean, tools: string | null): string | null {
+  const { reply_check: _c, reasoning_effort: effort, ...params } = (request.params ?? {}) as Record<string, unknown>
+  if (Object.keys(params).length > 0) return `the request parameters ${Object.keys(params).join(', ')} are not carried on Claude Code`
+  if (effort !== undefined && !EFFORTS.includes(effort as string)) return `reasoning_effort ${String(effort)} is none of Claude Code's levels`
+  if (tools !== null && canonical(request.tools.map((t: any) => t.name)) !== tools) {
+    return 'the harness changed the tools offered; Claude Code keeps the tool list the session began with'
+  }
+  const messages = request.messages
   if (sent === null) return null
   if (retry) {
     return canonical(messages) === canonical(sent) ? null
@@ -183,6 +193,9 @@ function uncarried(sent: any[] | null, messages: any[], retry: boolean): string 
   }
   return null
 }
+
+/** Claude Code's effort levels, which a request's `reasoning_effort` sets for its step. */
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 export const register: Register = (on) => {
   on('session.start', async ($: any, e: any, next: any) => {
@@ -255,14 +268,16 @@ export const register: Register = (on) => {
         yield { kind: 'stop', stopReason: 'end_turn', usage: null }
         return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
       }
-      const why = uncarried(a.sent, action.request.messages, retry)
+      const why = uncarried(a.sent, action.request, retry, a.tools)
       if (why) {
         a.error = `hosted on Claude Code: ${why}`
         a.run.fail(a.error)
         continue
       }
       a.sent = action.request.messages
-      const gen = next(e)
+      a.tools ??= canonical(action.request.tools.map((t: any) => t.name))
+      const effort = action.request.params?.reasoning_effort
+      const gen = next(effort === undefined ? e : { ...e, effort })
       const chunks: any[] = []
       let r = await gen.next()
       while (!r.done) { chunks.push(r.value); r = await gen.next() }

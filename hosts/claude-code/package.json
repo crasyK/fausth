@@ -1,10 +1,10 @@
 {
   "name": "@fausth/host-claude-code",
-  "version": "0.7.8+hosted.1",
+  "version": "0.7.8+hosted.2",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "description": "Runs Fausth harness files hosted on Claude Code's own loop (spec \u00a715), as a Claude Code mod.",
+  "description": "Runs Fausth harness files hosted on Claude Code's own loop (spec §15), as a Claude Code mod.",
   "scripts": {
     "build": "node build.mjs",
     "test": "node build.mjs && node --test test/parity.test.mjs test/smoke.test.mjs"

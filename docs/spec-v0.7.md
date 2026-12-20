@@ -5,6 +5,13 @@ repository produce byte-identical logs and requests for every fixture in `confor
 document is changed in place, and each release that changes it names its changes below and bumps the file version
 (`spec: harness/0.7.8`).
 
+**Changes in 0.7.8.2** (the user's decision of 2026-12-20; files stay `harness/0.7.8`):
+- **pi hosts a harness file** (§15): an extension for pi 1.10.0 that sends the engine's request whole, so pi carries
+  what Claude Code can't (changes to earlier messages, any `retry`, tool lists that change, `temperature`, `top_p`,
+  `max_tokens`);
+- **Claude Code** (§15): `reasoning_effort` sets the step's effort; other request parameters and a changed tool list
+  end the run with `infra_failure` instead of going unsent.
+
 **Changes in 0.7.8.1** (the user's decisions of 2026-12-20; the file version stays `harness/0.7.8`):
 - **hosted runs** (§15): a program that owns its loop (Claude Code, pi) carries a harness file, and the engine decides
   at its events. The engine's run is the authority; a request the host can't send as rendered ends the run with
@@ -2197,7 +2204,7 @@ member order as read, `ensure_ascii`). `conformance/lenient.json` holds the read
 
 ## 15. Hosted runs
 
-Since 0.7.8.1 (the user's decisions of 2026-12-20). A **hosted run** is a run whose loop belongs to another harness:
+Since 0.7.8.1 (the user's decisions of 2026-12-20; pi since 0.7.8.2). A **hosted run** is a run whose loop belongs to another harness:
 an agent program that already calls its model and runs its tools (Claude Code, pi) carries a harness file through an
 extension of its own, and the engine decides at that program's events. The file is the same file (`spec:
 harness/0.7.8`); only the host differs. Agents defined once (Werki's nodes) then run on any program that hosts them.
@@ -2219,7 +2226,7 @@ the host's turn is the engine's `stop`. The engine's log (§7) is the run's log.
 - **The host's own additions stay outside.** What the host adds of its own accord (its notes on the environment, its
   reminders, the wrapper it puts around an error) is not in the log; the profile names them.
 - **Bindings** (§13). A hosted deployment adds two kinds: `host: true` (the host's own tool of the same name, with the
-  host's definition of it) and `command: [argv]` with an optional `cwd` (the input as canonical JSON on stdin; a
+  host's definition of it; where the host allows, `host: <its tool's name>`) and `command: [argv]` with an optional `cwd` (the input as canonical JSON on stdin; a
   tool's result is the text on stdout, a handler's answer the decision on stdout as JSON; a non-zero exit is an error
   with the text on stderr). A declared tool without a binding is the host's tool of the same name; one the host doesn't have, or a
   handler without a command, is rejected before the run starts.
@@ -2249,9 +2256,34 @@ loop.
 Claude Code keeps the conversation and only adds to it: a request that changes an earlier message (`replace_context`,
 compaction, a transient or refreshed message, a `modify` of the context) or a `retry` that changes the conversation
 (a `text`, `keep_reply`, `replace_context`) ends the run with `infra_failure` (compaction is Claude Code's own; the
-user's decision 3 of 2026-12-20). Its own additions: an environment note before the first message, the reminder
-wrapper around texts sent after tool results and at a stop, `<tool_use_error>` around an error result. Its subagents
-run as Claude Code's, outside the run.
+user's decision 3 of 2026-12-20). So does a request whose tool list differs from the session's first (`offered`,
+`tool_choice` lists) or that carries a request parameter (§9.5) other than `reasoning_effort`, which sets the step's
+effort (`low` to `max`). Its own additions: an environment note before the first message, the reminder wrapper around
+texts sent after tool results and at a stop, `<tool_use_error>` around an error result. Its subagents run as Claude
+Code's, outside the run.
+
+**pi** (`hosts/pi/`, an extension for pi 1.10.0 or later, TypeScript engine; run headless with `pi -p`). pi sends the
+engine's request whole: its `context_with_system` hook returns the engine's system prompt and tools as the leading
+system message and the engine's conversation after it, so every change the engine makes to the conversation is
+carried (`replace_context`, transient and refreshed messages, any `retry`, a tool list that changes), and pi adds
+nothing of its own.
+
+| Engine | pi |
+|---|---|
+| user message, `user_prompt`, `session_start` | `input`: a `deny` handles the prompt, and no request is made |
+| request, `pre_request` | `context_with_system`: the engine's request as pi's messages; `temperature`, `top_p` and `max_tokens` in `before_provider_request` |
+| `post_response` | `message_end`: the reply goes to the engine; its calls are then decided one by one |
+| `pre_check`, `pre_tool` | `tool_call`: a block with the engine's text, or the call runs with the engine's arguments |
+| result, `post_tool` | each declared tool is the extension's (a pi built-in wrapped, or a command), registered to run one call at a time; its result goes to the engine, and the model reads the engine's rendering |
+| `stop`, a `retry` of a reply without calls | `agent_before_settle`: the engine's next request continues the run |
+| `end` | a blocked or finished call ends pi's turn (`terminate`); where pi would still ask the model, the extension stops it |
+
+Arguments are the engine's to check: pi takes any object for a declared tool. pi hands over a call's parsed
+arguments, not the text the model wrote, so `argument_text: as_sent` (§9.4) writes the parsed arguments as for a
+call without a recorded text.
+Request parameters other than those three end the run with `infra_failure`. A declared tool without a command is
+pi's built-in of that name or of the name its `host` binding gives (`host: bash`): `read`, `bash`, `edit`, `write`,
+`grep`, `find`, `ls`.
 
 ---
 
