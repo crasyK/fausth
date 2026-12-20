@@ -1,0 +1,27 @@
+spec: harness/0.7.8
+name: hosted-smoke
+prompt: |
+  You check a repository and deliver a verdict with the deliver tool.
+tools:
+  Bash:
+    description: Run a shell command.
+    input: {type: object, required: [command], properties: {command: {type: string}, description: {type: string}}}
+  Read:
+    description: Read a file.
+    input: {type: object, required: [file_path], properties: {file_path: {type: string}}}
+  deliver:
+    description: Deliver your verdict. Call it once, at the end.
+    input:
+      type: object
+      required: [verdict]
+      additionalProperties: false
+      properties: {verdict: {type: string, enum: [pass, fail]}}
+handlers:
+  guard: {description: "Denies rm; makes every echo also print its marker."}
+  shorten: {description: "Replaces a file's text with a short note."}
+hooks:
+  - {id: guard, on: pre_tool, match: Bash, run: guard}
+  - {id: note, on: post_tool, match: Bash, run: core_context, with: {text: "Bash ran. Check its output."}}
+  - {id: short-read, on: post_tool, match: Read, run: shorten}
+  - {id: gate, on: stop, run: core_called_since, with: {tool: deliver}}
+limits: {max_steps: 10, max_continues: 2}

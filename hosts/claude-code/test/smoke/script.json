@@ -1,0 +1,10 @@
+[
+  {"text": "Looking around.", "tool_uses": [
+    {"id": "toolu_01", "name": "Bash", "input": {"command": "rm -rf build", "description": "clean"}},
+    {"id": "toolu_02", "name": "Bash", "input": {"command": "echo hi", "description": "greet"}},
+    {"id": "toolu_03", "name": "Read", "input": {"file_path": "@WORK@/notes.txt"}}]},
+  {"text": "All good."},
+  {"text": "Delivering.", "tool_uses": [{"id": "toolu_04", "name": "deliver", "input": {"verdict": "maybe"}}]},
+  {"text": "", "tool_uses": [{"id": "toolu_05", "name": "deliver", "input": {"verdict": "pass"}}]},
+  {"text": "Delivered."}
+]

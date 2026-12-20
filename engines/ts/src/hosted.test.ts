@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { harnessErrors, readHarness, type Harness } from "./harness.js";
 import { HostedRun } from "./hosted.js";
+import { replayFiles } from "./replay.js";
 import { canonical, type Json } from "./values.js";
 
 const ROOT = join(import.meta.dirname, "../../../conformance/fixtures");
@@ -33,7 +34,7 @@ function hostable(dir: string, h: Harness): boolean {
   return existsSync(join(dir, "expected.log.jsonl"));
 }
 
-async function drive(dir: string, harness: Harness): Promise<string> {
+async function drive(dir: string, harness: Harness): Promise<{ log: string; run: HostedRun }> {
   const model = lines(join(dir, "model.jsonl"));
   const tools = lines(join(dir, "tools.jsonl"));
   const user = lines(join(dir, "user.jsonl"));
@@ -70,7 +71,7 @@ async function drive(dir: string, harness: Harness): Promise<string> {
       await run.shown(call.call_id);
     }
   }
-  return (await run.done).text();
+  return { log: (await run.done).text(), run };
 }
 
 for (const name of readdirSync(ROOT).sort()) {
@@ -78,13 +79,39 @@ for (const name of readdirSync(ROOT).sort()) {
   const harness = readHarness(readFileSync(join(dir, "harness.json"), "utf8")) as unknown as Harness;
   if (harnessErrors(harness).length > 0 || !hostable(dir, harness)) continue;
   test(`hosted: ${name}`, async () => {
-    assert.equal(await drive(dir, harness), readFileSync(join(dir, "expected.log.jsonl"), "utf8"));
+    const expected = readFileSync(join(dir, "expected.log.jsonl"), "utf8");
+    const { log, run } = await drive(dir, harness);
+    assert.equal(log, expected);
+    // what the run recorded replays to the same log
+    assert.equal((await replayFiles(run.fixture())).log, expected);
   });
 }
 
 test("hosted: a reordering modify ends the run as an infrastructure failure, without waiting", async () => {
   const dir = join(ROOT, REORDERS[0]!);
   const harness = readHarness(readFileSync(join(dir, "harness.json"), "utf8")) as unknown as Harness;
-  const log = await drive(dir, harness);
+  const { log } = await drive(dir, harness);
   assert.equal(JSON.parse(log.trim().split("\n").at(-1)!).reason, "infra_failure");
+});
+
+test("hosted: a request the host can't carry fails the run, and the recording replays to the same log", async () => {
+  const harness = readHarness(JSON.stringify({ spec: "harness/0.7.8", name: "brief", prompt: "Be brief." })) as unknown as Harness;
+  const run = new HostedRun(harness);
+  assert.equal((await run.next()).kind, "user");
+  const action = await run.submit("Hi.");
+  assert.equal(action.kind, "request");
+  run.fail("hosted: the host can't send this request");
+  assert.deepEqual(await run.next(), { kind: "ended", reason: "infra_failure" });
+  const log = (await run.done).text();
+  assert.equal((await replayFiles(run.fixture())).log, log);
+});
+
+test("hosted: an abort while the engine waits for the user ends the run as the host's, and replays", async () => {
+  const harness = readHarness(JSON.stringify({ spec: "harness/0.7.8", name: "brief", prompt: "Be brief." })) as unknown as Harness;
+  const run = new HostedRun(harness);
+  assert.equal((await run.next()).kind, "user");
+  run.abort();
+  assert.deepEqual(await run.next(), { kind: "ended", reason: "host_end" });
+  const log = (await run.done).text();
+  assert.equal((await replayFiles(run.fixture())).log, log);
 });

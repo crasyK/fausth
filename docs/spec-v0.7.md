@@ -5,6 +5,12 @@ repository produce byte-identical logs and requests for every fixture in `confor
 document is changed in place, and each release that changes it names its changes below and bumps the file version
 (`spec: harness/0.7.8`).
 
+**Changes in 0.7.8.1** (the user's decisions of 2026-12-20; the file version stays `harness/0.7.8`):
+- **hosted runs** (§15): a program that owns its loop (Claude Code, pi) carries a harness file, and the engine decides
+  at its events. The engine's run is the authority; a request the host can't send as rendered ends the run with
+  `infra_failure`; two binding kinds, `host` and `command`; a hosted run records itself as a fixture that replays to
+  its log. Claude Code first (`hosts/claude-code/`), TypeScript engine only.
+
 **Changes in 0.7.8** (the user's decision 45 of 2026-12-11, review 8, from Kabinett, the always-on personal agents:
 each bot a harness, one run per wake-up, in a session of runs):
 - **deferred calls** (§5.4, §6, §8, §12.2, §13.3): a call that can't be answered now ends the run, and a later run of
@@ -2188,6 +2194,64 @@ in these steps; the first text that reads as JSON (§1) is the reading, and none
 `output` is the value read; `output_text` the text read written as §9.4's `python_dumps` (compact, `", "` and `": "`,
 member order as read, `ensure_ascii`). `conformance/lenient.json` holds the reading's vectors and
 `conformance/session.json` those of §13.3's selection.
+
+## 15. Hosted runs
+
+Since 0.7.8.1 (the user's decisions of 2026-12-20). A **hosted run** is a run whose loop belongs to another harness:
+an agent program that already calls its model and runs its tools (Claude Code, pi) carries a harness file through an
+extension of its own, and the engine decides at that program's events. The file is the same file (`spec:
+harness/0.7.8`); only the host differs. Agents defined once (Werki's nodes) then run on any program that hosts them.
+
+**The engine's run is the authority.** The engine runs the file as in §8, and the host answers it: the host's prompt
+and its context become the user message (`user_prompt`, `session_start`); the request the engine renders is the one
+the host sends (`pre_request`, §9), and the reply the host's model gives answers it (`post_response`); each call of
+the reply is checked and decided by the engine (`pre_check`, `pre_tool`), run by the host if the engine lets it run,
+and its result goes back to the engine (`post_tool`); the model reads the engine's rendering of it (§9.3); the end of
+the host's turn is the engine's `stop`. The engine's log (§7) is the run's log.
+
+**Rules.**
+- **The host's order holds.** The host runs a reply's calls in the order of the reply, one at a time as the engine
+  decides them. A `post_response` `modify` that reorders the calls can't be carried: the run ends with
+  `infra_failure`.
+- **What the host can't send, it doesn't.** Before each request the host compares the engine's request with what it
+  can send. A request it can't send as rendered ends the run with `infra_failure` and a message that says why; it is
+  never sent different from the log. Each host's profile (below) names what it carries.
+- **The host's own additions stay outside.** What the host adds of its own accord (its notes on the environment, its
+  reminders, the wrapper it puts around an error) is not in the log; the profile names them.
+- **Bindings** (§13). A hosted deployment adds two kinds: `host: true` (the host's own tool of the same name, with the
+  host's definition of it) and `command: [argv]` with an optional `cwd` (the input as canonical JSON on stdin; a
+  tool's result is the text on stdout, a handler's answer the decision on stdout as JSON; a non-zero exit is an error
+  with the text on stderr). A declared tool without a binding is the host's tool of the same name; one the host doesn't have, or a
+  handler without a command, is rejected before the run starts.
+- **A hosted run records itself.** It keeps what the host gave the engine as a fixture's files (§14: `harness.json`,
+  `model.jsonl`, `tools.jsonl`, `user.jsonl`, `host_values.json`, `host_text.jsonl`); replaying them gives the run's
+  log byte for byte. That is a host's conformance: its log must be its own run's, and the requests it sent must be
+  the ones the engine rendered.
+
+**Not hosted yet:** interrupts (§11), reloads (§12.3), `core_spawn` (§10), launched and detached runs (§13.1–13.2),
+token counts (§5.5), sessions (§13.3) and `tool_concurrency: parallel`. A file that uses them runs on an engine's own
+loop.
+
+**Claude Code** (`hosts/claude-code/`, a mod for Claude Code 2.1.353 or later, TypeScript engine; run headless with
+`claude -p`):
+
+| Engine | Claude Code |
+|---|---|
+| system prompt | `prompt.compose`: the engine's system text is the only section (Claude Code keeps its two fixed lines before it) |
+| user message, `user_prompt`, `session_start` | `prompt.submit`: the engine's message and its contexts; a `deny` drops the prompt |
+| tools | `tool.list`: the declared tools only; a command-bound tool as declared, a host tool with Claude Code's definition |
+| request, `pre_request`, `post_response` | `turn.step`: the request gates the step, the reply is held until its hooks ran, a `retry` sends the step again |
+| `pre_check`, `pre_tool` | `tool.call`: a deny answers the call, a `modify` runs it with the engine's arguments |
+| result, `post_tool` | `tool.run`: the mod runs the call and answers with the engine's rendering |
+| contexts after the calls | `PostToolBatch` (`additionalContext`); an `end` stops the session |
+| `stop` | `Stop`: a `continue` sends its text back |
+
+Claude Code keeps the conversation and only adds to it: a request that changes an earlier message (`replace_context`,
+compaction, a transient or refreshed message, a `modify` of the context) or a `retry` that changes the conversation
+(a `text`, `keep_reply`, `replace_context`) ends the run with `infra_failure` (compaction is Claude Code's own; the
+user's decision 3 of 2026-12-20). Its own additions: an environment note before the first message, the reminder
+wrapper around texts sent after tool results and at a stop, `<tool_use_error>` around an error result. Its subagents
+run as Claude Code's, outside the run.
 
 ---
 

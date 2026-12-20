@@ -5,6 +5,7 @@ import { HostEnd, InfraFailure, run, type Host, type ModelResponse } from "./eng
 import type { Harness, TextName } from "./harness.js";
 import { TOP, type Entry, type Log } from "./log.js";
 import { render, type Message, type Request } from "./render.js";
+import type { FixtureFiles } from "./replay.js";
 import type { Json } from "./values.js";
 
 /** What the engine does next, as the host meets it. */
@@ -51,29 +52,42 @@ export class HostedRun {
   readonly done: Promise<Log>;
   private waiters: (() => void)[] = [];
   private userAnswer: ((text: string | null) => void) | null = null;
+  private userFail: ((err: Error) => void) | null = null;
+  private aborted = false;
   private answered = new Set<Event>();
   private closed = false;
   private reason: string | null = null;
+  /** What the host gave the engine, as a fixture's files record it (§14): the run replays from `fixture()`. */
+  private recorded = { model: [] as unknown[], tools: [] as unknown[], user: [] as unknown[], hostText: [] as unknown[],
+    values: undefined as Record<string, unknown> | undefined };
 
   constructor(readonly harness: Harness, private readonly options: HostedOptions = {}) {
     const self = this;
     const host: Host = {
-      user: () => new Promise<string | null>((resolve) => {
+      user: () => new Promise<string | null>((resolve, reject) => {
+        if (self.aborted) return reject(new HostEnd("the host ended the run"));
         if (self.closed) return resolve(null);
         self.userAnswer = resolve;
+        self.userFail = reject;
         self.push({ t: "user" });
       }),
       model: (request) => new Promise((answer, fail) => self.push({ t: "request", request, answer, fail })),
       call: (tool, args, meta) => new Promise((answer, fail) => {
         if (meta === undefined) {
           if (!options.handler) return fail(new InfraFailure(`${tool}: the host binds no handlers`));
-          return options.handler(tool, args).then(answer, fail);
+          return options.handler(tool, args).then(
+            (a) => { self.recorded.tools.push({ id: tool, ...(a as object) }); answer(a); },
+            (err) => { self.recorded.tools.push({ id: tool, unreachable: true }); fail(err); });
         }
         self.push({ t: "call", call_id: meta.call_id, tool, args, answer, fail });
       }),
       interrupts: () => [],
-      hostValues: options.values ? () => options.values!() : undefined,
-      hostText: options.hostText,
+      hostValues: options.values ? () => (self.recorded.values ??= options.values!()) : undefined,
+      hostText: options.hostText && ((text, tool, args) => {
+        const t = options.hostText!(text, tool, args);
+        self.recorded.hostText.push({ text: t ?? null });
+        return t;
+      }),
       entry: (e) => {
         self.entries.push(e);
         options.onEntry?.(e);
@@ -131,8 +145,9 @@ export class HostedRun {
   private answerUser(text: string | null) {
     const e = [...this.events].reverse().find((x) => x.t === "user" && !this.answered.has(x));
     if (e) this.answered.add(e);
+    if (text !== null) this.recorded.user.push({ text });
     const answer = this.userAnswer;
-    this.userAnswer = null;
+    this.userAnswer = this.userFail = null;
     answer?.(text);
   }
 
@@ -148,6 +163,7 @@ export class HostedRun {
     if (i < 0) throw new Error("no request is waiting for a response");
     const e = this.events[i] as Extract<Event, { t: "request" }>;
     this.answered.add(e);
+    this.recorded.model.push(structuredClone(response));
     e.answer(response);
     // The reply's assistant entry, then its post_response hooks; the first event past them ends the chain.
     const a = await this.find(i + 1, (x) => (x.t === "entry" && x.e.type === "assistant" && x.e.depth === undefined) || x.t === "ended");
@@ -199,6 +215,7 @@ export class HostedRun {
       Extract<Event, { t: "call" }> | undefined;
     if (!e) throw new Error(`no call ${callId} is waiting for its answer`);
     this.answered.add(e);
+    this.recorded.tools.push({ id: e.tool, ...answer });
     e.answer(answer);
   }
 
@@ -218,22 +235,54 @@ export class HostedRun {
     return request.messages.slice(last + 1).filter((m) => m.role !== "tool").map((m) => (m as { text: string }).text);
   }
 
+  /** The run as a fixture's input files (§14): replaying them with the engine's own run gives this run's log. A run the
+   * host aborted records the model's end. */
+  fixture(): FixtureFiles {
+    // in their own key order: an argument text follows the model's (§9.4)
+    const jsonl = (xs: unknown[]) => xs.map((x) => `${JSON.stringify(x)}\n`).join("");
+    // the harness in its own key order: the tool order is part of the run (§2 `harness_hash`)
+    const files: FixtureFiles = { harness: JSON.stringify(this.harness), model: jsonl(this.recorded.model),
+      tools: jsonl(this.recorded.tools), user: jsonl(this.recorded.user) };
+    if (this.recorded.values !== undefined) files.host_values = JSON.stringify(this.recorded.values);
+    if (this.recorded.hostText.length > 0) files.host_text = jsonl(this.recorded.hostText);
+    return files;
+  }
+
   /** The host's conversation is over: the engine's next `user()` gets null and the run ends. */
   close(): void {
     this.closed = true;
     if (this.userAnswer) this.answerUser(null);
   }
 
+  /** The host can't send the pending request as the engine rendered it (§15: what a host can't carry fails the run):
+   * the run ends as an infrastructure failure. */
+  fail(message: string): void {
+    const e = this.events.find((x) => x.t === "request" && !this.answered.has(x)) as Extract<Event, { t: "request" }> | undefined;
+    if (!e) throw new Error("no request is waiting for a response");
+    this.answered.add(e);
+    this.recorded.model.push({ error: message });
+    e.fail(new InfraFailure(message));
+  }
+
   /** Stop the run from the host's side (`host_end`). */
   abort(): void {
     this.closed = true;
+    this.aborted = true;
+    if (this.events.some((e) => e.t === "request" && !this.answered.has(e))) this.recorded.model.push({ end: true });
     for (const e of this.events) {
       if ((e.t === "request" || e.t === "call") && !this.answered.has(e)) {
         this.answered.add(e);
         e.fail(new HostEnd("the host ended the run"));
       }
     }
-    if (this.userAnswer) this.answerUser(null);
+    const fail = this.userFail;
+    if (this.userAnswer && fail) {
+      const e = [...this.events].reverse().find((x) => x.t === "user" && !this.answered.has(x));
+      if (e) this.answered.add(e);
+      this.userAnswer = this.userFail = null;
+      this.recorded.user.push({ end: true });
+      fail(new HostEnd("the host ended the run"));
+    }
   }
 
   /** Index of the assistant entry whose reply holds `callId` (waits for it), or of the run's end. */

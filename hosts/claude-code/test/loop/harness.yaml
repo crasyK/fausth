@@ -1,0 +1,14 @@
+spec: harness/0.7.8
+name: hosted-loop
+prompt: |
+  You answer briefly.
+tools:
+  Bash:
+    description: Run a shell command.
+    input: {type: object, required: [command], properties: {command: {type: string}, description: {type: string}}}
+handlers:
+  check: {description: "Retries a draft reply; ends the run on a goodbye."}
+hooks:
+  - {id: hello, on: session_start, run: core_context, with: {text: "Session note."}}
+  - {id: rules, on: user_prompt, run: core_context, with: {text: "Prompt note."}}
+  - {id: check, on: post_response, run: check}

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.8.1 — 2026-12-20 (not tagged)
+
+Hosted runs (spec §15, "Changes in 0.7.8.1" in its header), the user's decisions of 2026-12-20: a program that owns
+its loop (Claude Code, later pi) carries a harness file, and the engine decides at its events; Claude Code first,
+TypeScript engine only, the Python and Rust engines and other hosts later. The file format is unchanged: files stay
+`spec: harness/0.7.8`, and every fixture and `harness_hash` is as in 0.7.8.
+
+### Spec
+- **Hosted runs** (§15): the engine's run is the authority and its log the run's log; the host runs a reply's calls in
+  the reply's order (a reorder ends the run with `infra_failure`); a request the host can't send as rendered ends the
+  run with `infra_failure`, unsent; binding kinds `host: true` and `command: [argv]`; a hosted run records itself as a
+  §14 fixture that replays to its log. Claude Code's profile: what each event maps to, and what it can't carry
+  (changes to earlier messages, retries that change the conversation; compaction stays Claude Code's).
+
+### TypeScript engine
+- `HostedRun` (`engines/ts/src/hosted.ts`): a `Host` whose answers come from the host's events, with awaitables for
+  the host (`next`, `submit`, `respond`, `verdict`, `ran`, `shown`, `contexts`, `fail`, `close`, `abort`) and
+  `fixture()`, the run as a fixture's files. `hosted.test.ts` drives every fixture a host can carry (82) through it,
+  as a host would, and requires the expected log and the same log from the recording's replay.
+- `Host.call` gets a tool call's id (`meta.call_id`); `Host.entry` hears each log entry as it is appended.
+
+### Hosts
+- `hosts/claude-code/`: the Claude Code mod (`plugin/`, installed from this repository's marketplace,
+  `.claude-plugin/marketplace.json`), its engine bundle with a validator that runs in the mod's sandbox (parity on all
+  138 fixtures), and headless scenarios against a scripted model (`pnpm test:hosts`).
+
 ## 0.7.8 — 2026-12-11 (not tagged)
 
 Spec v0.7, changed in place (`docs/spec-v0.7.md`, "Changes in 0.7.8" in its header). The user's decision 45 of

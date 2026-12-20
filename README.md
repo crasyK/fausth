@@ -26,6 +26,7 @@ engines/py/    Python engine (+ adapter, command-line host)
 engines/rs/    Rust engine (+ Chat Completions mapping, `fausth replay`); see its README
 conformance/   shared vectors and recorded fixtures every engine must reproduce
 examples/      the notes harness (spec §2) with its tools and a deployment
+hosts/         hosted runs (spec §15): claude-code/, a Claude Code mod that runs a harness file on Claude Code's loop
 ```
 
 ## Quick start
@@ -53,6 +54,16 @@ next to the deployment file) and names the model; see `engines/py/fausth/host.py
 stand-in endpoint. A binding that launches another Fausth run, the harness it is handed, with its own log
 (spec §13.1), is a helper in both engines for hosts that build their own: `fausth.launch.harness_binding` and
 `harnessBinding` in `engines/ts/src/launch.ts`.
+
+## Run a harness on Claude Code (hosted)
+
+```
+/plugin install fausth --marketplace crasyK/fausth
+```
+
+Then `FAUSTH_HARNESS=harness.yaml claude -p "..."` runs the file on Claude Code's own loop: Claude Code calls the model
+and runs its tools, the file's hooks decide, and the run is logged as a Fausth log (spec §15). Bindings, limits and
+tests in [`hosts/claude-code/`](hosts/claude-code/README.md).
 
 The game-playing harness, its tools and the browser host that earlier releases carried are a Mouseion entry since the
 user's decision 44 (2026-12-10); they are in this repository up to tag `v0.7.7`.
