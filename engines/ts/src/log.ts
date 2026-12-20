@@ -18,6 +18,10 @@ export type ViewEntry =
 export class Log {
   readonly entries: Entry[] = [];
 
+  /** `onEntry` hears each entry as it is appended: a host that drives the run from outside (a hosted run) reads the
+   * log as it grows. */
+  constructor(private readonly onEntry?: (entry: Entry) => void) {}
+
   /** Append an entry written by the run in `scope`. Absent members are left out by the caller. */
   append(scope: Scope, type: string, members: { [member: string]: Json }): Entry {
     const entry: Entry = { seq: this.entries.length + 1, type, ...members };
@@ -26,6 +30,7 @@ export class Log {
       entry.parent_call = scope.parent_call ?? null;
     }
     this.entries.push(entry);
+    this.onEntry?.(entry);
     return entry;
   }
 

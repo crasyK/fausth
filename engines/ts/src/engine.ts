@@ -4,7 +4,7 @@ import {
   withHasPlaceholders, type Event, type Handler, type Harness, type Hook, type Tool, type RequestParams, type ResponseFormat, type TextName,
 } from "./harness.js";
 import * as cond from "./conditions.js";
-import { Log, TOP, callId, inScope, view, type Scope, type ViewEntry } from "./log.js";
+import { Log, TOP, callId, inScope, view, type Entry, type Scope, type ViewEntry } from "./log.js";
 import {
   argsText, hookWrapper, render, renderParts, replyCheck, valuesOf, type ListItem, type LoggedCall, type Message, type Request,
 } from "./render.js";
@@ -42,8 +42,9 @@ export interface Host {
   /** The next user message, or null when the conversation is over. */
   user(): Promise<string | null>;
   model(request: Request): Promise<unknown>;
-  /** Call the binding of a tool or handler; the answer is checked by the engine (§3.3). */
-  call(id: string, input: Json): Promise<unknown>;
+  /** Call the binding of a tool or handler; the answer is checked by the engine (§3.3). For a tool call, `meta` gives
+   * the call's id in the log (§7), which a host that runs the model's calls itself (a hosted run) matches its own to. */
+  call(id: string, input: Json, meta?: { call_id: string }): Promise<unknown>;
   /** Interrupts queued for delivery at this step boundary, in arrival order (§11). */
   interrupts(step: number): Interrupt[];
   /** A replacement harness to take at this step boundary, or null (§12.3). */
@@ -78,6 +79,8 @@ export interface Host {
   /** Optional: the session a top-level run belongs to (§13.3), `{id, position, runs?, carry?, resume?}`, or null;
    * asked once, before `run_start`. */
   session?(): unknown;
+  /** Optional: hears every log entry as it is appended, children's included (a hosted run reads the log as it grows). */
+  entry?(entry: Entry): void;
 }
 
 /** What the host launches for a tool or handler with `launch` (§13.1): the harness, one task per run, the caller's
@@ -174,7 +177,7 @@ class Ended extends Error {
 
 /** Run a validated harness to its end and return the log. */
 export async function run(harness: Harness, host: Host): Promise<Log> {
-  const log = new Log();
+  const log = new Log(host.entry ? (e) => host.entry!(e) : undefined);
   await new Run(harness, host, log, TOP, topLimits(harness), { step: 0 }, undefined, []).run(null);
   return log;
 }
@@ -602,7 +605,7 @@ class Run {
       return;
     }
     const answer = this.harness.tools![ready.id]!.launch !== undefined
-      ? await this.toolLaunch(ready.id, ready.args) : await this.host.call(ready.id, ready.args);
+      ? await this.toolLaunch(ready.id, ready.args) : await this.host.call(ready.id, ready.args, { call_id: ready.call.call_id });
     await this.answered(ready, answer);
   }
 
@@ -701,9 +704,11 @@ class Run {
     if (ready.length === 0) return;
     const tools = this.harness.tools!;
     const inputs: ({ id: string; input: Json } | { id: string; launch: LaunchRequest })[] = [];
+    const callIds: string[] = [];
     for (const p of [...ready]) {
       if (tools[p.id]!.launch === undefined) {
         inputs.push({ id: p.id, input: p.args });
+        callIds.push(p.call.call_id);
         continue;
       }
       const request = this.launchRequest(p.id, tools[p.id]!, p.args);
@@ -714,6 +719,7 @@ class Run {
         continue;
       }
       inputs.push({ id: p.id, launch: request });
+      callIds.push(p.call.call_id);
     }
     if (ready.length === 0) return;
     let answers: { index: number; answer: unknown }[];
@@ -721,7 +727,9 @@ class Run {
     else {
       answers = [];
       for (const [index, c] of inputs.entries()) {
-        answers.push({ index, answer: "launch" in c ? await this.launched(c.id, c.launch) : await this.host.call(c.id, c.input) });
+        answers.push({
+          index, answer: "launch" in c ? await this.launched(c.id, c.launch) : await this.host.call(c.id, c.input, { call_id: callIds[index]! }),
+        });
       }
     }
     const seen = new Set<number>();
