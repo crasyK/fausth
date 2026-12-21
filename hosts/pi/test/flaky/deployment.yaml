@@ -1,0 +1,3 @@
+# A gateway that breaks three times (a 503, a reset connection, a reset in the middle of the body) before it answers. bash is
+# pi's own.
+bindings: {}

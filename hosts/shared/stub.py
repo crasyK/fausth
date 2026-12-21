@@ -1,6 +1,9 @@
 """A scripted Anthropic Messages endpoint for the host tests: answers the main loop's requests (those that offer
-tools) from a script, in order, and logs every request. Usage: stub.py <script.json> <requests.jsonl> <port>"""
-import json, sys, itertools
+tools) from a script, in order, and logs every request. A turn `{"fail": "status:503"}` answers with that HTTP status,
+`{"fail": "reset"}` resets the connection before any answer, `{"fail": "cut"}` starts the stream and then resets it;
+each is logged with `failed`.
+Usage: stub.py <script.json> <requests.jsonl> <port>"""
+import io, json, sys, itertools, socket, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 script = json.load(open(sys.argv[1]))
@@ -33,7 +36,14 @@ class H(BaseHTTPRequestHandler):
             turn = script[i] if i < len(script) else {"text": "(script over)"}
         else:
             turn = {"text": "ok"}
-        log.write(json.dumps({"path": self.path, "main": main, "body": body}) + "\n"); log.flush()
+        fail = turn.get("fail")
+        log.write(json.dumps({"path": self.path, "main": main, "body": body, **({"failed": fail} if fail else {})}) + "\n"); log.flush()
+        if fail and fail.startswith("status:"):
+            code = int(fail.split(":")[1])
+            b = json.dumps({"type": "error", "error": {"type": "api_error", "message": f"stub: status {code}"}}).encode()
+            self.send_response(code); self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        if fail == "reset": return self.reset()
         blocks = blocks_of(turn)
         stop = "tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn"
         msg = {"id": f"msg_{next(ids)}", "type": "message", "role": "assistant", "model": body.get("model", "stub"),
@@ -43,6 +53,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
         def ev(t, d): self.wfile.write(f"event: {t}\ndata: {json.dumps({'type': t, **d})}\n\n".encode())
         ev("message_start", {"message": msg})
+        if fail == "cut": return self.reset()
         for i, b in enumerate(blocks):
             if b["type"] == "text":
                 ev("content_block_start", {"index": i, "content_block": {"type": "text", "text": ""}})
@@ -57,6 +68,13 @@ class H(BaseHTTPRequestHandler):
             ev("content_block_stop", {"index": i})
         ev("message_delta", {"delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 5}})
         ev("message_stop", {})
+    def reset(self):
+        """Closes the connection with a reset (RST), not an orderly end."""
+        self.close_connection = True
+        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        for f in (self.wfile, self.rfile): f.close()
+        self.connection.close()
+        self.wfile = io.BytesIO()  # the server's own flush after the handler
     def json(self, o):
         b = json.dumps(o).encode(); self.send_response(200); self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)

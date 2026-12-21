@@ -16,6 +16,8 @@ cat > "$out/agent/models.json" <<JSON
   "models": [{"id": "stub-model", "name": "Stub", "reasoning": $reasoning, "input": ["text"],
     "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}, "contextWindow": 200000, "maxTokens": 8192}]}}}
 JSON
+# the scenario's pi settings (its retry settings, for one)
+[ -f "$scenario/settings.json" ] && cp "$scenario/settings.json" "$out/agent/settings.json"
 python3 -I "$here/../../shared/stub.py" "$out/script.json" "$out/requests.jsonl" "$port" & stub=$!
 trap 'kill $stub 2>/dev/null || true' EXIT
 sleep 0.4

@@ -1,0 +1,8 @@
+spec: harness/0.7.8
+name: hosted-flaky-pi
+prompt: |
+  You answer briefly.
+tools:
+  bash:
+    description: Run a shell command.
+    input: {type: object, required: [command], properties: {command: {type: string}}}

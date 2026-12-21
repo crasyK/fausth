@@ -5,6 +5,11 @@ repository produce byte-identical logs and requests for every fixture in `confor
 document is changed in place, and each release that changes it names its changes below and bumps the file version
 (`spec: harness/0.7.8`).
 
+**Changes in 0.7.8.5** (the user's request of 2026-12-21; files stay `harness/0.7.8`):
+- **pi** (§15): a failed model request (a reset connection, a 503, a body timeout) is pi's to retry first, by pi's own
+  rule and retry settings, as for a binding (§5.4); only a failure pi gives up on reaches the engine. The log shows
+  no retried attempt.
+
 **Changes in 0.7.8.4** (the user's hotfix request of 2026-12-20; files stay `harness/0.7.8`):
 - **pi** (§15): a reply's thinking signature is the response's `reasoning_opaque` as `{provider: "pi", data}` (§14),
   and goes back with its turn; before, a thinking model's first reply ended the run with `infra_failure`.
@@ -2300,7 +2305,11 @@ nothing of its own.
 Arguments are the engine's to check: pi takes any object for a declared tool. pi hands over a call's parsed
 arguments, not the text the model wrote, so `argument_text: as_sent` (§9.4) writes the parsed arguments as for a
 call without a recorded text. A reply's thinking is the response's `reasoning`, and its signature its
-`reasoning_opaque`, `{provider: "pi", data: <signature>}`; both go back to pi with their turn.
+`reasoning_opaque`, `{provider: "pi", data: <signature>}`; both go back to pi with their turn. A failed request is
+pi's to retry first (its own rule of transient errors and its `retry` settings: by default 3 retries, 2, 4 and 8 s
+apart): a retry sends the engine's request again, and the response is the reply that came; a failure pi gives up on
+is the response's `failure`. The log shows no retried attempt; the fixture's `model.jsonl` keeps the failure pi gave
+up on, with the provider's text.
 Request parameters other than those three end the run with `infra_failure`. A declared tool without a command is
 pi's built-in of that name or of the name its `host` binding gives (`host: bash`): `read`, `bash`, `edit`, `write`,
 `grep`, `find`, `ls`.

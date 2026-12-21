@@ -6,12 +6,17 @@
 //   user_prompt, session_start   input (a deny handles the prompt: no request)
 //   the request, pre_request      context_with_system (the engine's request as pi's messages; parameters in
 //                                 before_provider_request)
-//   post_response                 message_end (the reply goes to the engine; a retry or an end shows at the next step)
+//   post_response                 message_end (the reply goes to the engine; a retry or an end shows at the next step;
+//                                 a failed request waits for pi's own retry, below)
 //   pre_check, pre_tool           tool_call (block with the engine's text, or run with the engine's arguments)
 //   post_tool                     the tool's execute (each declared tool is the extension's; the result goes to
 //                                 the engine), tool_execution_end (a call pi refused before running it)
 //   stop, a retry                 agent_before_settle (the engine's next request continues the run)
 // Without FAUSTH_HARNESS the extension does nothing.
+//
+// A failed model request (a reset connection, a 503) is pi's to retry first, by its own rule and retry settings (§5.4:
+// retrying is the host's job before it reports a failure): the failure is held, a retry sends the engine's request
+// again, and only a failure pi gives up on reaches the engine. The log shows no attempt that was retried.
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -52,6 +57,8 @@ interface Active {
   /** The request pi is sending now, for its parameters. */
   sending: Request | null;
   error?: string;
+  /** A failed reply pi may still retry: it reaches the engine once pi settles without retrying. */
+  held?: any;
   /** The run's end was reported. */
   reported?: boolean;
 }
@@ -273,6 +280,19 @@ function report(a: Active, reason: string): void {
   process.stderr.write(`fausth: the run ended (${reason}${a.error ? `: ${a.error}` : ""})\n`);
 }
 
+/** pi settled without retrying a failed request: the failure goes to the engine (a `post_response` hook may still
+ * answer it), and the run's end names it. */
+async function giveUp(a: Active): Promise<void> {
+  const m = a.held;
+  if (!m) return;
+  a.held = undefined;
+  a.sending = null;
+  const response = fromPi(m);
+  a.error = `the model request failed: ${(response as { failure: string }).failure}`;
+  await a.run.respond(response);
+  save(a);
+}
+
 export default function fausth(pi: any): void {
   pi.on("session_start", async (_e: any, ctx: any) => load(pi, ctx));
 
@@ -299,6 +319,11 @@ export default function fausth(pi: any): void {
   pi.on("context_with_system", async (_e: any, ctx: any) => {
     const a = active;
     if (!a) return undefined;
+    if (a.held) {
+      // pi retries the failed request: the engine still waits for its response, and gets the same request again
+      process.stderr.write(`fausth: pi retries the model request (${a.held.errorMessage ?? "the provider failed"})\n`);
+      a.held = undefined;
+    }
     for (;;) {
       const action = await a.run.next();
       if (action.kind !== "request") {
@@ -333,7 +358,12 @@ export default function fausth(pi: any): void {
   pi.on("message_end", async (e: any) => {
     const a = active;
     if (!a || e.message?.role !== "assistant" || a.sending === null) return undefined;
+    if (e.message.stopReason === "error") {
+      a.held = e.message;
+      return undefined;
+    }
     a.sending = null;
+    a.error = undefined;
     await a.run.respond(fromPi(e.message));
     save(a);
     return undefined;
@@ -369,6 +399,7 @@ export default function fausth(pi: any): void {
   pi.on("agent_before_settle", async (e: any) => {
     const a = active;
     if (!a) return undefined;
+    await giveUp(a);
     const action = await a.run.next();
     save(a);
     if (action.kind !== "request") return undefined;
@@ -378,6 +409,7 @@ export default function fausth(pi: any): void {
 
   pi.on("agent_settled", async () => {
     const a = active;
+    if (a) await giveUp(a);
     const end = a?.run.events.find((x) => x.t === "ended") as { reason: string } | undefined;
     if (a && end) report(a, end.reason);
   });
@@ -385,6 +417,7 @@ export default function fausth(pi: any): void {
   pi.on("session_shutdown", async () => {
     const a = active;
     if (!a) return;
+    await giveUp(a);
     a.run.close();
     await Promise.race([a.run.done.catch(() => null), new Promise((r) => setTimeout(r, 5000))]);
     save(a);

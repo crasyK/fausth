@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.8.5 — 2026-12-21 (not tagged)
+
+A pi host patch (the user's request of 2026-12-21). Files stay `spec: harness/0.7.8`; the engines and the Claude Code
+mod are unchanged.
+
+### Hosts
+- `hosts/pi/`: a model request that broke on the network (`Connection error.: read ECONNRESET`, a body timeout,
+  a 503) ended the hosted run with `infra_failure`, where plain pi retries it. The extension now holds a failed reply
+  until pi decides: pi's own retry (its rule of transient errors, its `retry` settings, by default 3 retries 2, 4 and
+  8 s apart) sends the engine's request again, and only a failure pi gives up on reaches the engine (spec §5.4:
+  retrying is the host's job before it reports a failure). The log shows no retried attempt. Extension
+  `0.7.8+hosted.4`.
+- The run's end on stderr names the cause the extension knows:
+  `fausth: the run ended (infra_failure: the model request failed: <error>)`. Writing the cause into the log's
+  `run_end` waits for the next spec change, in all three engines (the user's decision of 2026-12-21).
+- Tests: a `flaky` scenario (a 503, a reset connection, a reset in the middle of the body, then the reply) ends
+  `stop` with no failure in the log, each failed request the engine's; a `broken` scenario (only 503s) ends
+  `infra_failure` after pi's 3 retries, and stderr names the cause. The shared stub takes `{"fail": "status:<code>"}`,
+  `"reset"` and `"cut"` turns; a scenario's `settings.json` is pi's settings (a short backoff in the tests).
+
 ## 0.7.8.4 — 2026-12-20 (not tagged)
 
 A pi hotfix (the user's request of 2026-12-20). Files stay `spec: harness/0.7.8`; the engines and the Claude Code mod

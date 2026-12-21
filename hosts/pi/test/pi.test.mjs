@@ -62,7 +62,10 @@ async function hosted(name) {
   const entries = log.trim().split("\n").map((l) => JSON.parse(l));
   const replay = await replayDir(join(out, "fixture"));
   assert.equal(replay.log, log);
-  const bodies = jsonl(join(out, "requests.jsonl")).filter((r) => r.main).map((r) => r.body);
+  // a request the stub failed was retried by pi: it is no request of the engine's
+  const main = jsonl(join(out, "requests.jsonl")).filter((r) => r.main);
+  const bodies = main.filter((r) => !r.failed).map((r) => r.body);
+  const failedBodies = main.filter((r) => r.failed).map((r) => r.body);
   const sent = bodies.map(engineForm);
   const want = replay.requests.split("\n").filter((l) => l.trim()).map((l) => rendered(JSON.parse(l)));
   const failed = entries.at(-1).reason === "infra_failure" ? 1 : 0;
@@ -70,7 +73,7 @@ async function hosted(name) {
   return {
     result: readFileSync(join(out, "result.txt"), "utf8").trim(),
     stderr,
-    entries, sent, bodies,
+    entries, sent, bodies, failedBodies,
     decisions: entries.filter((e) => e.type === "hook").map((e) => `${e.hook}:${e.decision}`),
   };
 }
@@ -124,4 +127,27 @@ test("hosted on pi: a thinking model's signature is kept and goes back with its 
   // the second request carries the first reply's thinking with its signature
   const thinking = bodies[1].messages.flatMap((m) => Array.isArray(m.content) ? m.content : []).filter((b) => b.type === "thinking");
   assert.deepEqual(thinking.map((b) => [b.thinking, b.signature]), [["I list the folder.", "sig-one-4f2a"]]);
+});
+
+test("hosted on pi: a failed model request is pi's to retry; the log shows only the reply", async () => {
+  const { result, entries, sent, bodies, failedBodies, stderr } = await hosted("flaky");
+  assert.equal(result, "Listed.");
+  assert.equal(entries.at(-1).reason, "stop");
+  assert.equal(entries.find((e) => e.type === "tool_result").ok, true);
+  assert.equal(entries.filter((e) => e.type === "assistant").length, 2);
+  assert.ok(!JSON.stringify(entries).includes("fail"));
+  // a 503, a reset connection, a reset in the middle of the body: each resends the engine's second request
+  assert.equal(sent.length, 2);
+  assert.equal(failedBodies.length, 3);
+  for (const b of failedBodies) assert.deepEqual(b.messages, bodies[1].messages);
+  assert.equal((stderr.match(/fausth: pi retries the model request/g) ?? []).length, 3);
+});
+
+test("hosted on pi: a request pi gives up on ends the run, and its end names the cause", async () => {
+  const { entries, sent, failedBodies, stderr } = await hosted("broken");
+  assert.equal(entries.at(-1).reason, "infra_failure");
+  assert.equal(sent.length, 0);
+  // the first try and pi's 3 retries
+  assert.equal(failedBodies.length, 4);
+  assert.match(stderr, /fausth: the run ended \(infra_failure: the model request failed: .*503/);
 });

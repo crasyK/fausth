@@ -60,7 +60,13 @@ parsed ones). Other request parameters (`n`, `response_format`, `tool_choice`, `
 runs, token counts, sessions, `tool_concurrency: parallel`. pi's own compaction would change the conversation the
 engine keeps; the engine's own (`replace_context`) is the one to use.
 
-When the run ends, pi says why on stderr (`fausth: the run ended (<reason>)`); the log has the rest.
+**Failed requests.** A model request that breaks (a reset connection, a 503, a body timeout) is pi's to retry, by
+pi's own rule and `retry` settings (by default 3 retries, 2, 4 and 8 s apart): the extension holds the failure, and a
+retry sends the engine's request again (`fausth: pi retries the model request (<error>)` on stderr). Only a failure
+pi gives up on reaches the engine, where a `post_response` hook may still answer it; the log shows no retried attempt.
+
+When the run ends, pi says why on stderr (`fausth: the run ended (<reason>)`, with the cause of an `infra_failure`
+the extension knows, such as `the model request failed: <error>`); the log has the rest.
 
 ## Develop
 

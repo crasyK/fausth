@@ -1,0 +1,2 @@
+# A gateway that only answers 503. bash is pi's own.
+bindings: {}
