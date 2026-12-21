@@ -60,6 +60,10 @@ parsed ones). Other request parameters (`n`, `response_format`, `tool_choice`, `
 runs, token counts, sessions, `tool_concurrency: parallel`. pi's own compaction would change the conversation the
 engine keeps; the engine's own (`replace_context`) is the one to use.
 
+**Broken tool names.** A call the model named outside `^[a-zA-Z0-9_-]{1,64}$` (a path, markup, its own thoughts) goes
+back to the provider as `invalid-tool`, with its id and the engine's result unchanged, since a provider refuses every
+later request for it; the log keeps the model's name.
+
 **Failed requests.** A model request that breaks (a reset connection, a 503, a body timeout) is pi's to retry, by
 pi's own rule and `retry` settings (by default 3 retries, 2, 4 and 8 s apart): the extension holds the failure, and a
 retry sends the engine's request again (`fausth: pi retries the model request (<error>)` on stderr). Only a failure

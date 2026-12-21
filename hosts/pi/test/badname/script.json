@@ -1,0 +1,4 @@
+[
+  {"text": "Reading.", "tool_uses": [{"id": "toolu_61", "name": "Read \"a/b.ts\"} junk", "input": {"path": "a/b.ts"}}]},
+  {"text": "Sorry."}
+]

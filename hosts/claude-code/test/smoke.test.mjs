@@ -17,6 +17,9 @@ const jsonl = (path) => readFileSync(path, "utf8").split("\n").filter((l) => l.t
 const resultText = (block) =>
   typeof block.content === "string" ? block.content : block.content.map((b) => b.text ?? "").join("");
 
+/** The name Claude Code keeps for a call's tool: a name the providers refuse is kept as `invalid-tool` (spec §15). */
+const wireName = (name) => (/^[a-zA-Z0-9_-]{1,64}$/.test(name) ? name : "invalid-tool");
+
 /** Runs a scenario; checks that its log replays and that every request Claude Code sent is the engine's. */
 async function hosted(name) {
   const out = mkdtempSync(join(tmpdir(), `fausth-cc-${name}-`));
@@ -30,7 +33,8 @@ async function hosted(name) {
   assert.equal(replay.log, log);
 
   // what Claude Code sent is what the engine rendered: the system prompt, the tools, every message the engine added
-  const sent = jsonl(join(out, "requests.jsonl")).filter((r) => r.main).map((r) => r.body);
+  // a request the provider refused (the stub's `failed`) is no request the engine got a reply to
+  const sent = jsonl(join(out, "requests.jsonl")).filter((r) => r.main && !r.failed).map((r) => r.body);
   const rendered = replay.requests.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
   // a request the host could not carry was rendered, and never sent
   const failed = entries.at(-1).reason === "infra_failure" ? 1 : 0;
@@ -44,19 +48,23 @@ async function hosted(name) {
     const texts = body.messages.flatMap((m) => (typeof m.content === "string" ? [m.content]
       : m.content.filter((b) => b.type === "text").map((b) => b.text)));
     const last = want.messages.map((m) => m.role).lastIndexOf("assistant");
+    const calls = new Map(want.messages.flatMap((m) => m.tool_calls ?? []).map((c) => [c.call_id, c.tool]));
+    const offered = new Set(body.tools.map((t) => t.name));
     want.messages.forEach((m, j) => {
       if (m.role === "tool") {
         const block = results.get(m.call_id);
         assert.ok(block, `request ${i}: no result for ${m.call_id}`);
         const text = resultText(block);
-        // an error result Claude Code wraps in its own tags
-        assert.ok(text === m.text || text === `<tool_use_error>${m.text}</tool_use_error>`, `request ${i}, ${m.call_id}: ${text}`);
+        // an error result Claude Code wraps in its own tags; a call to a tool it doesn't have it answers itself
+        const tool = calls.get(m.call_id);
+        const own = !offered.has(tool) && text === `<tool_use_error>Error: No such tool available: ${wireName(tool)}</tool_use_error>`;
+        assert.ok(own || text === m.text || text === `<tool_use_error>${m.text}</tool_use_error>`, `request ${i}, ${m.call_id}: ${text}`);
       } else if (m.role === "user" && j > last) {
         assert.ok(texts.some((t) => t.includes(m.text)), `request ${i}: the message "${m.text}" was not sent`);
       }
     });
   });
-  return { result, entries, sent, rendered, decisions: entries.filter((e) => e.type === "hook").map((e) => `${e.hook}:${e.decision}`) };
+  return { result, entries, sent, rendered, out, decisions: entries.filter((e) => e.type === "hook").map((e) => `${e.hook}:${e.decision}`) };
 }
 
 test("hosted on Claude Code: tool hooks, command bindings, the stop gate", { skip }, async () => {
@@ -97,4 +105,25 @@ test("hosted on Claude Code: a request parameter it can't send fails the run, un
   assert.equal(entries.at(-1).reason, "infra_failure");
   assert.equal(sent.length, 0);
   assert.match(result.result, /request parameters temperature are not carried on Claude Code/);
+});
+
+test("hosted on Claude Code: a tool name the provider refuses is kept as invalid-tool; the log keeps the model's", { skip }, async () => {
+  const bad = 'Read "a/b.ts"} junk';
+  const { result, entries, sent } = await hosted("badname");
+  assert.equal(result.result, "Sorry.");
+  assert.equal(entries.at(-1).reason, "stop");
+  assert.deepEqual(entries.find((e) => e.type === "assistant").tool_calls.map((c) => c.tool), [bad]);
+  assert.equal(entries.find((e) => e.type === "tool_result").tool, bad);
+  const blocks = sent[1].messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+  assert.deepEqual(blocks.filter((b) => b.type === "tool_use").map((b) => [b.id, b.name]), [["toolu_61", "invalid-tool"]]);
+  assert.equal(blocks.find((b) => b.type === "tool_result").tool_use_id, "toolu_61");
+});
+
+test("hosted on Claude Code: a request the provider refuses ends the run with infra_failure", { skip }, async () => {
+  const { entries, sent, out } = await hosted("refused");
+  assert.equal(entries.at(-1).reason, "infra_failure");
+  assert.equal(sent.length, 0);
+  // the reply is the failure, not an empty answer
+  assert.match(entries.find((e) => e.type === "assistant").failure, /^the model request failed/);
+  assert.match(readFileSync(join(out, "fixture", "model.jsonl"), "utf8"), /"failure":"the model request failed/);
 });

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.8.6 — 2026-12-21 (not tagged)
+
+A host patch for both hosts (the user's request of 2026-12-21, after Werki's replay RPL-20). Files stay
+`spec: harness/0.7.8`; the engines are unchanged.
+
+### Hosts
+- Broken tool names: a model wrote a call whose name held a path, markup and its own thoughts. The engine answered it
+  correctly (`invalid arguments: unknown tool`), but the next request carried the name, the gateway refused it (400,
+  "Function name must be a-z, A-Z, 0-9, or contain underscores and dashes, with a maximum length of 64"), and since
+  a 400 is no transient error the run ended with `infra_failure`. Both hosts now send such a name (outside
+  `^[a-zA-Z0-9_-]{1,64}$`) as `invalid-tool`, with the call's id and its result unchanged; the log keeps the model's
+  name. pi renames it in the request it sends; Claude Code keeps the renamed call in its conversation.
+- `hosts/claude-code/`: a step that failed (Claude Code gives no reply after its own retries) reached the engine as an
+  empty reply, and the run ended with `stop`; it is now the response's `failure`, and the run ends with
+  `infra_failure` unless a `post_response` hook answers it. A call of a tool Claude Code doesn't have gets Claude
+  Code's own answer (`No such tool available`), named now in the profile. Plugin `0.7.8+hosted.3`; pi extension
+  `0.7.8+hosted.5`.
+- Tests: a `badname` scenario on each host (a call named `Read "a/b.ts"} junk`, then a reply) ends `stop`, the second
+  request carries `invalid-tool` with the call's id, and the log keeps the name; on Claude Code a `refused` scenario
+  (only 400s) ends `infra_failure` with the failure logged. The shared stub refuses (400) a request with such a name
+  in its history, as the gateway did; both new scenarios fail on the previous hosts.
+
 ## 0.7.8.5 — 2026-12-21 (not tagged)
 
 A pi host patch (the user's request of 2026-12-21). Files stay `spec: harness/0.7.8`; the engines and the Claude Code

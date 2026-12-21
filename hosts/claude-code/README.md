@@ -60,7 +60,13 @@ a request that changes an earlier message (`replace_context`, compaction, transi
 `post_response` `modify` that reorders the reply's calls. Not hosted yet: interrupts, reloads, `core_spawn`, launched
 and detached runs, token counts, sessions, `tool_concurrency: parallel`. Claude Code's own additions stay outside the
 log: its environment note, the reminder wrapper around texts after tool results and at a stop, `<tool_use_error>`
-around an error result. Claude Code's subagents run as Claude Code's, outside the run.
+around an error result, and its own answer to a call of a tool it doesn't have (`No such tool available`). Claude
+Code's subagents run as Claude Code's, outside the run.
+
+**Failed steps and broken names.** Claude Code retries a failed model request itself; a step that still fails reaches
+the engine as the response's `failure` (`infra_failure` unless a `post_response` hook answers it). A call the model
+named outside `^[a-zA-Z0-9_-]{1,64}$` (a path, markup, its own thoughts) is kept in Claude Code's conversation as
+`invalid-tool`, so the provider doesn't refuse every later request; the log keeps the model's name.
 
 When the run has ended, Claude Code's next step answers `fausth: the run ended (<reason>)` in place of the model.
 

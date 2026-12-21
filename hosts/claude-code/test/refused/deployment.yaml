@@ -1,0 +1,2 @@
+# A gateway that refuses the request (400). Bash is Claude Code's own.
+bindings: {}

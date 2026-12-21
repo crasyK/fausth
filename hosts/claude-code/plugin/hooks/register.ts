@@ -136,8 +136,19 @@ async function command($: any, b: { command: string[]; cwd?: string }, input: Js
   }
 }
 
-/** Claude Code's streamed reply as the model response the engine takes (spec §14). */
+/** A tool name every provider takes (OpenAI's rule, the strictest). A call the model named otherwise (a path, markup,
+ * its own thoughts) is kept in Claude Code's conversation as INVALID_TOOL, so the provider doesn't refuse every later
+ * request for it (a 400 no retry mends); the engine and the log keep the name the model wrote. */
+const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/
+const INVALID_TOOL = 'invalid-tool'
+const wireName = (name: string): string => (TOOL_NAME.test(name) ? name : INVALID_TOOL)
+
+/** Claude Code's streamed reply as the model response the engine takes (spec §14). A step without a stop is a request
+ * that failed (Claude Code retried it first): the response is a failure. */
 function response(chunks: any[], result: any): Json {
+  if (!chunks.some((c) => c?.kind === 'stop') && !result?.stopReason) {
+    return { failure: 'the model request failed (Claude Code gave no reply; its output names the error)' }
+  }
   let text = ''
   let reasoning = ''
   const calls = new Map<number, { id: string; name: string; raw: string }>()
@@ -285,8 +296,9 @@ export const register: Register = (on) => {
       await save($)
       if (reaction.kind === 'retry') { retry = true; continue }
       for (const c of chunks) if (c?.kind === 'tool' && c.id) a.calls.add(c.id)
-      for (const c of chunks) yield c
-      return r.value
+      for (const c of chunks) yield c?.kind === 'tool' && typeof c.name === 'string' ? { ...c, name: wireName(c.name) } : c
+      const toolUses = r.value?.toolUses
+      return Array.isArray(toolUses) ? { ...r.value, toolUses: toolUses.map((t: any) => ({ ...t, name: wireName(t.name) })) } : r.value
     }
   })
 

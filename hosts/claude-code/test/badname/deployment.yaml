@@ -1,0 +1,2 @@
+# A model that writes a broken tool name; the gateway refuses such a name in the history. Bash is Claude Code's own.
+bindings: {}

@@ -39,13 +39,16 @@ function engineForm(body) {
   };
 }
 
-/** The engine's rendered request in the same form. */
+/** The name pi sends for a call's tool: a name the providers refuse goes as `invalid-tool` (spec §15, pi). */
+const wireName = (name) => (/^[a-zA-Z0-9_-]{1,64}$/.test(name) ? name : "invalid-tool");
+
+/** The engine's rendered request in the same form, as pi carries it. */
 function rendered(r) {
   return {
     system: r.system,
     tools: r.tools,
     messages: r.messages.map((m) => m.role === "assistant"
-      ? { role: "assistant", text: m.text, calls: m.tool_calls.map((c) => ({ call_id: c.call_id, tool: c.tool, args: c.args })) }
+      ? { role: "assistant", text: m.text, calls: m.tool_calls.map((c) => ({ call_id: c.call_id, tool: wireName(c.tool), args: c.args })) }
       : m.role === "tool" ? { role: "tool", call_id: m.call_id, text: m.text, error: m.ok === false }
       : { role: m.role, text: m.text }),
   };
@@ -150,4 +153,22 @@ test("hosted on pi: a request pi gives up on ends the run, and its end names the
   // the first try and pi's 3 retries
   assert.equal(failedBodies.length, 4);
   assert.match(stderr, /fausth: the run ended \(infra_failure: the model request failed: .*503/);
+});
+
+test("hosted on pi: a tool name the provider refuses goes back as invalid-tool; the log keeps the model's", async () => {
+  const bad = 'Read "a/b.ts"} junk';
+  const { result, entries, bodies, failedBodies } = await hosted("badname");
+  assert.equal(result, "Sorry.");
+  assert.equal(entries.at(-1).reason, "stop");
+  assert.equal(failedBodies.length, 0);
+  assert.deepEqual(entries.find((e) => e.type === "assistant").tool_calls.map((c) => c.tool), [bad]);
+  const res = entries.find((e) => e.type === "tool_result");
+  assert.equal(res.ok, false);
+  assert.equal(res.tool, bad);
+  // the second request: the call under the fixed name, with its id, and its result as the engine rendered it
+  const blocks = bodies[1].messages.flatMap((m) => Array.isArray(m.content) ? m.content : []);
+  assert.deepEqual(blocks.filter((b) => b.type === "tool_use").map((b) => [b.id, b.name]), [["toolu_61", "invalid-tool"]]);
+  const tr = blocks.find((b) => b.type === "tool_result");
+  assert.equal(tr.tool_use_id, "toolu_61");
+  assert.equal(tr.is_error, true);
 });

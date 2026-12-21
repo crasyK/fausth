@@ -5,6 +5,14 @@ repository produce byte-identical logs and requests for every fixture in `confor
 document is changed in place, and each release that changes it names its changes below and bumps the file version
 (`spec: harness/0.7.8`).
 
+**Changes in 0.7.8.6** (the user's request of 2026-12-21; files stay `harness/0.7.8`):
+- **tool names the providers take** (§15): a call the model named outside `^[a-zA-Z0-9_-]{1,64}$` (a path, markup,
+  its own thoughts) goes back to the provider as `invalid-tool`, with its id and its result unchanged; the log keeps
+  the model's name. Before, a provider refused every later request for it (a 400) and the run ended with
+  `infra_failure`. pi and Claude Code both.
+- **Claude Code** (§15): a step that failed (Claude Code gives no reply, after its own retries) is the response's
+  `failure`; before, it reached the engine as an empty reply and the run could end with `stop`.
+
 **Changes in 0.7.8.5** (the user's request of 2026-12-21; files stay `harness/0.7.8`):
 - **pi** (§15): a failed model request (a reset connection, a 503, a body timeout) is pi's to retry first, by pi's own
   rule and retry settings, as for a binding (§5.4); only a failure pi gives up on reaches the engine. The log shows
@@ -2235,7 +2243,10 @@ the host's turn is the engine's `stop`. The engine's log (§7) is the run's log.
   `infra_failure`.
 - **What the host can't send, it doesn't.** Before each request the host compares the engine's request with what it
   can send. A request it can't send as rendered ends the run with `infra_failure` and a message that says why; it is
-  never sent different from the log. Each host's profile (below) names what it carries.
+  never sent different from the log. Each host's profile (below) names what it carries. One exception: a call whose
+  tool name the providers refuse (outside `^[a-zA-Z0-9_-]{1,64}$`, OpenAI's rule, the strictest) goes back to the
+  provider as `invalid-tool`, with its id and its result unchanged, since a provider refuses every later request
+  for it; the log keeps the name the model wrote (since 0.7.8.6).
 - **The host's own additions stay outside.** What the host adds of its own accord (its notes on the environment, its
   reminders, the wrapper it puts around an error) is not in the log; the profile names them.
 - **Bindings** (§13). A hosted deployment adds two kinds: `host: true` (the host's own tool of the same name, with the
@@ -2283,8 +2294,9 @@ compaction, a transient or refreshed message, a `modify` of the context) or a `r
 user's decision 3 of 2026-12-20). So does a request whose tool list differs from the session's first (`offered`,
 `tool_choice` lists) or that carries a request parameter (§9.5) other than `reasoning_effort`, which sets the step's
 effort (`low` to `max`). Its own additions: an environment note before the first message, the reminder wrapper around
-texts sent after tool results and at a stop, `<tool_use_error>` around an error result. Its subagents run as Claude
-Code's, outside the run.
+texts sent after tool results and at a stop, `<tool_use_error>` around an error result, and its own answer to a call of a tool it doesn't have (`Error: No such
+tool available: <name>`, in place of the engine's text). A step that fails after Claude Code's own retries gives no
+reply: the response is its `failure`. Its subagents run as Claude Code's, outside the run.
 
 **pi** (`hosts/pi/`, an extension for pi 1.10.0 or later, TypeScript engine; run headless with `pi -p`). pi sends the
 engine's request whole: its `context_with_system` hook returns the engine's system prompt and tools as the leading

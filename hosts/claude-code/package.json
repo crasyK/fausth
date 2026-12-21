@@ -1,6 +1,6 @@
 {
   "name": "@fausth/host-claude-code",
-  "version": "0.7.8+hosted.2",
+  "version": "0.7.8+hosted.3",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",

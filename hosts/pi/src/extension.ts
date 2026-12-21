@@ -45,6 +45,13 @@ const BUILTINS: Record<string, (cwd: string) => any> = {
 /** Arguments are the engine's to check (it validated them against the harness's schema); pi takes any object. */
 const ANY_OBJECT = { type: "object", additionalProperties: true };
 
+/** A tool name every provider takes (OpenAI's rule, the strictest). A call the model named otherwise (a path, markup,
+ * its own thoughts) goes back to the provider as INVALID_TOOL, with its id and its result unchanged: a provider refuses
+ * the whole request for it (a 400 no retry mends). The log keeps the name the model wrote. */
+const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+const INVALID_TOOL = "invalid-tool";
+const wireName = (name: string): string => (TOOL_NAME.test(name) ? name : INVALID_TOOL);
+
 /** The request parameters pi carries, by the provider payload's key. */
 const PARAMS = ["temperature", "top_p", "max_tokens"] as const;
 
@@ -105,7 +112,7 @@ function toPi(request: Request, model: any): any[] {
     if (m.role === "user") out.push({ role: "user", content: m.text, timestamp: now });
     else if (m.role === "system" || m.role === "developer") out.push({ role: "system", content: m.text, timestamp: now });
     else if (m.role === "tool") {
-      out.push({ role: "toolResult", toolCallId: m.call_id, toolName: m.tool, content: [{ type: "text", text: m.text }],
+      out.push({ role: "toolResult", toolCallId: m.call_id, toolName: wireName(m.tool), content: [{ type: "text", text: m.text }],
         isError: m.ok === false, timestamp: now });
     } else {
       const content: any[] = [];
@@ -116,7 +123,7 @@ function toPi(request: Request, model: any): any[] {
       }
       if (m.text) content.push({ type: "text", text: m.text });
       for (const c of m.tool_calls) {
-        content.push({ type: "toolCall", id: c.call_id, name: c.tool,
+        content.push({ type: "toolCall", id: c.call_id, name: wireName(c.tool),
           arguments: c.args !== null && typeof c.args === "object" && !Array.isArray(c.args) ? c.args : {} });
       }
       out.push({ role: "assistant", content, api: model?.api, provider: model?.provider, model: model?.id,

@@ -1,9 +1,10 @@
 """A scripted Anthropic Messages endpoint for the host tests: answers the main loop's requests (those that offer
 tools) from a script, in order, and logs every request. A turn `{"fail": "status:503"}` answers with that HTTP status,
 `{"fail": "reset"}` resets the connection before any answer, `{"fail": "cut"}` starts the stream and then resets it;
-each is logged with `failed`.
+each is logged with `failed`. Like a gateway in front of an OpenAI-style model, it refuses (400) a request with a
+tool name outside `^[a-zA-Z0-9_-]{1,64}$` in its history.
 Usage: stub.py <script.json> <requests.jsonl> <port>"""
-import io, json, sys, itertools, socket, struct
+import io, json, re, sys, itertools, socket, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 script = json.load(open(sys.argv[1]))
@@ -29,6 +30,14 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
         if "count_tokens" in self.path:
             return self.json({"input_tokens": 100})
+        names = [b.get("name", "") for m in body.get("messages", []) if isinstance(m.get("content"), list)
+                 for b in m["content"] if b.get("type") == "tool_use"]
+        if any(not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", n) for n in names):
+            log.write(json.dumps({"path": self.path, "main": True, "body": body, "failed": "status:400"}) + "\n"); log.flush()
+            b = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message":
+                "Function name must be a-z, A-Z, 0-9, or contain underscores and dashes, with a maximum length of 64"}}).encode()
+            self.send_response(400); self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         main = bool(body.get("tools"))
         turn = None
         if main:
